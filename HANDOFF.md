@@ -5,7 +5,20 @@
 
 ---
 
-## 현재 상태 (2026-11-12)
+## 현재 상태 (2026-11-29)
+
+- **11-24 ~ 29**([119](./devlog/20261129_119_Brachiopod_Trilobite_OA_Batches.md)): i2m 요청으로 **완족류 OA 789편**(`1. Brachiopod Literature` J8R4EK7B, 시대별 하위 7개)과
+  **삼엽충 OA 315편**(새 항목 306, `1. Trilobite Literature`의 시대 컬렉션 + 이달분 `2026-11` HSP9GT3X)을 OCR → Zotero → 도판까지 처리해 i2m에 넘겼다(dolfinid 경유, 받고 지움 확인).
+  200쪽 넘는 8편도 도판 처리했고, 두 배치 전체에 **detect와 캡션 재시도·패널 분할을 손으로 한 번 더** 돌렸다(큐가 안 하는 단계).
+  그 사이 11-26 동기화분 74편 OCR·Info, Lautenschlager 2016 중복 병합
+- **라이브러리**(11-29, 휴지통 제외): 논문 10,935, PDF 11,049(processed 10,939 · skipped 110), 도판 106,582 · 캡션 95,994 · 분할 39,092 · 패널 343,025
+- **도판 큐**: 568배치 모두 끝, 할 일 없음(17:23 재개). **큐의 빈틈**: link를 파일당 한 번만 내고(시도 < 3인 행을 다시 안 묻는다) detect를 안 돌린다 — 남은 일
+- **`link_figures.py` 키 버그 수정**(`26ff278`): 읽기 범위로 연결한 도판이 계속 due로 남던 것. 큐 경로는 원래 맞았다. 옛 행 266개(09-18 ~ 10-17)는 그대로 — 캡션은 맞다
+- **라이브러리 미러 계획**: [P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md) — 연구소 NAS `public/PaperMeister/library/`(kopridesktop `Z:`, ocrserver `/nfs/temp-share`, 폴더는 만들어 둠),
+  집은 dolfinid 경유 스크립트 릴레이, 기준은 집 NAS의 10-22 사본(`/nas/JikhanJung/1. Large Data/papermeister/`). 도구 미구현
+- **ocrserver GPU**: GPU 0 chandra-a, GPU 1 Qwen + panels shadow(`mode-llm.sh`, `LLM_GPU=1`). `--allow-no-ocr`는 쓰지 않는다
+
+### 이전 상태 (2026-11-12)
 
 - **최신 릴리스 v0.2.4**(2026-11-12 08:29 KST 발행, 3플랫폼, build 499, 릴리스 커밋 `c24be87`) — v0.2.3 이후 버그 수정·의존성 갱신만 있어 patch로 올렸다.
   release.yml의 Ubuntu 테스트가 apt DNS 장애(Ubuntu 미러 주소를 못 찾음, 코드와 무관)로 두 번 실패해, 사용자 결정으로 30분 뒤 실패한 잡만 재실행했고 세 번째에 통과했다.
@@ -41,7 +54,9 @@
 - **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — 없으면 Dependabot PR에 `dependabot-lock-refresh.yml`이 올린 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) GitGuardian 한 줄만 보인다.
   넣으면(fine-grained PAT, `contents: write`) PR별로 green을 확인하고 바로 병합할 수 있다. 안 넣으면 #43처럼 모아서 한 PR로 하거나, #45처럼 Actions에서 `action_required`로 멈춘 실행을 Approve and run 한다
 
-- **P16 범위 밖 200쪽 초과 ~379파일**(초록집·합본, 도판 ~6만 추정) — 돌릴지
+- **P16 범위 밖 200쪽 초과 ~379파일**(초록집·합본, 도판 ~6만 추정) — 돌릴지. 11-29에 OA 배치의 8편만 돌렸다(119 §4: 큐를 멈추고 `files_cache`에 덧붙이는 방법)
+- **Kobayashi & Hamada 1978**(PZNUWJTG, 3쪽 PDF) — 삼엽충 OA 배치의 5쪽 OA PDF(2dd714c477fa)로 바꿀지
+- **라벨 없는 다면 표본 세트 분할**(약 124도판·52편, 119 §2) — 지금은 인쇄된 번호·글자로만 항목을 만들어 분할 대상이 아니다. 지원할지
 - **references 잔여 130편**(give-up 48 — Treatise·化石 합본·단행본 / 직전 PARTIAL 53 / 처리된 PDF 없음 67) — "Retry Failed References…"로 한 번 볼지 영구 제외할지
 - **DOI 필드의 JSTOR SICI 링크 148 + 인코딩된 SICI 3** — 10-22에 그대로 두기로 함(사용자). 진짜 DOI는 대개 JSTOR `10.2307/…`라 Crossref 제목 검색으로 찾을 수 있다(1편 1요청, 천천히)
 - **6355 Manuel 2009(Early evolution of symmetry…)의 Zotero 첨부 `732NKRFK`는 PDF가 아니라 ScienceDirect 페이지 HTML이다**(md5 일치, 117) — 본문 8 passage와 JSON 사이블링 `472HNXXQ`가 그 내용.
@@ -70,7 +85,13 @@
 
 ## 남은 일
 
+### 라이브러리 미러 (P01)
+- `scripts/mirror_library.py`(DB 스냅샷 + MANIFEST 대조로 바뀐 파일만, `.part` + rename, `.trash` 한 세대) · `scripts/mirror_relay.py`(dolfinid 경유 send/receive/status) + 테스트
+- 첫 미러 `Z:\PaperMeister\library` → 집은 pm - m710q 세션과 함께: 10-22 사본에서 `cp -al`(하드 링크 먼저 시험) 후 `--adopt`. **하드 링크된 파일은 제자리에 쓰지 않는다**
+
 ### P16 후속
+- **도판 큐에 link 재시도 순회 + detect 단계**(119 §4·§8) — 별도 worktree에서, 틱이 라이브 트리에서 돌므로 큐가 한가할 때 병합
+- 옛 키 행 266개(09-18 ~ 10-17) 다시 제출·수거 — 급하지 않다(119 §7)
 - **쌍둥이(같은 PDF가 여러 Zotero 부모에) 처리** — panels 레인이 해시로 합치지 않아 양쪽이 따로 받는다(link는 `propagate_link`로 복사). 그 결과 쌍둥이끼리 DB 도판 결과가 갈린다
   (10-22에 본 39개 중 31개). 캐시 JSON은 하나라 마지막에 쓴 쌍둥이 것이 들어간다
 - reading set 확장 방아쇠에 "얇은 답"(`plate_no_entries`·`caption_shared`·`entries_shrank`) 추가 여부 / 항목 설명에 산지·층준 포함(권고: 포함) / 무게 상한 상향
@@ -83,7 +104,7 @@
 - 프레임리스 메인 창: Windows 실물에서 최대화 시 작업표시줄 가림·스냅 동작 미확인, `"native_title_bar": true`의 UI 토글 없음
 - 앱 Process 창이 `/api/stats` 몫을 **배치 시작 때 한 번만** 읽는다 — 다른 클라이언트가 붙고 떨어지면 12↔6으로 움직이므로 주기 재조회(`reocr_legacy_ocr.py::follow_the_share`가 60초마다 따라가는 형태로 먼저 구현돼 있다)
 - Apply Biblio write-back 추가 검증(Zotero version 증가 + `papermeister_meta` in-place, 다른 머신에서 `BiblioAlreadyApplied`로 스킵되는지) / source·folder 단위 batch Reflect + 결과 다이얼로그
-- Zotero 동기화: **컬렉션 멤버십 제거가 반영 안 됨**(`PaperFolder.get_or_create`만 — mirror냐 add-only냐 정책) / 앱에서 휴지통 복원 / PaperFile md5 추적(Zotero에서 PDF를 바꿔도 옛 hash 캐시를 씀) /
+- Zotero 동기화: **컬렉션 멤버십 제거가 반영 안 됨**(`PaperFolder.get_or_create`만 — mirror냐 add-only냐 정책. 11-28에 완족류 시대 분류 뒤 옛 연결이 남는 것으로 다시 봄, `ingestion.py:598` 근처) / 앱에서 휴지통 복원 / PaperFile md5 추적(Zotero에서 PDF를 바꿔도 옛 hash 캐시를 씀) /
   `content_type` 컬럼 / itemType 캐시 / OCR JSON 사이블링 attachment title 정규화(지금은 의도적으로 파일명 그대로) / systematic pull sync(지금은 on-demand) / 컬렉션 수준 메타데이터
 - **`ocr_json/`(2.0 GB)에 정기 백업이 없다** — 일일 백업은 DB만. OCR 비용 전체가 여기 있다
 - **데이터 경로 설정 가능화** — 착수 전제: 프로덕션 20여 곳의 `from .paths import DB_PATH`(import 시점 바인딩)를 접근자로. 규약 원본은 `.guides/desktop/file-locations.md`(§5·§7), 예시는 `../CTHarvester/utils/paths.py`.
@@ -133,5 +154,6 @@
 | 10-23 | 대기 PDF 27개 OCR~도판, PDF 다운로드 검사·재시도, "et al." 저자 자동 반영 차단 | **117** |
 | 10-26 ~ 10-27 | 라이브러리 전체 같은 DOI·제목 중복 142항목 병합(PDF 내용 대조, 다른 문서 5묶음 제외), 한 항목의 같은 논문 PDF 사본 53개 정리 | **118** |
 | 11-06 | Dependabot 7개 일괄 반영(PyQt6 6.12 외) | PR #43 |
+| 11-24 ~ 11-29 | 완족류·삼엽충 OA 배치(i2m), 200쪽 초과 8편 도판, 두 배치 detect·재시도 보완, link_figures 키 버그, 라이브러리 미러 계획 | **119** · P01(11-29) |
 
 릴리스별 변경은 `CHANGELOG.md`, 결정된 설계·규약은 CLAUDE.md와 각 P 문서.
