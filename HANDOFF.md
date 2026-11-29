@@ -15,8 +15,12 @@
 - **도판 큐**: 568배치 모두 끝, 할 일 없음(17:23 재개). **새 배치부터 detect를 먼저 내고, 걷기 뒤 훑기로 남은 캡션을 더 넓게 다시 묻는다**(`e5c5b3f`, 119 §8) —
   같은 답을 받을 요청은 `figure_queue.json`의 `asked` 서명으로 거른다. 끝난 배치는 건드리지 않는다
 - **`link_figures.py` 키 버그 수정**(`26ff278`): 읽기 범위로 연결한 도판이 계속 due로 남던 것. 큐 경로는 원래 맞았다. 옛 행 266개(09-18 ~ 10-17)는 그대로 — 캡션은 맞다
-- **라이브러리 미러 계획**: [P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md) — 연구소 NAS `public/PaperMeister/library/`(kopridesktop `Z:`, ocrserver `/nfs/temp-share`, 폴더는 만들어 둠),
-  집은 dolfinid 경유 스크립트 릴레이, 기준은 집 NAS의 10-22 사본(`/nas/JikhanJung/1. Large Data/papermeister/`). 도구 미구현
+- **라이브러리 미러**([P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md)): 11-29에 첫 실행을 마쳤다. 사본은 **18:40 스냅샷, DB sha256 `a3c2545eb120…`**이다.
+  - 연구소 사본: NAS `public/PaperMeister/library/`. kopridesktop에서는 `Z:\PaperMeister\library`, ocrserver에서는 `/nfs/temp-share/PaperMeister/library`다.
+  - 집 사본: `/nas/JikhanJung/1. Large Data/PaperMeister/library/`. pdf_cache는 10-22 사본에서 하드링크로 엮었고, 10-22 사본은 그대로다.
+  - 두 사본 모두 `--check --full`이 22,208항목 0/0/0/0이다. 집 MANIFEST는 연구소 것과 경로·크기·sha256이 모두 같다.
+  - 다시 돌리는 순서는 P01 "다음에 돌릴 때"에 있다: `mirror_library.py` → `mirror_relay.py send`(Windows python) → m710q `receive`.
+  - **사본의 DB는 직접 열지 않는다.** 로컬로 복사한 뒤 `mode=ro&immutable=1`로 연다.
 - **ocrserver GPU**: GPU 0 chandra-a, GPU 1 Qwen + panels shadow(`mode-llm.sh`, `LLM_GPU=1`). `--allow-no-ocr`는 쓰지 않는다
 
 ### 이전 상태 (2026-11-12)
@@ -87,8 +91,8 @@
 ## 남은 일
 
 ### 라이브러리 미러 (P01)
-- `scripts/mirror_library.py`(DB 스냅샷 + MANIFEST 대조로 바뀐 파일만, `.part` + rename, `.trash` 한 세대) · `scripts/mirror_relay.py`(dolfinid 경유 send/receive/status) + 테스트
-- 첫 미러 `Z:\PaperMeister\library` → 집은 pm - m710q 세션과 함께: 10-22 사본에서 `cp -al`(하드 링크 먼저 시험) 후 `--adopt`. **하드 링크된 파일은 제자리에 쓰지 않는다**
+- i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
+- 몇 번 손으로 돌려 본 뒤 주기를 정한다(04:00 백업 뒤에 붙이거나 주 1회). **집 사본의 하드링크된 파일에는 제자리 쓰기를 하지 않는다**
 
 ### P16 후속
 - 옛 키 행 266개(09-18 ~ 10-17) 다시 제출·수거 — 급하지 않다(119 §7)
@@ -154,6 +158,6 @@
 | 10-23 | 대기 PDF 27개 OCR~도판, PDF 다운로드 검사·재시도, "et al." 저자 자동 반영 차단 | **117** |
 | 10-26 ~ 10-27 | 라이브러리 전체 같은 DOI·제목 중복 142항목 병합(PDF 내용 대조, 다른 문서 5묶음 제외), 한 항목의 같은 논문 PDF 사본 53개 정리 | **118** |
 | 11-06 | Dependabot 7개 일괄 반영(PyQt6 6.12 외) | PR #43 |
-| 11-24 ~ 11-29 | 완족류·삼엽충 OA 배치(i2m), 200쪽 초과 8편 도판, 두 배치 detect·재시도 보완, link_figures 키 버그, 라이브러리 미러 계획 | **119** · P01(11-29) |
+| 11-24 ~ 11-29 | 완족류·삼엽충 OA 배치(i2m), 200쪽 초과 8편 도판, 두 배치 detect·재시도 보완, link_figures 키 버그, 라이브러리 미러(연구소 NAS 사본 + dolfinid 경유 집 사본, 첫 실행) | **119** · P01(11-29) |
 
 릴리스별 변경은 `CHANGELOG.md`, 결정된 설계·규약은 CLAUDE.md와 각 P 문서.

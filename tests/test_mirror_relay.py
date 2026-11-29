@@ -66,6 +66,7 @@ def test_the_home_copy_ends_up_the_same_as_the_lab_copy(lab):
     assert relay.listdir('outbox') == []
     assert json.loads(relay.read('home/ACK.json'))['db_sha256'] == lab_m['papermeister.db'].sha256
     assert not os.path.exists(os.path.join(home, ml.SYNCING))
+    assert not os.path.exists(os.path.join(home, '.incoming'))     # nothing left behind (2026-11-29)
     assert json.load(open(os.path.join(home, ml.SNAPSHOT)))['db_sha256'] == lab_m['papermeister.db'].sha256
 
 

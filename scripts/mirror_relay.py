@@ -391,6 +391,10 @@ def receive(home: str, relay, execute: bool, say=print) -> int:
     relay.write('home/ACK.json', json.dumps(ack, indent=1).encode())
     relay.remove(f'outbox/{package}')
     shutil.rmtree(incoming, ignore_errors=True)
+    try:
+        os.rmdir(os.path.dirname(incoming))     # `.incoming/` itself, once nothing else is in it
+    except OSError:
+        pass
     if body['final']:
         os.remove(os.path.join(home, ml.SYNCING))
     say(f'applied {package}: {len(body["files"])} files' + (', DB' if body['db'] else '')

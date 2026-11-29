@@ -194,10 +194,51 @@ outbox/<id>/READY          맨 마지막에 쓴다 — 이게 있어야 받는 �
 
 ## 할 일 (순서)
 
-1. `scripts/mirror_library.py`와 테스트를 만든다. 테스트는 임시 디렉터리에서 대조, 해시 재사용, 삭제분 보관, 쓰기 순서, `--check`를 본다. CLAUDE.md 스크립트 표에도 넣는다.
-2. 위치가 정해지면 첫 전체 복사를 한다. 시점은 삼엽충·완족류 도판 단계와 i2m 전달이 끝난 뒤다. 복사 뒤 ocrserver에서 `--check --full`을 돌린다.
-3. i2m과 figsplit에 경로를 알리고 `exchange/` 사용을 시작한다.
-4. `scripts/mirror_relay.py`(send/receive/status)와 테스트를 만든다. 테스트는 묶음 나누기, 마지막 묶음에만 DB·삭제, 기준 ACK가 다를 때 거부, 이어 받기를 본다.
-   - 집에 남은 사본이 있으면 `--adopt`로 기준을 세운다.
-   - 첫 전체 전송은 m710q 세션과 맞춰 진행한다.
-5. 매뉴얼(운영 절)과 HANDOFF를 갱신한다.
+1. ~~`scripts/mirror_library.py`와 테스트~~ — 했다(`3fa3f9a`, 테스트 9개). CLAUDE.md 스크립트 표에 넣었다.
+2. ~~첫 전체 복사와 ocrserver `--check --full`~~ — 했다(11-29, 아래 "첫 실행").
+3. i2m과 figsplit에 경로를 알리고 `exchange/` 사용을 시작한다. **아직 안 했다.**
+4. ~~`scripts/mirror_relay.py`와 테스트, 집 `--adopt`, 첫 전체 전송~~ — 했다(`d983cb9`, 테스트 5개, 11-29 아래 "첫 실행").
+5. ~~HANDOFF 갱신~~ — 했다. 매뉴얼은 앱 사용자용이라 넣지 않는다. 운영 절차는 이 문서의 "다음에 돌릴 때"와 CLAUDE.md 스크립트 표에 둔다.
+
+## 첫 실행 (2026-11-29)
+
+**연구소 사본** — kopridesktop, Windows python
+- `mirror_library.py --target Z:\PaperMeister\library --execute`: 22,207개 파일(62.3 GB)과 DB를 복사했다. SNAPSHOT은 18:40, 커밋 `d983cb9`다.
+  - DB 3,433,406,464 B, sha256 `a3c2545eb120…`. paper 10,935 · paperfile 21,990 · figure 106,586.
+- ocrserver에서 `--check --full --target /nfs/temp-share/PaperMeister/library`: 22,208항목, missing 0 · wrong size 0 · wrong sha256 0 · not in manifest 0.
+
+**집 준비** — pm - m710q, 사용자 확인 받음
+- 10-22 사본에서 `cp -al`이 이 NFS에서 되는 것을 작은 폴더로 먼저 확인했다(`%h` = 2). 그다음 pdf_cache 9,933개를 하드링크로 엮었다.
+- `--adopt`: 9,933항목(58.22 GB), 12분 37초. 집 MANIFEST를 dolfinid `home/`에 올렸다.
+
+**첫 묶음** `20261129-184030`
+- `send`(kopridesktop, Windows python — WSL의 ssh에는 dolfinid 키가 없다): 기준 ACK 없음, 마지막 묶음.
+  - 내용: 파일 12,274개(8.1 GB, 10-22 이후 PDF와 `ocr_json` 전체) + gzip DB, 지울 것 0.
+  - 조각 5개, 합 9.3 GB. 조각 sha256은 모두 PACKAGE.json과 같았다.
+  - 10-22 사본 덕분에 66 GB 전체가 아니라 묶음 하나로 끝났다.
+- `receive --execute`(m710q): 14분 2초, "applied 20261129-184030: 12274 files, DB", exit 0.
+- 집에서 `--check --full`: 22,208항목, 0 / 0 / 0 / 0(17분).
+- 대조:
+  - 집 `RELAY_ACK.json`과 dolfinid `home/ACK.json`의 db_sha256이 연구소 SNAPSHOT과 같다. 집 DB 크기도 db_size와 같다.
+  - 집 MANIFEST와 연구소 MANIFEST를 경로·크기·sha256으로 맞춰 보니 22,208행이 모두 같다.
+  - mtime만 다르다. 엮어 온 파일은 10-22 사본의 mtime을 그대로 갖기 때문이다.
+- dolfinid: outbox가 비었고 여유는 21.6 GB다. 10-22 사본은 파일 수·크기·mtime 모두 그대로다(pm - m710q 확인).
+- 빈 `.incoming/` 폴더가 남았다. 다음 받기부터는 receive가 지운다.
+
+## 다음에 돌릴 때
+
+큰 작업이 끝난 뒤 손으로 돌린다.
+
+1. kopridesktop에서 연구소 사본을 갱신한다:
+   ```
+   python.exe -I scripts\mirror_library.py --target Z:\PaperMeister\library --execute
+   ```
+   - 도판 큐 잠금을 잡으므로, 큐가 도는 중이면 기다렸다 다시 돌린다.
+   - 바뀐 파일만 복사하고 DB는 통째로 바꾼다.
+2. (선택) ocrserver에서 `python3 scripts/mirror_library.py --check --target /nfs/temp-share/PaperMeister/library`를 돌린다. 크기만 보려면 `--full`을 뺀다.
+3. kopridesktop에서 묶음을 올린다: `python.exe -I scripts\mirror_relay.py send --source Z:\PaperMeister\library --execute`
+   - Windows python이어야 한다. ssh 키가 Windows 쪽에 있다.
+4. m710q에서 받는다: `python3 scripts/mirror_relay.py receive --home "/nas/JikhanJung/1. Large Data/PaperMeister/library"`
+   - 먼저 dry run을 돌리고, 그다음 `--execute`를 붙인다.
+   - 묶음이 여럿이면 3과 4를 마지막 묶음까지 번갈아 돌린다. 한 번에 하나만 올라간다.
+5. `mirror_relay.py status`로 확인한다. outbox가 비고 ACK의 db_sha256이 연구소 SNAPSHOT과 같으면 끝이다.
