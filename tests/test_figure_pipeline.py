@@ -265,9 +265,10 @@ def test_a_batch_finishes_its_splits_before_the_next_batch_links(paper, monkeypa
     a = fq.Batch('A', 'first', [paper.id])
     b = fq.Batch('B', 'second', [other.id])
     # A's captions are in and its splits did not all fit this pass
+    sweep = {'sweep_done': True, 'sweep_round': 0, 'sweep_walking': False}
     monkeypatch.setattr(fq, 'batch_state', lambda batch, *rest: (
-        {'link_left': 0, 'link_out': 0, 'panels_due': 1} if batch.key == 'A'
-        else {'link_left': 1, 'link_out': 0, 'panels_due': 0}))
+        {'link_left': 0, 'link_out': 0, 'panels_due': 1, **sweep} if batch.key == 'A'
+        else {'link_left': 1, 'link_out': 0, 'panels_due': 0, **sweep}))
     monkeypatch.setattr(fq, 'submit_batch_panels', lambda *a, **k: 0)
     linked = []
     monkeypatch.setattr(fq, 'submit_batch_link', lambda client, batch, *rest: linked.append(batch.key) or 1)
@@ -557,3 +558,103 @@ def test_a_tick_past_its_budget_submits_nothing_more(paper, monkeypatch):
     fresh = SimpleNamespace(per_item=80, max_queue=100, deadline=None)
     fq.one_pass(client, [batch], state, set(), link, panels, fresh, Counter())
     assert [k for k, _ in client.submitted] == ['link']
+
+
+class DetectingClient(FakeClient):
+    """FakeClient that also answers detect (no figures on the page) and can
+    answer link by skipping every figure, the way a model that finds no
+    explanation does — the same answer every time, as the server's cache gives."""
+
+    def __init__(self, skip_link=False):
+        super().__init__()
+        self.skip_link = skip_link
+
+    def _answer(self, kind, body):
+        if kind == 'detect':
+            return {'status': 'done', 'items': [
+                {'key': it['key'], 'status': 'done', 'model': 'fake',
+                 'result': {'figures': [], 'dismiss': [], 'pages_consulted': [it['page']], 'notes': []}}
+                for it in body['items']]}
+        if kind == 'link' and self.skip_link:
+            return {'status': 'done', 'items': [
+                {'key': it['key'], 'status': 'done', 'model': 'fake',
+                 'result': {'figures': [], 'pages_consulted': [1, 2], 'notes': [],
+                            'skipped': [{'figure_id': f['figure_id'], 'reason': 'explanation_not_found'}
+                                        for f in it['figures'] if not f['locked']]}}
+                for it in body['items']]}
+        return super()._answer(kind, body)
+
+
+def _with_pages(paper, pages):
+    from papermeister.paths import OCR_JSON_DIR
+    from papermeister.text_extract import ocr_json_filename
+    with open(os.path.join(OCR_JSON_DIR, ocr_json_filename(paper)), 'w', encoding='utf-8') as f:
+        json.dump({'pages': [{'page': i, 'markdown': t} for i, t in enumerate(pages)]}, f)
+
+
+@pytest.mark.unit
+def test_the_queue_detects_a_doubted_page_before_asking_its_captions(paper):
+    """The queue never ran detect: a plate the OCR broke into 37 pieces was
+    captioned piece by piece, or not at all (2026-11-29, Reed 1917). Now the
+    walk asks detect first and leaves the paper's captions to the sweep,
+    which runs once the new boxes are in; the batch ends with a sweep that
+    finds nothing more to ask."""
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from papermeister import figure_pipeline as fp
+    from papermeister import figure_prompts
+    from scripts import figure_queue as fq
+
+    pages = PAGES + [block('Caption', (100, 100, 900, 160), 'Fig. 5. Section of the Dumugol Formation at Mungyeong.')]
+    _with_pages(paper, pages)
+    client = DetectingClient()
+    batch = fq.Batch('A', 'first', [paper.id])
+    state, done = {}, set()
+    args = SimpleNamespace(per_item=80)
+    link, panels = figure_prompts.load('link'), figure_prompts.load('panels')
+
+    def run_pass():
+        fq.fill_queue(client, [batch], state, done, set(), 100, link, panels, args, Counter())
+        return fp.collect_finished(client)
+
+    run_pass()
+    assert [k for k, _ in client.submitted] == ['detect']            # captions wait for the boxes
+    assert 'A' not in done
+    run_pass()
+    assert [k for k, _ in client.submitted] == ['detect', 'link']    # the sweep asks for them
+    run_pass()
+    assert [k for k, _ in client.submitted] == ['detect', 'link', 'panels']
+    assert 'A' in done and 'A' not in state.get('sweep', {})
+
+
+@pytest.mark.unit
+def test_a_figure_that_gets_the_same_answer_again_is_not_asked_forever(paper):
+    """A skipped figure that gets the very same reply again counts no attempt
+    (a collect reading an old job must not), so a queue that re-asked every
+    figure still due would ask it forever: the request the server already
+    answered the same way is not sent again, and the batch ends."""
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from papermeister import figure_pipeline as fp
+    from papermeister import figure_prompts
+    from papermeister.models import Figure
+    from scripts import figure_queue as fq
+
+    client = DetectingClient(skip_link=True)
+    batch = fq.Batch('A', 'first', [paper.id])
+    state, done = {}, set()
+    args = SimpleNamespace(per_item=80)
+    link, panels = figure_prompts.load('link'), figure_prompts.load('panels')
+    for _ in range(fq.MAX_SWEEPS + 3):
+        if 'A' in done:
+            break
+        fq.fill_queue(client, [batch], state, done, set(), 100, link, panels, args, Counter())
+        fp.collect_finished(client)
+    kinds = [k for k, _ in client.submitted]
+    # asked at attempt 0, again at attempt 1 (a wider reading set, here the
+    # same whole text), then the same request would only get the same answer
+    assert kinds == ['link', 'link'] and 'A' in done
+    plate = Figure.get(Figure.paper_file == paper.id, Figure.page == 2)
+    assert plate.caption == '' and plate.link_attempts == 1

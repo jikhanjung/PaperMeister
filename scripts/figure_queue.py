@@ -16,9 +16,22 @@ The server works first in, first out; a batch's splits must not end up
 behind the next batch's captions.
 
 Per pass:
-  1. collect — finished link / panels replies land in the DB (and the cache JSON)
+  1. collect — finished detect / link / panels replies land in the DB (and the cache JSON)
   2. for the first unfinished batch: submit the splits its landed captions made due,
-     then more of its link; a batch whose link and splits are all asked for is done
+     then more of its walk; a batch whose walk, sweep and splits are all asked for is done
+
+The walk goes through a batch's files once: assemble, then detect for a file
+with pages the rule doubts (its captions wait for the new boxes), else its
+captions. When the walk is through and its replies are in, a **sweep** walks
+the files again: detect still due, captions still due — the ones detect
+changed, and the ones a reply missed, now asked with a wider reading set
+(the attempt count widens it). A sweep that asks for something is followed by
+another once its replies land, up to `MAX_SWEEPS`; one that finds nothing to
+ask ends the batch. A request the server already answered the same way is
+not sent again — it would get the cached answer, and a skipped figure that
+gets the same reply again does not count an attempt, so it would be asked
+forever (2026-11-29: Reed 1917's plates, explained 25 pages before them,
+stayed uncaptioned because nothing asked twice; 119).
 
 The queue is kept near `--max-queue` items, not filled to the brim: a
 shorter queue is easier to abandon, and a reply that lands changes what the
@@ -49,6 +62,7 @@ long-running loop stops at its next pass and removes it when started again.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -59,6 +73,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from papermeister import (  # noqa: E402
+    figure_detect,
     figure_lane,
     figure_link,
     figure_panels,
@@ -79,6 +94,11 @@ STATE_PATH = os.path.join(DATA_DIR, 'figure_queue.json')
 LOCK_PATH = os.path.join(DATA_DIR, 'figure_queue.lock')
 #: A pass that finds nothing to do waits this long before looking again.
 IDLE_SLEEP = 300
+#: Sweeps after a batch's walk — detect, the captions it changed, two wider
+#: reading sets. A sweep that asks for nothing ends the batch sooner.
+MAX_SWEEPS = 4
+#: Request signatures remembered per file (see `request_signature`).
+ASKED_KEEP = 8
 
 
 def log(message: str) -> None:
@@ -163,8 +183,33 @@ def assemble(pf, pages) -> int:
     return Figure.select().where(Figure.paper_file == pf.id).count()
 
 
-def submit_link(client, pf, pages, prompt, per_item: int, outstanding: set[str]) -> int:
-    """Ask for this paper's captions. Returns the items submitted."""
+def request_signature(kind: str, body: dict, rows) -> str:
+    """What the server's dedup compares — kind, file, text digest, item
+    content, prompt, options (spec v2 §2) — plus the rows' attempt counts. The
+    same signature gets the cached same answer. A reply that failed is not
+    cached, and its rows count an attempt, so a retry of it has a new one."""
+    attempts = sorted((r.id, r.detect_attempts if kind == 'detect' else r.link_attempts) for r in rows)
+    core = {k: body.get(k) for k in ('file_hash', 'ocr_digest', 'items', 'options')}
+    core['prompt'] = (body.get('prompt') or {}).get('version')
+    blob = json.dumps([kind, core, attempts], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode('utf-8')).hexdigest()[:16]
+
+
+def _already_asked(asked: list | None, signature: str) -> bool:
+    if asked is None:
+        return False
+    if signature in asked:
+        return True
+    asked.append(signature)
+    del asked[:-ASKED_KEEP]
+    return False
+
+
+def submit_link(client, pf, pages, prompt, per_item: int, outstanding: set[str],
+                asked: list | None = None) -> int:
+    """Ask for this paper's captions. Returns the items submitted. With
+    `asked` (the file's signatures so far), a request already answered is
+    not sent again."""
     digest = figure_link.ocr_digest(pages)
     targets = figure_link.link_targets(pf, digest, prompt['version'])
     if not targets.due:
@@ -172,6 +217,8 @@ def submit_link(client, pf, pages, prompt, per_item: int, outstanding: set[str])
     request = figure_link.link_payload(pf, pages, targets, digest, client.client_id, prompt, per_item)
     if any(it['key'] in outstanding for it in request['items']):
         return 0                      # this paper's captions are already being asked for
+    if _already_asked(asked, request_signature('link', request, targets.due)):
+        return 0
     figure_lane.ensure_workspace(client, pf, figure_link.workspace_for(pf, pages, request), lambda m: None)
     reply = client.submit('link', request)
     outstanding.update(it['key'] for it in request['items'])
@@ -180,6 +227,28 @@ def submit_link(client, pf, pages, prompt, per_item: int, outstanding: set[str])
         + (f', reading {len(reading)}/{len(pages)} pages' if reading else ', whole text')
         + f'  job {reply["job_id"][:8]}')
     return len(request['items'])
+
+
+def submit_detect(client, pf, pages, prompt, outstanding: set[str],
+                  asked: list | None = None) -> tuple[int, bool]:
+    """Ask for the pages of this paper the rule doubts. Returns (items
+    submitted, whether detect is pending on it) — pending, the paper's
+    captions wait: the boxes they would be asked about may change."""
+    digest = figure_link.ocr_digest(pages)
+    targets = figure_detect.detect_items(pf, pages, digest, prompt['version'])
+    if not targets.items:
+        return 0, False
+    if any(it['key'] in outstanding for it in targets.items):
+        return 0, True
+    body = figure_detect.detect_payload(pf, digest, targets, client.client_id, prompt)
+    rows = [r for rows in targets.rows_by_item.values() for r in rows]
+    if _already_asked(asked, request_signature('detect', body, rows)):
+        return 0, False
+    figure_lane.ensure_workspace(client, pf, figure_link.workspace_payload(pf, pages), lambda m: None)
+    reply = client.submit('detect', body)
+    outstanding.update(it['key'] for it in targets.items)
+    log(f'  detect paper {pf.paper_id:>6}  {len(targets.items):>3} page(s)  job {reply["job_id"][:8]}')
+    return len(targets.items), True
 
 
 def submit_panels(client, pf, prompt, outstanding: set[str]) -> int:
@@ -325,12 +394,26 @@ def outstanding_hashes(outstanding: set[str]) -> set[str]:
     return {k.split('@')[0] for k in outstanding if k.count('@') == 2}
 
 
+def outstanding_detect(outstanding: set[str]) -> set[str]:
+    """File-hash prefixes with a detect item waiting (key `hash12|page|digest12|version`)."""
+    return {k.split('|')[0] for k in outstanding if k.count('|') == 3}
+
+
+def sweep_of(state, batch: Batch) -> dict:
+    return state.setdefault('sweep', {}).setdefault(batch.key, {'round': 0, 'index': 0, 'asked': 0})
+
+
+def sweep_done(state, batch: Batch) -> bool:
+    sweep = (state.get('sweep') or {}).get(batch.key) or {}
+    return bool(sweep.get('done'))
+
+
 def batch_state(batch: Batch, state, outstanding: set[str], prompt_version: str) -> dict:
     """What a batch still needs: link papers not yet asked for, link replies
     not yet landed, splits not yet asked for."""
     from papermeister.models import PaperFile
     cursor = (state.get('cursor') or {}).get(batch.key, 0)
-    waiting = outstanding_hashes(outstanding)
+    waiting = outstanding_hashes(outstanding) | outstanding_detect(outstanding)
     link_out = panels_due = 0
     # Every file of the batch, not only the walked ones: a file has splits due
     # only if its captions are in, which is true of the pilot's files before
@@ -351,7 +434,10 @@ def batch_state(batch: Batch, state, outstanding: set[str], prompt_version: str)
         if _pending_rematch(targets.rematch) or any(
                 figure_panels.panel_item(r, prompt_version)['key'] not in outstanding for r in targets.due):
             panels_due += 1
-    return {'link_left': max(0, len(batch.file_ids) - cursor), 'link_out': link_out, 'panels_due': panels_due}
+    sweep = (state.get('sweep') or {}).get(batch.key) or {}
+    return {'link_left': max(0, len(batch.file_ids) - cursor), 'link_out': link_out, 'panels_due': panels_due,
+            'sweep_done': bool(sweep.get('done')), 'sweep_round': sweep.get('round', 0),
+            'sweep_walking': 0 < sweep.get('index', 0) < len(batch.file_ids)}
 
 
 def status_lines(batches: list[Batch], state, done: set, outstanding: set[str], prompt_version: str,
@@ -380,6 +466,7 @@ def status_lines(batches: list[Batch], state, done: set, outstanding: set[str], 
         total = len(now.file_ids)
         lines.append(f'now    {now.key:>6} {now.name[:40]:<40} {total:>5} file(s): '
                      f'link asked {total - st["link_left"]}/{total}, waiting {st["link_out"]}, '
+                     f'sweep {"done" if st["sweep_done"] else st["sweep_round"] + 1}, '
                      f'splits due {st["panels_due"]}')
     for batch in following[:upcoming]:
         lines.append(f'next   {batch.key:>6} {batch.name[:40]:<40} {len(batch.file_ids):>5} file(s)')
@@ -569,9 +656,15 @@ def fill_queue(client, batches, state, done: set, outstanding: set, room: int,
         if st['link_left'] and room > submitted:
             submitted += submit_batch_link(client, batch, state, link_prompt, outstanding,
                                            room - submitted, args, totals)
+        # The sweep starts when the walk is through and its replies are in:
+        # it asks again about what they left due.
+        if not st['link_left'] and not st['link_out'] and not st['sweep_done'] and room > submitted:
+            submitted += submit_batch_sweep(client, batch, state, link_prompt, outstanding,
+                                            room - submitted, args, totals)
         st = batch_state(batch, state, outstanding, panels_prompt['version'])
-        if not st['link_left'] and not st['link_out'] and not st['panels_due']:
+        if not st['link_left'] and not st['link_out'] and not st['panels_due'] and st['sweep_done']:
             done.add(batch.key)
+            _forget_batch(state, batch)
             log(f'batch {batch.key} {batch.name[:40]}: captions and splits all asked for — next batch')
             continue
         # This batch still has work to put in: the next batch's link waits
@@ -580,7 +673,7 @@ def fill_queue(client, batches, state, done: set, outstanding: set, room: int,
         # queue to nothing at every small batch (2026-10-09: 0 items, four
         # workers idle). Its splits, when the captions land, wait behind at
         # most a queue's worth (~1 h) — not the days the rule was made for.
-        if st['link_left'] or st['panels_due']:
+        if st['link_left'] or st['panels_due'] or st['sweep_walking']:
             break
     return submitted
 
@@ -620,11 +713,79 @@ def submit_batch_link(client, batch, state, prompt, outstanding, room, args, tot
             continue
         try:
             assemble(pf, pages)
-            submitted += submit_link(client, pf, pages, prompt, args.per_item, outstanding)
+            asked = _asked_of(state, pf)
+            n, pending = submit_detect(client, pf, pages, _detect_prompt(), outstanding, asked)
+            submitted += n
+            if not pending:           # with detect pending, the sweep asks for the captions
+                submitted += submit_link(client, pf, pages, prompt, args.per_item, outstanding, asked)
         except Exception as exc:
             log(f'  link   paper {pf.paper_id}: {type(exc).__name__}: {exc}')
             totals['errors'] += 1
     return submitted
+
+
+def submit_batch_sweep(client, batch, state, prompt, outstanding, room, args, totals) -> int:
+    """One more walk over a batch after its first: detect still due, then
+    captions still due. A walk that asked for something is followed by
+    another once its replies land; one that asked for nothing, or the
+    `MAX_SWEEPS`-th, ends the sweeping."""
+    from papermeister.models import PaperFile
+    sweep = sweep_of(state, batch)
+    submitted = 0
+    while submitted < room and not over_budget(args):
+        index = sweep['index']
+        if index >= len(batch.file_ids):
+            sweep['round'] += 1
+            if not sweep['asked'] or sweep['round'] >= MAX_SWEEPS:
+                sweep['done'] = True
+                log(f'batch {batch.key} {batch.name[:40]}: sweep {sweep["round"]} '
+                    + ('found nothing more to ask' if not sweep['asked'] else 'was the last'))
+            else:
+                log(f'batch {batch.key} {batch.name[:40]}: sweep {sweep["round"]} asked {sweep["asked"]} item(s); '
+                    'the next starts when they land')
+            sweep['index'] = sweep['asked'] = 0
+            break                     # the next sweep waits for this one's replies
+        sweep['index'] = index + 1
+        pf = PaperFile.get_or_none(PaperFile.id == batch.file_ids[index])
+        if pf is None:
+            continue
+        pages = pages_of(pf)
+        if pages is None:
+            continue
+        try:
+            asked = _asked_of(state, pf)
+            n, pending = submit_detect(client, pf, pages, _detect_prompt(), outstanding, asked)
+            if not pending:
+                n += submit_link(client, pf, pages, prompt, args.per_item, outstanding, asked)
+        except Exception as exc:
+            log(f'  sweep  paper {pf.paper_id}: {type(exc).__name__}: {exc}')
+            totals['errors'] += 1
+            continue
+        submitted += n
+        sweep['asked'] += n
+    return submitted
+
+
+def _asked_of(state, pf) -> list:
+    return state.setdefault('asked', {}).setdefault(str(pf.id), [])
+
+
+def _forget_batch(state, batch: Batch) -> None:
+    """A finished batch's sweep and request memory are not needed again."""
+    (state.get('sweep') or {}).pop(batch.key, None)
+    asked = state.get('asked') or {}
+    for fid in batch.file_ids:
+        asked.pop(str(fid), None)
+
+
+_DETECT_PROMPT: dict | None = None
+
+
+def _detect_prompt() -> dict:
+    global _DETECT_PROMPT
+    if _DETECT_PROMPT is None:
+        _DETECT_PROMPT = figure_prompts.load('detect')
+    return _DETECT_PROMPT
 
 
 def _within_pages(pf, limit: int) -> bool:

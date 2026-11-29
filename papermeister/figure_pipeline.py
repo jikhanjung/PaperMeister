@@ -235,6 +235,8 @@ _STAGE_FN = {'assemble': _assemble, 'detect': _detect, 'link': _link, 'panels': 
 @dataclass
 class CollectReport:
     jobs: int = 0
+    #: Pages a detect reply re-judged (boxes kept, moved, merged, split, added or dismissed).
+    detect_written: int = 0
     link_written: int = 0
     panels_written: int = 0
     papers: set = field(default_factory=set)      # paper ids touched
@@ -257,23 +259,55 @@ class CollectReport:
             return 'nothing to collect'
         copied = f'; {self.link_copied} caption(s) copied to other library entries of the same PDF' if self.link_copied else ''
         missed = f'; {self.link_missed} figure(s) the reply gave no caption for' if self.link_missed else ''
-        return (f'{self.jobs} finished job(s): {self.link_written} caption(s), {self.panels_written} panel split(s) '
+        detect = f'{self.detect_written} page(s) re-judged, ' if self.detect_written else ''
+        return (f'{self.jobs} finished job(s): {detect}{self.link_written} caption(s), {self.panels_written} panel split(s) '
                 f'landed on {len(self.papers)} paper(s){copied}{missed}')
 
 
 def collect_finished(client: FigureClient, notify: Notify | None = None,
                      skip_jobs: set | None = None) -> CollectReport:
-    """Land the replies of finished link and panels jobs this client left on
-    the server — a paper whose Process Figures was cut short by closing the
-    app, or one run by the lane scripts elsewhere. Same code path as the
-    lanes' `--collect`; a reply already applied is unchanged."""
+    """Land the replies of finished detect, link and panels jobs this client
+    left on the server — a paper whose Process Figures was cut short by closing
+    the app, one run by the lane scripts elsewhere, or the queue runner's. Same
+    code path as the lanes' `--collect`; a reply already applied is unchanged.
+    Detect lands first: the boxes it changes are what the captions are asked about."""
     from . import figure_lane, figure_link, figure_panels, figure_prompts, figure_share
     report = CollectReport()
     say = notify or (lambda k, m: None)
+    detect_prompt = figure_prompts.load('detect')
     link_prompt = figure_prompts.load('link')
     panels_prompt = figure_prompts.load('panels')
 
     skip = skip_jobs or set()
+    for job in client.jobs(kind='detect'):
+        if job.get('status') not in ('done', 'done_with_errors') or job['job_id'] in skip:
+            continue
+        replies = figure_lane.results_by_key(client.job('detect', job['job_id']))
+        landed = 0
+        for pf in _files_of_detect(replies):
+            pages = _pages_of(pf)
+            if pages is None:
+                continue
+            digest = figure_link.ocr_digest(pages)
+            targets = figure_detect.detect_items(pf, pages, digest, detect_prompt['version'])
+            items = [it for it in targets.items if it['key'] in replies]
+            for item in items:
+                reply = replies[item['key']]
+                result = reply.get('result') if reply.get('status') == 'done' else None
+                figure_detect.apply_detect(pf, item, targets.rows_by_item[item['key']], result, digest,
+                                           detect_prompt['version'], reply.get('model') or 'gpt-6-astra')
+                report.detect_written += 1 if result else 0
+            if items:
+                landed += len(items)
+                report.papers.add(pf.paper_id)
+                figure_share.write_to_cache(pf)
+                say('info', f'collected detect for paper {pf.paper_id}: {len(items)} page(s)')
+        if landed:
+            report.jobs += 1
+        else:
+            # Every page it names is settled (its rows carry the key) or gone.
+            report.settled.add(job['job_id'])
+
     for job in client.jobs(kind='link'):
         if job.get('status') not in ('done', 'done_with_errors') or job['job_id'] in skip:
             continue
@@ -375,6 +409,26 @@ def _file_of_replies(replies: dict) -> PaperFile | None:
     if prefix:
         return PaperFile.select().where(PaperFile.hash.startswith(prefix) & ~PaperFile.path.endswith('.json')).first()
     return None
+
+
+def _files_of_detect(replies: dict) -> list[PaperFile]:
+    """The file(s) a detect reply is for. The key names the hash prefix, which
+    twins of one PDF share; the reply's `from`/`dismiss` ids name rows, and so
+    the twin it was asked for. Without ids (a page of placeholders only, or a
+    failed item) every file with that prefix is offered — `detect_items` keeps
+    only the pages still due on each."""
+    for reply in replies.values():
+        result = reply.get('result') if isinstance(reply, dict) else None
+        ids = [i for f in ((result or {}).get('figures') or []) for i in (f.get('from') or [])]
+        ids += list((result or {}).get('dismiss') or [])
+        for fid in ids:
+            if str(fid).isdigit():
+                row = Figure.get_or_none(Figure.id == int(fid))
+                if row is not None:
+                    return [PaperFile.get_by_id(row.paper_file_id)]
+    prefixes = {k.split('|')[0] for k in replies}
+    return list(PaperFile.select().where(
+        PaperFile.hash.startswith(next(iter(prefixes))) & ~PaperFile.path.endswith('.json'))) if len(prefixes) == 1 else []
 
 
 def _note(r: StageReport) -> str:
