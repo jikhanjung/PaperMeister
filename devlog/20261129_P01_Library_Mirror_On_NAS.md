@@ -35,7 +35,7 @@ NAS는 `paleonas`의 `volume1/public` 공유 하나다. `#recycle` 폴더와 uid
 
 ## 사본의 모양
 
-`<공유>/PaleoBytes/PaperMeister/`에 둔다. 배치를 **데이터 디렉터리와 같게** 하면, 데이터 디렉터리를 받는 읽기 도구를 경로만 바꿔 그대로 쓸 수 있다. 예를 들어 i2m의 `PAPERMEISTER_DB`나 figsplit의 사본 읽기가 그렇다.
+`public/PaperMeister/library/`에 둔다. kopridesktop에서는 `Z:\PaperMeister\library`, ocrserver에서는 `/nfs/temp-share/PaperMeister/library`다. 2026-11-29에 만들었다. 배치를 **데이터 디렉터리와 같게** 하면, 데이터 디렉터리를 받는 읽기 도구를 경로만 바꿔 그대로 쓸 수 있다. 예를 들어 i2m의 `PAPERMEISTER_DB`나 figsplit의 사본 읽기가 그렇다.
 
 ```
 papermeister.db                 스냅샷 (online backup, journal_mode=DELETE — WAL 파일 없음)
@@ -100,7 +100,7 @@ db-history/papermeister-<ts>.db 직전 DB 하나
   - `init_db()`가 마이그레이션을 쓰고, 네트워크 공유 위의 WAL DB는 깨질 수 있다.
   - 앱으로 보려면 `mirror_library.py --source <사본> <로컬 데이터 폴더>`로 로컬에 받는다. 같은 대조를 쓰므로 바뀐 것만 받는다.
   - 거기서 바꾼 것은 원본으로 돌아오지 않는다.
-- ocrserver에서는 `/nfs/temp-share/PaleoBytes/PaperMeister/`를 본다.
+- ocrserver에서는 `/nfs/temp-share/PaperMeister/library/`를 본다.
   - figsplit의 10-22 사본(`/mnt/disk1/figsplit-data/papermeister/`)과 i2m의 `PAPERMEISTER_DB`는 NAS 사본을 직접 보도록 바꾸거나, NAS 사본에서 갱신한다.
   - 어느 쪽으로 할지는 각 세션이 정한다. `by_hash` 링크가 필요하면 figsplit이 자기 쪽에서 만든다.
 
@@ -165,10 +165,15 @@ outbox/<id>/READY          맨 마지막에 쓴다 — 이게 있어야 받는 �
 - 집에는 이미 10-22 사본이 있다: `/nas/JikhanJung/1. Large Data/papermeister/`.
   - 11-22에 pv 세션이 사용자 요청으로 m710q에서 NAS로 옮겼고, 체크섬 대조 차이 0을 확인했다.
   - 들어 있는 것: `papermeister-20261022-1901.db`(+ `.zst`), `pdf_cache/` 9,933개(약 59 GB), `receive.sh`. `ocr_json`은 없다.
-- 이 사본은 고치지 않고 그대로 둔다. 집 사본은 새 폴더(예: `/nas/JikhanJung/1. Large Data/PaleoBytes/PaperMeister/`)에 만든다.
-  - 그 폴더의 `pdf_cache`는 기존 것을 **하드링크**로 엮어 만든다(`cp -al`, 같은 NFS export 안이므로 공간을 더 쓰지 않는다). 하드링크가 안 되면 NAS 안에서 복사한다.
+- 이 사본은 고치지 않고 그대로 둔다. 집 사본은 새 폴더(예: `/nas/JikhanJung/1. Large Data/PaperMeister/library/`)에 만든다.
+  - 그 폴더의 `pdf_cache`는 기존 것을 **하드링크**로 엮어 만든다(`cp -al`, 같은 NFS export 안이므로 공간을 더 쓰지 않는다).
+  - 이 NFS(NFSv4.1)에서 하드링크가 되는지는 아직 모른다. 먼저 작은 폴더 하나로 `cp -al`한 뒤 `stat -c %h`가 2인지 본다. 안 되면 NAS 안에서 복사한다.
   - 엮은 뒤 `--adopt`로 기준 목록을 만든다.
   - 집 사본은 갱신할 때 파일을 rename으로 바꾸고, 지울 때는 `.trash/`로 옮긴다. 하드링크로 이어진 10-22 사본의 내용은 그대로 남는다.
+  - **제자리 쓰기는 절대 하지 않는다.** pdf_cache 파일은 0775라 쓰기가 막혀 있지 않으므로, 하드링크된 파일에 덮어쓰면 10-22 사본도 같이 바뀐다(pm - m710q 지적).
+    - 바뀐 파일은 언제나 `.part`에 쓴 뒤 rename해서 링크를 끊는다.
+    - 같은 이유로 rsync를 쓸 때 `--inplace`·`--append`는 쓰지 않는다. `open(path, 'w')`로 덮어쓰지도 않는다.
+    - 테스트로 이것을 확인한다. 하드링크된 원본의 내용이 갱신 뒤에도 그대로인지 본다.
 - 그러면 첫 묶음에 들어갈 것은 10-22 이후 들어온 PDF 약 1,250개(약 6 GB), `ocr_json` 전체(2.1 GB), gzip한 DB(약 1.2 GB)다. 합쳐 약 10 GB라 **묶음 하나로 끝난다**.
 - 집의 사용자 규칙(11-22): **NAS에 있는 DB는 직접 열지 않는다.** 로컬에 복사한 뒤 `mode=ro&immutable=1`로 연다. PDF는 NAS에서 바로 읽어도 된다.
   - 이 규칙을 연구소 NAS 사본에도 똑같이 적용한다. 위 "읽는 쪽 규칙"의 무거운 질의뿐 아니라 모든 경우다.
@@ -177,15 +182,14 @@ outbox/<id>/READY          맨 마지막에 쓴다 — 이게 있어야 받는 �
 
 ## dolfinid 대신 NAS로 주고받기
 
-`<공유>/PaleoBytes/exchange/<작업>/`을 쓴다. 지금처럼 `SHA256SUMS`를 같이 두고, 받은 쪽이 확인한 뒤 지운다. ocrserver의 세션(i2m, figsplit)과 kopridesktop이 모두 이 공유를 보므로 중간 기계를 거칠 필요가 없다. 3.4 GB tar를 두 번 옮기던 일이 한 번으로 줄어든다.
+`public/PaperMeister/exchange/<작업>/`을 쓴다(kopridesktop `Z:\PaperMeister\exchange`, ocrserver `/nfs/temp-share/PaperMeister/exchange`). ocrserver에서도 쓸 수 있는 것을 확인했다. 지금처럼 `SHA256SUMS`를 같이 두고, 받은 쪽이 확인한 뒤 지운다. ocrserver의 세션(i2m, figsplit)과 kopridesktop이 모두 이 공유를 보므로 중간 기계를 거칠 필요가 없다. 3.4 GB tar를 두 번 옮기던 일이 한 번으로 줄어든다.
 
 ## 결정할 것
 
-1. **위치와 권한**
-   - `public` 공유는 모두에게 `777`이다. 그런데 라이브러리에는 재배포할 수 없는 PDF와 개인 연구 DB가 들어 있다. i2m도 dolfinid에서 일부러 700/600을 썼다.
-   - **권장**: Synology에 전용 공유 폴더를 만든다. SMB는 본인 계정만, NFS는 ocrserver IP만 허용한다.
-   - `public` 안의 폴더는 `chmod`로 막기 어렵다. SMB 쪽 uid(1027)와 NFS 쪽 uid가 서로 다르기 때문이다.
-2. ~~집 NAS의 종류와 연결 방법~~ — **dolfinid 중계로 정했다**(2026-11-29). 받는 곳은 m710q, 집 사본은 `/nas` 아래에 둔다. 정확한 폴더는 첫 실행 때 정한다.
+1. ~~위치와 권한~~ — **`public/PaperMeister/`로 정했다**(사용자 결정, 2026-11-29). 그 아래 `library/`(사본)와 `exchange/`(주고받기)를 둔다.
+   - `public`은 모두에게 `777`이라, NAS에 접근하는 사람은 누구나 읽고 지울 수 있다. 이것을 알고 택했다. 전용 공유 폴더는 나중에 필요해지면 옮긴다.
+   - 그래서 `SNAPSHOT.json`과 `--check`가 중요하다. 누가 건드렸으면 대조에서 드러난다.
+2. ~~집 NAS의 종류와 연결 방법~~ — **dolfinid 중계로 정했다**(2026-11-29). 받는 곳은 m710q, 집 사본은 `/nas` 아래에 둔다. 정확한 폴더는 첫 실행 때 정한다. 집 NAS는 NFSv4.1(sec=sys)이고, m710q가 쓴 파일은 NAS에서 한 계정(1024:users)으로 매핑된다.
 3. **주기**: 우선 큰 작업이 끝난 뒤 손으로 돌린다. 몇 번 써 보고 익으면 04:00 백업 작업 뒤에 붙이거나 주 1회로 돌린다.
 
 ## 할 일 (순서)
