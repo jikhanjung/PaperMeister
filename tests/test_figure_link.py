@@ -654,3 +654,29 @@ def test_a_figures_own_number_as_its_only_entry_is_told_apart_from_a_part(db):
     group = 'Fig. 8-12. Cythodictya ? tubularis nov. Fig. 8. Group of specimens of usual size.'
     assert fl.own_number_entry(fig('Fig. 8', ['8'], 7, caption=group)) is None
     assert fl.own_number_entry(fig('Fig. 14', ['14'], 8, caption=group)) is not None   # not in the range
+
+
+@pytest.mark.unit
+def test_a_figure_linked_from_a_reading_set_is_settled_under_the_whole_texts_digest(stored):
+    """The collect lane wrote the request's digest into the row's key. For a
+    reading set that is the digest of the pages sent, which `is_linked` never
+    compares against, so every figure linked that way stayed due and was asked
+    again — and the server's cached answer to the same request came back
+    `unchanged`, round after round (2026-11-29)."""
+    from collections import Counter
+
+    from papermeister import figure_link as fl
+    from scripts import link_figures as lf
+    pf, rows = stored
+    pages = list(PAGES) + [''] * 36                       # long enough for a reading set
+    digest = fl.ocr_digest(pages)
+    t = fl.link_targets(pf, digest, lf.PROMPT_VERSION)
+    req = fl.link_payload(pf, pages, t, digest, 'c', {'version': lf.PROMPT_VERSION})
+    assert req['reading_pages'] and req['ocr_digest'] != digest
+    replies = {it['key']: {'status': 'done', 'result': reply(str(rows[2].id), str(rows[3].id))}
+               for it in req['items']}
+    totals: Counter = Counter()
+    lf.apply_reply(pf, pages, t, req, replies, totals)
+    assert totals['written'] == 2
+    after = fl.link_targets(pf, digest, lf.PROMPT_VERSION)
+    assert after.due == [] and sorted(why for _, why in after.excluded) == ['linked', 'linked']

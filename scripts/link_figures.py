@@ -92,7 +92,11 @@ def apply_reply(pf, pages, targets, request, replies: dict, totals: Counter) -> 
         elapsed += float(reply.get('elapsed_s') or 0)
         model = reply.get('model') or model
     # Figures no item answered for count an attempt (apply_link does that).
-    applied = figure_link.apply_link(targets, check, {}, request['ocr_digest'], PROMPT_VERSION, model)
+    # The row's key takes the whole text's digest, which `is_linked` compares
+    # against — not the request's, which for a reading set names the pages
+    # sent. Keyed that way, every figure linked from a reading set stayed due
+    # and was asked again (2026-11-29: 180 in two batches).
+    applied = figure_link.apply_link(targets, check, {}, figure_link.ocr_digest(pages), PROMPT_VERSION, model)
     totals['written'] += applied.written
     totals['unchanged'] += applied.unchanged
     totals['failed (skipped/rejected/no reply)'] += applied.failed
