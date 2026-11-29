@@ -90,9 +90,11 @@ db-history/papermeister-<ts>.db 직전 DB 하나
 ## 읽는 쪽 규칙
 
 - **사본은 읽기만 한다.** 쓰는 곳은 kopridesktop 하나다.
-- SQLite는 `file:<사본>/papermeister.db?mode=ro&immutable=1`로 연다.
+- **NAS의 DB는 직접 열지 않는다.** 로컬 디스크로 복사한 뒤 `file:<로컬 사본>?mode=ro&immutable=1`로 연다.
+  - 사용자가 11-22에 집 사본에 대해 정한 규칙을 그대로 따른다.
   - 네트워크 파일시스템에서는 SQLite 잠금을 믿을 수 없고, WAL은 공유 메모리가 필요해서 아예 안 된다.
-  - 무거운 질의는 로컬 디스크로 복사해서 돌린다.
+  - `SNAPSHOT.json`의 DB sha256이 로컬 복사본과 같으면 다시 복사하지 않아도 된다.
+- PDF와 OCR JSON은 NAS에서 바로 읽어도 된다.
 - `.syncing`이 있으면 갱신 중이다. 끝날 때까지 기다리거나, 일부가 새것일 수 있다고 감안한다.
 - **PaperMeister 앱을 사본에 직접 물리지 않는다.**
   - `init_db()`가 마이그레이션을 쓰고, 네트워크 공유 위의 WAL DB는 깨질 수 있다.
@@ -102,15 +104,76 @@ db-history/papermeister-<ts>.db 직전 DB 하나
   - figsplit의 10-22 사본(`/mnt/disk1/figsplit-data/papermeister/`)과 i2m의 `PAPERMEISTER_DB`는 NAS 사본을 직접 보도록 바꾸거나, NAS 사본에서 갱신한다.
   - 어느 쪽으로 할지는 각 세션이 정한다. `by_hash` 링크가 필요하면 figsplit이 자기 쪽에서 만든다.
 
-## 집 쪽 — 두 번째 단계
+## 집 쪽 — dolfinid 중계 (사용자 결정, 2026-11-29)
 
-같은 형식을 집 NAS로 한 번 더 복제한다. 스크립트로는 `mirror_library.py --source <KOPRI 사본> <집 사본>`이고, 두 `MANIFEST.tsv`의 sha256을 대조해 바뀐 것만 옮긴다. 운반 방법은 집 NAS의 종류와 연결에 달려 있다.
+**왜 중계가 필요한가**
+- 연구소 기계는 사설망 안에 있어서 밖에서 들어올 수 없다. kopridesktop과 ocrserver에는 VPN도 없다.
+- 반대로 밖으로 나가는 SSH는 된다.
+- 연구소 HTTPS는 가로채이므로, Synology QuickConnect나 Drive처럼 HTTPS로 동기화하는 기능은 믿을 수 없다.
+- 그래서 양쪽이 모두 나가서 만날 수 있는 dolfinid(Google Cloud 서울 VM)에 묶음을 맡겨 두고 넘긴다.
 
-- **둘 다 Synology인 경우**: NAS끼리 복제한다(Hyper Backup이나 Snapshot Replication). 코드가 필요 없다. 그래도 받은 뒤 `--check --full`로 확인한다.
-- **양쪽 NAS가 다 보이는 기계가 있는 경우**: 그 기계에서 위 스크립트를 돌린다.
-- **둘 다 아닌 경우**: 바뀐 분만 외장 디스크로 옮긴다. 첫 회 뒤에는 몇 GB 수준이다.
+**잰 값 (2026-11-29)**
+- 연구소에서 dolfinid로 올리기: 약 42 MB/s.
+- dolfinid에서 m710q로 받기: 약 37 MB/s.
+- dolfinid 디스크: 22 GB 남음. 그래서 한 묶음은 12 GB 이하로 한다.
+- dolfinid와 m710q 모두 rsync 3.4.1, Python 3.14가 있다.
+- 집에서 받는 곳은 m710q(Ubuntu, 상시 켜 둠)다. 집 NAS `/nas`(NFS, 11 TB 남음)에 집 사본을 둔다.
 
-집 PC도 사본을 읽기만 한다. 앱으로 보려면 위와 같이 로컬로 받는다.
+**dolfinid 쪽 배치** (`~/pm-relay/`는 700, 그 안의 파일은 600)
+
+```
+home/MANIFEST.tsv    집 사본에 지금 있는 것 (받는 쪽이 쓴다) — 보내는 쪽의 대조 기준
+home/ACK.json        마지막으로 반영한 묶음 id, 집 DB의 sha256
+outbox/<id>/part-NNN.tar   묶을 파일 (조각마다 2 GB 이하)
+outbox/<id>/deletes.tsv    지울 경로 (마지막 묶음에만)
+outbox/<id>/PACKAGE.json   기준 ACK, 원본 세대, 조각별 sha256·크기, 파일 목록, DB 포함 여부, 마지막 여부
+outbox/<id>/READY          맨 마지막에 쓴다 — 이게 있어야 받는 쪽이 손댄다
+```
+
+**보내는 쪽** — `scripts/mirror_relay.py send`, kopridesktop에서 돈다
+1. outbox에 아직 반영되지 않은 묶음이 있으면 아무것도 하지 않는다. 한 번에 하나만 둔다.
+2. 원본은 연구소 NAS 사본의 완료된 세대다. `.syncing`이 있으면 멈춘다.
+   - 그래서 집 사본은 연구소 사본과 같은 세대, 같은 DB 파일이 된다.
+3. 원본 `MANIFEST.tsv`와 `home/MANIFEST.tsv`를 sha256으로 대조해 보낼 것과 지울 것을 정한다.
+   - 둘 다 비고 DB sha256도 같으면, 이미 맞춰진 것이다.
+4. 묶음 크기는 12 GB와 (dolfinid 남은 공간 − 5 GB) 가운데 작은 쪽이다.
+   - **DB와 삭제는 남은 파일이 모두 이번 묶음에 들어갈 때만, 그 마지막 묶음에 넣는다.**
+   - 그래야 집 DB가 가리키는 파일이 늘 집 사본에 있다.
+5. tar를 로컬 디스크에 만들지 않고 `ssh dolfinid 'cat > …part'`로 흘려 보낸다. 보내면서 sha256을 계산한다.
+   - 끝나면 원격에서 이름을 바꾸고, `PACKAGE.json`과 `READY`를 쓴다.
+
+**받는 쪽** — `mirror_relay.py receive`, m710q에서 돈다
+1. `READY`가 있고, 그 묶음의 기준 ACK가 자기 ACK와 같은 것만 받는다.
+2. 조각을 rsync `--partial`로 받는다. 끊겨도 이어 받는다. 받은 뒤 sha256을 확인한다.
+3. 집 사본의 `.incoming/`에 푼 뒤 파일마다 rename해 제자리에 넣는다.
+4. 마지막 묶음이면 다음을 한다.
+   - DB를 교체한다. 직전 DB는 `db-history/`로 옮긴다.
+   - `deletes.tsv`의 파일을 `.trash/`로 옮긴다.
+   - `SNAPSHOT.json`과 `README.md`를 쓴다.
+5. 집 `MANIFEST.tsv`를 갱신해 `home/`에 올리고, `ACK.json`을 쓴다. 그런 다음 dolfinid의 묶음을 지운다.
+
+**운영**
+- 두 쪽 모두 몇 분마다 한 번 도는 틱으로 만든다. 도판 큐처럼 kopridesktop은 작업 스케줄러, m710q는 cron이나 systemd timer다. 그래서 양쪽이 동시에 깨어 있을 필요가 없다.
+- 첫 전체 66 GB는 묶음 대여섯 개로 나뉜다. 대략 1~1.5시간 걸린다. 그다음부터는 DB 3.4 GB와 바뀐 파일 몇 GB라 묶음 하나로 끝난다.
+- dolfinid는 클라우드 VM이라 나가는 전송에 요금이 붙는다. GB당 약 $0.12이니 첫 회 약 $8, 그 뒤로는 회당 $1 안팎이다.
+- 저작권 있는 PDF가 클라우드 VM을 지나가지만, 머무는 것은 묶음 하나가 반영될 때까지뿐이다. 반영되면 바로 지운다.
+
+**집에 이미 파일이 있을 때**
+- 같은 배치(`pdf_cache/<att>/<name>`)라면 `mirror_library.py --adopt <폴더>`를 쓴다.
+  - 해시를 계산해 `MANIFEST.tsv`를 만들고 `home/`에 올린다.
+  - 그러면 sha256이 같은 파일은 다시 보내지 않는다.
+- 집에는 이미 10-22 사본이 있다: `/nas/JikhanJung/1. Large Data/papermeister/`.
+  - 11-22에 pv 세션이 사용자 요청으로 m710q에서 NAS로 옮겼고, 체크섬 대조 차이 0을 확인했다.
+  - 들어 있는 것: `papermeister-20261022-1901.db`(+ `.zst`), `pdf_cache/` 9,933개(약 59 GB), `receive.sh`. `ocr_json`은 없다.
+- 이 사본은 고치지 않고 그대로 둔다. 집 사본은 새 폴더(예: `/nas/JikhanJung/1. Large Data/PaleoBytes/PaperMeister/`)에 만든다.
+  - 그 폴더의 `pdf_cache`는 기존 것을 **하드링크**로 엮어 만든다(`cp -al`, 같은 NFS export 안이므로 공간을 더 쓰지 않는다). 하드링크가 안 되면 NAS 안에서 복사한다.
+  - 엮은 뒤 `--adopt`로 기준 목록을 만든다.
+  - 집 사본은 갱신할 때 파일을 rename으로 바꾸고, 지울 때는 `.trash/`로 옮긴다. 하드링크로 이어진 10-22 사본의 내용은 그대로 남는다.
+- 그러면 첫 묶음에 들어갈 것은 10-22 이후 들어온 PDF 약 1,250개(약 6 GB), `ocr_json` 전체(2.1 GB), gzip한 DB(약 1.2 GB)다. 합쳐 약 10 GB라 **묶음 하나로 끝난다**.
+- 집의 사용자 규칙(11-22): **NAS에 있는 DB는 직접 열지 않는다.** 로컬에 복사한 뒤 `mode=ro&immutable=1`로 연다. PDF는 NAS에서 바로 읽어도 된다.
+  - 이 규칙을 연구소 NAS 사본에도 똑같이 적용한다. 위 "읽는 쪽 규칙"의 무거운 질의뿐 아니라 모든 경우다.
+
+집 PC도 사본을 읽기만 한다. 앱으로 보려면 위 "읽는 쪽 규칙"처럼 로컬로 받는다.
 
 ## dolfinid 대신 NAS로 주고받기
 
@@ -122,7 +185,7 @@ db-history/papermeister-<ts>.db 직전 DB 하나
    - `public` 공유는 모두에게 `777`이다. 그런데 라이브러리에는 재배포할 수 없는 PDF와 개인 연구 DB가 들어 있다. i2m도 dolfinid에서 일부러 700/600을 썼다.
    - **권장**: Synology에 전용 공유 폴더를 만든다. SMB는 본인 계정만, NFS는 ocrserver IP만 허용한다.
    - `public` 안의 폴더는 `chmod`로 막기 어렵다. SMB 쪽 uid(1027)와 NFS 쪽 uid가 서로 다르기 때문이다.
-2. **집 NAS의 종류와 연결 방법**: 두 번째 단계 때 정한다.
+2. ~~집 NAS의 종류와 연결 방법~~ — **dolfinid 중계로 정했다**(2026-11-29). 받는 곳은 m710q, 집 사본은 `/nas` 아래에 둔다. 정확한 폴더는 첫 실행 때 정한다.
 3. **주기**: 우선 큰 작업이 끝난 뒤 손으로 돌린다. 몇 번 써 보고 익으면 04:00 백업 작업 뒤에 붙이거나 주 1회로 돌린다.
 
 ## 할 일 (순서)
@@ -130,4 +193,7 @@ db-history/papermeister-<ts>.db 직전 DB 하나
 1. `scripts/mirror_library.py`와 테스트를 만든다. 테스트는 임시 디렉터리에서 대조, 해시 재사용, 삭제분 보관, 쓰기 순서, `--check`를 본다. CLAUDE.md 스크립트 표에도 넣는다.
 2. 위치가 정해지면 첫 전체 복사를 한다. 시점은 삼엽충·완족류 도판 단계와 i2m 전달이 끝난 뒤다. 복사 뒤 ocrserver에서 `--check --full`을 돌린다.
 3. i2m과 figsplit에 경로를 알리고 `exchange/` 사용을 시작한다.
-4. 매뉴얼(운영 절)과 HANDOFF를 갱신한다.
+4. `scripts/mirror_relay.py`(send/receive/status)와 테스트를 만든다. 테스트는 묶음 나누기, 마지막 묶음에만 DB·삭제, 기준 ACK가 다를 때 거부, 이어 받기를 본다.
+   - 집에 남은 사본이 있으면 `--adopt`로 기준을 세운다.
+   - 첫 전체 전송은 m710q 세션과 맞춰 진행한다.
+5. 매뉴얼(운영 절)과 HANDOFF를 갱신한다.
