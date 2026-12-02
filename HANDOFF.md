@@ -13,11 +13,17 @@
   그 사이 11-26 동기화분 74편 OCR·Info, Lautenschlager 2016 중복 병합
 - **12-02 Zotero 동기화**(v119769 → v122025, 앱의 `ZoteroSyncWorker`를 화면 없이 돌림): 새 컬렉션 **`한지`**(`ZKDYL7U7`)에 13편이 들어왔다. 나머지 1,096항목은 다시 받았지만 바뀐 것이 없었다. 휴지통도 그대로다.
   - **OCR은 13편 모두 끝났다**(PaperFile 22424~22436, 실패 0). References·도판은 아직이다.
-  - **Info는 Qwen을 기다린다.** pref `biblio_backend`가 `qwen`인데, GPU 1이 A-guitar10 학습 중이라 Qwen(`ocrserver-llm-1`)이 내려가 있다(12-02 15:20 기준 GPU 1 사용률 96%).
-    Windows에는 `claude` CLI가 없어 claude 백엔드로도 돌릴 수 없다. 앱과 같은 순서로 도는 스크립트가 준비돼 있다: `D:\ocr-jobs\sync-20261202\pm_info.py --execute`(12편, Windows python, 앱을 닫고)
+  - **Info도 12편 모두 끝났다**(12-02 20:00, Qwen. 낮에는 GPU 1의 A-guitar10 학습으로 Qwen이 내려가 있었다). 앱 순서 그대로 도는 `D:\ocr-jobs\sync-20261202\pm_info.py`로 돌렸다.
+    - Zotero에 쓴 것 3(11111·11113·11114, 파일명 제목이던 부모가 모두 진짜 제목을 얻었다), 이미 같음 1(11103), **검토 대기 8**(`override_conflict`).
+    - 검토 대기 8편은 Zotero 쪽이 이미 채워져 있고 다른 것은 대개 사소하다. 학술지는 Zotero가 정식 이름, 추출이 약칭 `Journal of Korea TAPPI`다(5편).
+      11102 제목의 `Paper?mulberry`는 Zotero가 깨진 것이라 추출(`Paper-mulberry`)이 맞다. 11107은 Zotero 저자 4명, 추출 2명이다
+    - **11111의 저자가 `현, 이 상`으로 들어갔다** — 표지의 띄어 쓴 이름 '이 상 현'을 서양식 "First Last"로 나눴다. Zotero에서 `이, 상현`으로 바로잡았다(`fix_11111_author.py`, 앱의 대조 Apply와 같은 경로)
+  - **띄어 쓴 한중일 이름이 Zotero에 거꾸로 들어가던 버그를 고쳤다** — '小林 貞一'이 lastName 貞一 · firstName 小林이 됐다. 이제 띄어쓰기는 성 | 이름(성이 앞)으로 읽고,
+    한 글자씩 띄운 이름('이 상 현')은 붙여서 3→1/2·4→2/2로 나눈다. 데스크톱 대조 화면의 `split_author_name`은 이제 Zotero 쓰기와 같은 함수다(`tests/test_author_split.py`).
+    **이미 거꾸로 들어간 것: 살아 있는 논문 137편, 이름 209개**(옛 규칙으로 나눈 모양과 정확히 같은 것만 셌다 — 손으로 고친 것은 빠진다). 고칠지는 결정 대기
   - 그다음 동기화(15:19)에서, Zotero에서 영구 삭제된 휴지통 논문 147편이 로컬에서도 지워졌다(Zotero 휴지통 557 → 20). 10-26 병합 때 휴지통에 넣은 항목들로 보인다.
     살아 있는 논문은 10,947편, PDF는 11,061개로 셈이 맞는다(10,935 + 13 − 중복 1).
-  - 부모 없던 PDF 4편에는 파일명을 제목으로 한 Zotero 부모가 생겼다(paper 11111~11114 → `U6PV9W37` `BE8CCI96` `IF287V4I` `BA78U3RS`). 제목은 Info 추출로 고쳐야 한다.
+  - 부모 없던 PDF 4편에는 파일명을 제목으로 한 Zotero 부모가 생겼다(paper 11111~11114 → `U6PV9W37` `BE8CCI96` `IF287V4I` `BA78U3RS`). 제목은 Info가 고쳤다(위).
     - 11111과 11112는 **바이트까지 같은 PDF가 두 번 들어온 것**이다(sha256 `5c1e27c7ff28…`, 163쪽). 이상현 2015, 충북대 농학박사학위논문 「한지 제조용 새로운 고점도 닥나무 인피펄프의 제조 및 특성」이다.
       사용자 결정으로 뒤쪽 `BE8CCI96`을 PDF·JSON째 Zotero 휴지통에 넣었고, 남긴 `U6PV9W37`에 `dc:replaces`를 달았다(118과 같은 방식).
     - 11113은 임강혁·최태호 2008, 펄프·종이기술 40(2) 「닥나무 인피섬유의 절단장이 펄프화 및 한지의 물성에 미치는 영향(제1보)」이다.
@@ -73,6 +79,8 @@
 - **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — 없으면 Dependabot PR에 `dependabot-lock-refresh.yml`이 올린 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) GitGuardian 한 줄만 보인다.
   넣으면(fine-grained PAT, `contents: write`) PR별로 green을 확인하고 바로 병합할 수 있다. 안 넣으면 #43처럼 모아서 한 PR로 하거나, #45처럼 Actions에서 `action_required`로 멈춘 실행을 Approve and run 한다
 
+- **Zotero에 거꾸로 들어간 한중일 저자 이름 209개(살아 있는 논문 137편)를 고칠지** — 12-02에 고친 분할 버그가 그동안 Info Apply로 써 넣은 것이다(예: 小林 貞一 → lastName 貞一).
+  대상은 Zotero 값이 옛 규칙의 분할과 **정확히 같은** 이름만이라 손으로 고친 것은 건드리지 않는다. 고친다면 논문마다 `writeback_overrides`로 저자만 바꾼다(dry run 먼저)
 - **P16 범위 밖 200쪽 초과 ~379파일**(초록집·합본, 도판 ~6만 추정) — 돌릴지. 11-29에 OA 배치의 8편만 돌렸다(119 §4: 큐를 멈추고 `files_cache`에 덧붙이는 방법)
 - **Kobayashi & Hamada 1978**(PZNUWJTG, 3쪽 PDF) — 삼엽충 OA 배치의 5쪽 OA PDF(2dd714c477fa)로 바꿀지
 - **라벨 없는 다면 표본 세트 분할**(약 124도판·52편, 119 §2) — 지금은 인쇄된 번호·글자로만 항목을 만들어 분할 대상이 아니다. 지원할지
