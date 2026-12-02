@@ -15,6 +15,7 @@ from papermeister.models import (
     PaperFile,
     Passage,
     Source,
+    live_file,
 )
 from papermeister.nettls import install_system_trust
 from papermeister.paths import (
@@ -67,7 +68,7 @@ def cmd_import(args):
 
 def _get_pending_files(folder_id=None, collection=None):
     """Get pending PaperFiles, optionally filtered by folder or collection."""
-    query = PaperFile.select(PaperFile, Paper).join(Paper).where(PaperFile.status == 'pending')
+    query = PaperFile.select(PaperFile, Paper).join(Paper).where(PaperFile.status == 'pending', live_file())
 
     if folder_id:
         query = query.where(Paper.folder_id == folder_id)
@@ -233,7 +234,7 @@ def cmd_list(args):
         pending = list(
             PaperFile.select(PaperFile, Paper)
             .join(Paper)
-            .where(PaperFile.status == 'pending')
+            .where(PaperFile.status == 'pending', live_file())
         )
         if not pending:
             print('No pending files.')
@@ -499,7 +500,7 @@ def cmd_zotero(args):
         pending = list(
             PaperFile.select(PaperFile, Paper)
             .join(Paper)
-            .where(PaperFile.status == 'pending', Paper.folder_id.in_(folder_ids))
+            .where(PaperFile.status == 'pending', live_file(), Paper.folder_id.in_(folder_ids))
         )
         if pending:
             print(f'\nProcessing {len(pending)} pending file(s)...')

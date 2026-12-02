@@ -295,7 +295,7 @@ class MainWindow(EdgeResizer, QMainWindow):
 
         # Collect this source's pending PDFs (covers newly-added + any left
         # unprocessed from a previous import of the same folder).
-        from papermeister.models import Folder, Paper, PaperFile
+        from papermeister.models import Folder, Paper, PaperFile, live_file
         pending_ids = [
             pf.id for pf in (
                 PaperFile.select(PaperFile.id)
@@ -304,6 +304,7 @@ class MainWindow(EdgeResizer, QMainWindow):
                     Folder.source == source_id,
                     PaperFile.status == 'pending',
                     PaperFile.path.endswith('.pdf'),
+                    live_file(),
                 )
             )
         ]
@@ -404,10 +405,11 @@ class MainWindow(EdgeResizer, QMainWindow):
 
     def _open_process(self):
         """Trigger OCR processing of all pending PaperFiles via the frozen ProcessWindow."""
-        from papermeister.models import PaperFile
+        from papermeister.models import Paper, PaperFile, live_file
         from papermeister.ui.process_window import ProcessWindow
 
-        pending_ids = [pf.id for pf in PaperFile.select(PaperFile.id).where(PaperFile.status == 'pending')]
+        pending_ids = [pf.id for pf in PaperFile.select(PaperFile.id).join(Paper)
+                       .where(PaperFile.status == 'pending', live_file())]
         if not pending_ids:
             self.status_bar.set_task('No pending files to process')
             QMessageBox.information(self, 'Process', 'No pending files to process.')
@@ -622,14 +624,15 @@ class MainWindow(EdgeResizer, QMainWindow):
         Failed files (e.g. from a server restart mid-OCR) are retried — reset to
         'pending' before submission so the pill transitions cleanly.
         """
-        from papermeister.models import Paper, PaperBiblio, PaperFile, PaperFolder
+        from papermeister.models import Paper, PaperBiblio, PaperFile, PaperFolder, live_file
 
         def _ocr_rows():
             if folder_ids is None:
                 return list(
-                    PaperFile.select(PaperFile.id, PaperFile.status).where(
+                    PaperFile.select(PaperFile.id, PaperFile.status).join(Paper).where(
                         PaperFile.status.in_(['pending', 'failed']),
                         PaperFile.path.endswith('.pdf'),
+                        live_file(),
                     )
                 )
             return list(
@@ -639,6 +642,7 @@ class MainWindow(EdgeResizer, QMainWindow):
                     PaperFolder.folder << folder_ids,
                     PaperFile.status.in_(['pending', 'failed']),
                     PaperFile.path.endswith('.pdf'),
+                    live_file(),
                 )
             )
 

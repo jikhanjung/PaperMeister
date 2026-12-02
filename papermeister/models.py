@@ -101,6 +101,15 @@ class PaperFile(BaseModel):
     trashed_at = peewee.DateTimeField(null=True)
 
 
+def live_file():
+    """The files the pipeline works on: neither the file nor its paper is in
+    the Zotero trash. Needs PaperFile and Paper in the query.
+
+    Without it, `cli.py process` OCR'd trashed duplicates and put their OCR
+    JSON on trashed Zotero items (2026-12-02: 6 of 19 "pending" files)."""
+    return PaperFile.trashed_at.is_null() & Paper.trashed_at.is_null()
+
+
 class PaperBiblio(BaseModel):
     """LLM-extracted bibliographic info. Non-destructive: separate from Paper."""
     if TYPE_CHECKING:
