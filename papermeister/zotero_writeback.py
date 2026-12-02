@@ -491,9 +491,10 @@ def _is_cjk_char(c: str) -> bool:
 
 
 def _split_first_last(name: str) -> tuple[str, str]:
-    """(firstName, lastName) from a display name. Mirrors desktop
-    biblio_service.split_author_name: "Last, First", space-separated, and
-    unspaced CJK (Japanese 4→2/2, Korean 3→1/2). Empty first = unsplittable.
+    """(firstName, lastName) from a display name: "Last, First", Western
+    "First Last", spaced CJK (surname first), and unspaced CJK (Japanese
+    4→2/2, Korean 3→1/2). Empty first = unsplittable. The desktop's
+    biblio_service.split_author_name is this function.
     """
     name = name.strip()
     if ',' in name:
@@ -503,6 +504,15 @@ def _split_first_last(name: str) -> tuple[str, str]:
         return '', parts[0]
 
     tokens = name.split()
+    if len(tokens) > 1 and all(_is_cjk_char(c) for c in ''.join(tokens)):
+        if len(tokens) == 2 or any(len(t) > 1 for t in tokens):
+            # A space in a CJK name marks surname | given name, surname first
+            # ("이 상현", "山田 太郎") — not the Western "First Last".
+            return ''.join(tokens[1:]), tokens[0]
+        # One syllable per token, as thesis covers print names ("이 상 현"):
+        # the spaces say nothing, so read it as unspaced. Before 2026-12-02
+        # this became lastName 현, firstName "이 상" on Zotero.
+        tokens = [''.join(tokens)]
     if len(tokens) == 1:
         single = tokens[0]
         if single and all(_is_cjk_char(c) for c in single):

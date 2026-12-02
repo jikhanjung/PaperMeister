@@ -7,41 +7,21 @@ from dataclasses import dataclass, field
 from papermeister import biblio_reflect
 from papermeister.database import db
 from papermeister.models import Author, Paper, PaperBiblio
+from papermeister.zotero_writeback import (  # _is_cjk_char: paper_service imports it from here
+    _is_cjk_char,  # noqa: F401
+    _split_first_last,
+)
 
 # ── Author name display ─────────────────────────────────────────
 
 
-def _is_cjk_char(c: str) -> bool:
-    cp = ord(c)
-    return (
-        0x3400 <= cp <= 0x9FFF       # CJK Unified Ideographs
-        or 0xAC00 <= cp <= 0xD7AF    # Hangul Syllables
-        or 0x3040 <= cp <= 0x30FF    # Hiragana/Katakana
-    )
-
-
 def split_author_name(name: str) -> tuple[str, str]:
-    """Split a name into (firstName, lastName).
+    """Split a name into (firstName, lastName) — the same split the Zotero
+    writeback uses, so what the comparison shows is what gets written.
 
-    Handles "Last, First", space-separated, and CJK unspaced names.
+    Handles "Last, First", "First Last", spaced and unspaced CJK names.
     """
-    name = name.strip()
-    if ',' in name:
-        parts = [p.strip() for p in name.split(',', 1)]
-        if len(parts) == 2 and parts[1]:
-            return parts[1], parts[0]  # "Last, First" → (First, Last)
-        return '', parts[0]
-
-    tokens = name.split()
-    if len(tokens) == 1:
-        single = tokens[0]
-        if all(_is_cjk_char(c) for c in single):
-            if len(single) == 4:
-                return single[2:], single[:2]
-            if len(single) == 3:
-                return single[1:], single[:1]
-        return '', single
-    return ' '.join(tokens[:-1]), tokens[-1]
+    return _split_first_last(name)
 
 
 def format_author_display(name: str) -> str:
