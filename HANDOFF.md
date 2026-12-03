@@ -12,7 +12,10 @@
   200쪽 넘는 8편도 도판 처리했고, 두 배치 전체에 **detect와 캡션 재시도·패널 분할을 손으로 한 번 더** 돌렸다(큐가 안 하는 단계).
   그 사이 11-26 동기화분 74편 OCR·Info, Lautenschlager 2016 중복 병합
 - **12-02 Zotero 동기화**(v119769 → v122025, 앱의 `ZoteroSyncWorker`를 화면 없이 돌림): 새 컬렉션 **`한지`**(`ZKDYL7U7`)에 13편이 들어왔다. 나머지 1,096항목은 다시 받았지만 바뀐 것이 없었다. 휴지통도 그대로다.
-  - **OCR은 13편 모두 끝났다**(PaperFile 22424~22436, 실패 0). References·도판은 아직이다.
+  - **OCR은 13편 모두 끝났다**(PaperFile 22424~22436, 실패 0).
+  - **References도 12편 모두 끝났다**(12-03, Qwen, 536초): 259건, 라이브러리 논문 연결 2건, 오류 0. 11111은 번호 52개 목록에서 84건이 나왔다 — 한국어·영문 참고문헌을 둘 다 싣는 학술지라서다.
+  - **도판은 12-03 17:49 틱이 서버에 냈다**(캡션 연결 10편, 11111·11114는 detect 먼저). 12-02 14:34 틱이 OCR 중일 때 이 컬렉션을 계획해 빈 목록으로 끝냈던 것이다 — 아래 도판 큐 항목과 [121](./devlog/20261203_121_Figure_Queue_Picks_Up_Late_Files.md).
+    서버는 먼저 온 것부터 처리하고(시간당 ~10항목), 앞에 0.* 원고 컬렉션들이 있어 몇 시간 뒤에 들어온다
   - **Info도 12편 모두 끝났다**(12-02 20:00, Qwen. 낮에는 GPU 1의 A-guitar10 학습으로 Qwen이 내려가 있었다). 앱 순서 그대로 도는 `D:\ocr-jobs\sync-20261202\pm_info.py`로 돌렸다.
     - Zotero에 쓴 것 3(11111·11113·11114, 파일명 제목이던 부모가 모두 진짜 제목을 얻었다), 이미 같음 1(11103), **검토 대기 8**(`override_conflict`).
     - 검토 대기 8편은 Zotero 쪽이 이미 채워져 있고 다른 것은 대개 사소하다. 학술지는 Zotero가 정식 이름, 추출이 약칭 `Journal of Korea TAPPI`다(5편).
@@ -48,8 +51,11 @@
     - CLI와 앱의 Process가 모두 `models.live_file()`로 휴지통을 거르도록 고쳤다(`2bb1317`).
   그날 06:43 `systemd-binfmt`가 다시 돌면서 WSL의 `WSLInterop` 등록이 사라져 Windows 실행 파일이 안 돌았다. 사용자가 다시 등록했다
 - **라이브러리**(11-29, 휴지통 제외): 논문 10,935, PDF 11,049(processed 10,939 · skipped 110), 도판 106,582 · 캡션 95,994 · 분할 39,092 · 패널 343,025
-- **도판 큐**: 568배치 모두 끝, 할 일 없음(17:23 재개). **새 배치부터 detect를 먼저 내고, 걷기 뒤 훑기로 남은 캡션을 더 넓게 다시 묻는다**(`e5c5b3f`, 119 §8) —
-  같은 답을 받을 요청은 `figure_queue.json`의 `asked` 서명으로 거른다. 끝난 배치는 건드리지 않는다
+- **도판 큐**: **새 배치부터 detect를 먼저 내고, 걷기 뒤 훑기로 남은 캡션을 더 넓게 다시 묻는다**(`e5c5b3f`, 119 §8) —
+  같은 답을 받을 요청은 `figure_queue.json`의 `asked` 서명으로 거른다.
+  - **12-03부터 늦게 온 PDF도 잡는다**([121](./devlog/20261203_121_Figure_Queue_Picks_Up_Late_Files.md)). 매 패스 DB와 목록을 대조해, 목록을 잡은 뒤 OCR이 끝났거나 새로 들어온 PDF(**어느 목록에도 없는 파일**)를
+    그 컬렉션과 상위 컬렉션 목록에 붙이고 끝난 배치를 다시 연다. 걷기·훑기는 새 파일만 돈다. 200쪽 넘는 파일은 쪽수를 `long_files`에 남겨 다시 읽지 않는다.
+  - 첫 틱(17:49)이 **22배치를 다시 열어 103개 파일**(그중 84개는 도판 행이 하나도 없었다; 대부분 11월에 들어온 원고 컬렉션 논문)을 붙이고 80파일·112항목을 냈다. 오류 0
 - **`link_figures.py` 키 버그 수정**(`26ff278`): 읽기 범위로 연결한 도판이 계속 due로 남던 것. 큐 경로는 원래 맞았다. 옛 행 266개(09-18 ~ 10-17)는 그대로 — 캡션은 맞다
 - **라이브러리 미러**([P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md)): 11-29에 첫 실행을 마쳤다. 사본은 **18:40 스냅샷, DB sha256 `a3c2545eb120…`**이다.
   - 연구소 사본: NAS `public/PaperMeister/library/`. kopridesktop에서는 `Z:\PaperMeister\library`, ocrserver에서는 `/nfs/temp-share/PaperMeister/library`다.
@@ -71,8 +77,7 @@
   같은 날 **라이브러리 전체의 같은 DOI·제목 중복 142항목(135묶음)도 같은 방식으로 병합**했다 — PDF 내용을 대조해 같은 문서인 것만. 10-27에는 한 항목에 같은 논문 PDF가 두 벌 이상 붙은 49편에서 사본 53개를 지웠다(출판본·본문 텍스트를 만든 파일을 남김). [118](./devlog/20261026_118_Library_Wide_Duplicate_Merge.md)
   PDF 다운로드는 이제 `%PDF` 검사 + 재시도를 거친다(KOPRI 차단 페이지). 전부 [117](./devlog/20261023_117_Pending_OCR_And_PDF_Download_Guard.md)
 - **P16 도판** — 1차 완주(10-21 05:05, [115](./devlog/20261022_115_P16_Unattended_Run_First_Pass.md)): ≤200쪽 파일 9,554/9,554, 도판 99,041, 캡션 88,762(89.6%), 분할 35,181.
-  작업 스케줄러 `PaperMeister Figure Queue`(5분 틱)는 그대로 돌지만 할 일이 없다. **새 컬렉션**은 다음 틱이 잡지만 **이미 끝난 컬렉션에 새로 넣은 PDF는 안 잡는다**
-  (`figure_queue.json`의 `files_cache`·`done_batches` — 앱 우클릭 Process Figures로 처리하거나 그 키를 두 곳에서 지울 것)
+  작업 스케줄러 `PaperMeister Figure Queue`(5분 틱)가 계속 돈다. 끝난 컬렉션에 새로 넣은 PDF도 12-03부터 다음 틱이 잡는다(121)
 - **논문 라이선스 데이터는 figsplit이 관리한다**(사용자 결정 10-22) — 첫 조사 [R04](./devlog/20261021_R04_Paper_License_Survey.md), 표·조사 도구는 jikhanserver figsplit
   (`/mnt/disk1/figsplit-data/licenses/`, figsplit 저장소 `data/licenses/`·`data/scripts/licenses/`). figsplit 학습·공개 범위 결정도 그쪽에서
 - **백업**: DB는 매일 04:00 jikhanserver `/mnt/disk1/backups/papermeister/`(24개 보존). 데이터 디렉터리 전체는 **한 번만** 떠 두었다 —
