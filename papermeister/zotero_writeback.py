@@ -537,6 +537,13 @@ def _split_first_last(name: str) -> tuple[str, str]:
         return '', parts[0]
 
     tokens = name.split()
+    if all(0x30A0 <= ord(c) <= 0x30FF for c in ''.join(tokens)):
+        # Katakana only: a foreign name, which Japanese papers mostly write
+        # given name first ('ロバート ジェンキンス') — keep the Western rule,
+        # and don't cut an unspaced one by length.
+        if len(tokens) == 1:
+            return '', name
+        return ' '.join(tokens[:-1]), tokens[-1]
     if len(tokens) > 1 and all(_is_cjk_char(c) for c in ''.join(tokens)):
         if len(tokens) == 2 or any(len(t) > 1 for t in tokens):
             # A space in a CJK name marks surname | given name, surname first

@@ -27,6 +27,10 @@ from papermeister.zotero_writeback import _split_first_last, _split_name_for_zot
     ('이 상 현', '상현', '이'),
     ('元 鍾 寬', '鍾寬', '元'),
     ('卢 衍 豪', '衍豪', '卢'),
+    # katakana only is a foreign name, mostly given name first
+    ('ロバート ジェンキンス', 'ロバート', 'ジェンキンス'),
+    ('ジェンキンス', '', 'ジェンキンス'),
+    ('小泉 さくら', 'さくら', '小泉'),
 ])
 def test_split_first_last(name, first, last):
     assert _split_first_last(name) == (first, last)
