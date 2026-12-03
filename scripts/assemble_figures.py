@@ -421,6 +421,15 @@ def add_scope_arguments(parser) -> None:
                              'a day of server time and few real figures (0 = no limit)')
 
 
+def figure_file_filter():
+    """The PDFs the figure stages read: OCR'd, hashed, not trashed. The
+    queue's look for new files (`figure_queue.refresh_batches`) uses it too,
+    so the two cannot disagree on what a collection holds."""
+    from papermeister.models import PaperFile
+    return ((PaperFile.status == 'processed') & (PaperFile.hash != '') & PaperFile.trashed_at.is_null()
+            & PaperFile.path.endswith('.pdf'))
+
+
 def collection_files(name_or_id: str) -> list:
     """The processed PDFs of a Zotero collection and its sub-collections, in
     tree order (the collection itself first, then each child by name)."""
@@ -446,9 +455,7 @@ def collection_files(name_or_id: str) -> list:
     for fid in order:
         for pf in (PaperFile.select()
                    .join(Paper).join(PaperFolder, on=(PaperFolder.paper == Paper.id))
-                   .where((PaperFolder.folder == fid) & (PaperFile.status == 'processed')
-                          & (PaperFile.hash != '') & PaperFile.trashed_at.is_null()
-                          & PaperFile.path.endswith('.pdf'))
+                   .where((PaperFolder.folder == fid) & figure_file_filter())
                    .order_by(Paper.id)):
             if pf.id not in seen:
                 seen.add(pf.id)

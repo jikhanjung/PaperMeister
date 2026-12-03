@@ -17,7 +17,9 @@ behind the next batch's captions.
 
 Per pass:
   1. collect — finished detect / link / panels replies land in the DB (and the cache JSON)
-  2. for the first unfinished batch: submit the splits its landed captions made due,
+  2. new files — a PDF that finished OCR, or was filed, after its collection's list was
+     taken goes on the list, and a finished batch reopens for it (`refresh_batches`)
+  3. for the first unfinished batch: submit the splits its landed captions made due,
      then more of its walk; a batch whose walk, sweep and splits are all asked for is done
 
 The walk goes through a batch's files once: assemble, then detect for a file
@@ -384,9 +386,94 @@ def plan_batches(args, state) -> list[Batch]:
     for folder in plan_collections(args.collections):
         key = str(folder.id)
         if key not in cache:
-            cache[key] = [pf.id for pf in collection_files(key) if _within_pages(pf, args.max_pages)]
+            cache[key] = [pf.id for pf in collection_files(key) if _admit(pf, state, args.max_pages)]
         batches.append(Batch(key, folder.name, cache[key]))
     return batches
+
+
+# A collection's list is taken once, the first time the plan reaches it, and
+# a batch that has walked its list is done. A PDF still in OCR then was not
+# on the list, and nothing looked again: 2026-12-02 the new collection 한지
+# was planned at 14:34 while its 12 PDFs were in OCR — an empty list, done
+# at once, and no figures after the OCR finished. A PDF added to a finished
+# collection was missed the same way. So every pass compares the lists with
+# the DB (one query) and puts a file no list holds yet at the end of each
+# list it belongs on; a finished batch reopens, and its walk and sweep cover
+# only the new files. A file some list already holds is not added to more:
+# figures are per file, and a PDF filed in a second collection after its
+# first was walked has nothing more to ask (2026-12-03: the 361 trilobite OA
+# PDFs, walked as their own collection, are also in the year collections).
+
+def eligible_files() -> dict[int, set[int]]:
+    """Each folder's own PDFs that the figure stages read (PaperFile ids)."""
+    from papermeister.models import Paper, PaperFile, PaperFolder
+    from scripts.assemble_figures import figure_file_filter
+    out: dict[int, set[int]] = {}
+    query = (PaperFile.select(PaperFile.id, PaperFolder.folder)
+             .join(Paper).join(PaperFolder, on=(PaperFolder.paper == Paper.id))
+             .where(figure_file_filter()).tuples())
+    for file_id, folder_id in query:
+        out.setdefault(folder_id, set()).add(file_id)
+    return out
+
+
+def refresh_batches(batches: list[Batch], state, done: set, max_pages: int) -> int:
+    """Add to each collection's list the files that turned up after it was
+    taken (see above). Returns how many were added, over all lists."""
+    from papermeister.models import Folder, PaperFile
+    by_folder = eligible_files()
+    children: dict[int, list[int]] = {}
+    for folder_id, parent_id in Folder.select(Folder.id, Folder.parent).tuples():
+        if parent_id is not None:
+            children.setdefault(parent_id, []).append(folder_id)
+
+    def files_under(folder_id: int) -> set[int]:
+        out, stack = set(), [folder_id]
+        while stack:
+            f = stack.pop()
+            out |= by_folder.get(f, set())
+            stack.extend(children.get(f, ()))
+        return out
+
+    listed = {f for ids in (state.get('files_cache') or {}).values() for f in ids}
+    listed.update(f for batch in batches for f in batch.file_ids)
+    fresh: dict[str, set[int]] = {}
+    for batch in batches:
+        if batch.key.isdigit():                # the pilot list is fixed
+            new = files_under(int(batch.key)) - listed
+            if new:
+                fresh[batch.key] = new
+    if not fresh:
+        return 0
+    # Over the page cap once is over it every pass: those are known by id
+    # and not read again.
+    long_files = state.get('long_files') or {}
+    to_read = sorted({f for new in fresh.values() for f in new if str(f) not in long_files})
+    admitted = {int(f) for f, pages in long_files.items() if not max_pages or pages <= max_pages}
+    for i in range(0, len(to_read), 500):
+        for pf in PaperFile.select().where(PaperFile.id.in_(to_read[i:i + 500])):
+            if _admit(pf, state, max_pages):
+                admitted.add(pf.id)
+    added = 0
+    for batch in batches:
+        add = sorted(fresh.get(batch.key, set()) & admitted)
+        if not add:
+            continue
+        start = len(batch.file_ids)
+        batch.file_ids.extend(add)
+        state.setdefault('files_cache', {})[batch.key] = batch.file_ids
+        if batch.key in done or sweep_done(state, batch):
+            # The sweep starts again, over the new files only: the old ones
+            # were swept when the batch was walked.
+            state.setdefault('sweep', {})[batch.key] = {'round': 0, 'index': start, 'asked': 0, 'start': start}
+        if batch.key in done:
+            done.discard(batch.key)
+            state.setdefault('cursor', {})[batch.key] = start
+            log(f'batch {batch.key} {batch.name[:40]}: {len(add)} new file(s) since it finished — reopened for them')
+        else:
+            log(f'batch {batch.key} {batch.name[:40]}: {len(add)} new file(s) added to its list')
+        added += len(add)
+    return added
 
 
 def outstanding_hashes(outstanding: set[str]) -> set[str]:
@@ -437,7 +524,7 @@ def batch_state(batch: Batch, state, outstanding: set[str], prompt_version: str)
     sweep = (state.get('sweep') or {}).get(batch.key) or {}
     return {'link_left': max(0, len(batch.file_ids) - cursor), 'link_out': link_out, 'panels_due': panels_due,
             'sweep_done': bool(sweep.get('done')), 'sweep_round': sweep.get('round', 0),
-            'sweep_walking': 0 < sweep.get('index', 0) < len(batch.file_ids)}
+            'sweep_walking': sweep.get('start', 0) < sweep.get('index', 0) < len(batch.file_ids)}
 
 
 def status_lines(batches: list[Batch], state, done: set, outstanding: set[str], prompt_version: str,
@@ -497,6 +584,7 @@ def run(args) -> int:
         log(f'plan: {len(batches)} batch(es), {len(done)} done; queue cap {args.max_queue} items, '
             f'page cap {args.max_pages or "none"}')
     if args.status:
+        refresh_batches(batches, state, done, args.max_pages)
         kinds = Counter((state.get('open_jobs') or {}).values())
         log(f'server queue: {queue_depth(client)} item(s) outstanding; this runner waits on '
             f'{sum(kinds.values())} job(s) ({", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "none"})')
@@ -575,7 +663,14 @@ def one_pass(client, batches, state, done: set, link_prompt, panels_prompt, args
         log('tick budget spent after collecting — the next tick tops the queue up')
         return True
 
-    # 2. top the queue up, batch by batch
+    # 2. files that turned up since their collection's list was taken
+    try:
+        refresh_batches(batches, state, done, args.max_pages)
+    except Exception as exc:
+        log(f'looking for new files failed: {type(exc).__name__}: {exc}')
+        totals['errors'] += 1
+
+    # 3. top the queue up, batch by batch
     try:
         depth = queue_depth(client)
         outstanding = outstanding_keys(client)
@@ -743,7 +838,7 @@ def submit_batch_sweep(client, batch, state, prompt, outstanding, room, args, to
             else:
                 log(f'batch {batch.key} {batch.name[:40]}: sweep {sweep["round"]} asked {sweep["asked"]} item(s); '
                     'the next starts when they land')
-            sweep['index'] = sweep['asked'] = 0
+            sweep['index'], sweep['asked'] = sweep.get('start', 0), 0
             break                     # the next sweep waits for this one's replies
         sweep['index'] = index + 1
         pf = PaperFile.get_or_none(PaperFile.id == batch.file_ids[index])
@@ -788,17 +883,33 @@ def _detect_prompt() -> dict:
     return _DETECT_PROMPT
 
 
-def _within_pages(pf, limit: int) -> bool:
-    if not limit:
-        return True
+def _page_count(pf) -> int | None:
+    """Pages in the file's OCR cache; None without one."""
     path = figure_share.cache_path(pf)
     if not os.path.isfile(path):
-        return False            # no OCR cache: nothing for the figure stages anyway
+        return None
     try:
         with open(path, encoding='utf-8') as f:
-            return len(json.load(f).get('pages') or []) <= limit
+            return len(json.load(f).get('pages') or [])
     except (OSError, ValueError):
-        return False
+        return None
+
+
+def _admit(pf, state, limit: int) -> bool:
+    """Whether a file goes on a batch's list: an OCR cache within the page
+    cap. A file over the cap is remembered with its page count, so the look
+    for new files does not read a 300-page cache again every pass."""
+    if not limit:
+        return True
+    long_files = state.setdefault('long_files', {})
+    pages = long_files.get(str(pf.id))
+    if pages is None:
+        pages = _page_count(pf)
+        if pages is None:
+            return False        # no OCR cache: nothing for the figure stages anyway
+        if pages > limit:
+            long_files[str(pf.id)] = pages
+    return pages <= limit
 
 
 def main() -> int:

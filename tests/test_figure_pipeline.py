@@ -658,3 +658,152 @@ def test_a_figure_that_gets_the_same_answer_again_is_not_asked_forever(paper):
     assert kinds == ['link', 'link'] and 'A' in done
     plate = Figure.get(Figure.paper_file == paper.id, Figure.page == 2)
     assert plate.caption == '' and plate.link_attempts == 1
+
+
+def _collections(*names):
+    """Zotero folders: the first a root, each next one a child of the one before."""
+    from papermeister.models import Folder, Source
+    source = Source.create(name='Zotero', source_type='zotero')
+    folders, parent = [], None
+    for name in names:
+        parent = Folder.create(source=source, name=name, parent=parent)
+        folders.append(parent)
+    return folders
+
+
+def _file_in(folder, title, digit, status='processed'):
+    from papermeister.models import Paper, PaperFile, PaperFolder
+    pf = PaperFile.create(paper=Paper.create(title=title), path=f'{title}.pdf', hash=digit * 64, status=status)
+    PaperFolder.create(paper=pf.paper_id, folder=folder)
+    _with_pages(pf, PAGES)
+    return pf
+
+
+def _queue_args():
+    from types import SimpleNamespace
+    return SimpleNamespace(pilot='', collections=None, max_pages=200, per_item=80)
+
+
+@pytest.mark.unit
+def test_a_pdf_that_finishes_ocr_after_its_collection_was_planned_is_picked_up(paper):
+    """2026-12-02: the new collection 한지 was planned while its 12 PDFs were
+    in OCR — an empty list, done at once, and nothing looked again. Now a
+    pass adds the file once it is processed, reopens the finished batches it
+    belongs to (the collection and its parent), and walks only the new file."""
+    from collections import Counter
+
+    from papermeister import figure_pipeline as fp
+    from papermeister import figure_prompts
+    from papermeister.models import Figure, PaperFolder
+    from scripts import figure_queue as fq
+
+    root, child = _collections('Other Topics', 'Hanji')
+    PaperFolder.create(paper=paper.paper_id, folder=child)
+    new = _file_in(child, 'kim', 'c', status='pending')
+    state, done = {}, set()
+    args = _queue_args()
+    link, panels = figure_prompts.load('link'), figure_prompts.load('panels')
+    batches = fq.plan_batches(args, state)
+    assert [(b.name, b.file_ids) for b in batches] == [('Other Topics', [paper.id]), ('Hanji', [paper.id])]
+    client = FakeClient()
+
+    def run_until_done():
+        for _ in range(8):
+            fq.refresh_batches(batches, state, done, args.max_pages)
+            fq.fill_queue(client, batches, state, done, set(), 100, link, panels, args, Counter())
+            fp.collect_finished(client)
+            if done == {b.key for b in batches}:
+                return
+        raise AssertionError(f'not done: {done}')
+
+    run_until_done()
+    before = len(client.submitted)
+    assert fq.refresh_batches(batches, state, done, args.max_pages) == 0      # still in OCR
+
+    new.status = 'processed'
+    new.save()
+    assert fq.refresh_batches(batches, state, done, args.max_pages) == 2
+    assert done == set() and all(b.file_ids == [paper.id, new.id] for b in batches)
+    assert all(state['cursor'][b.key] == 1 for b in batches)
+    run_until_done()
+    asked = {body['file_hash'] for _, body in client.submitted[before:]}
+    assert asked == {new.hash}                                 # the walked file is not asked again
+    assert Figure.get(Figure.paper_file == new.id).caption.startswith('PLATE 2')
+    assert not state.get('sweep')
+
+
+@pytest.mark.unit
+def test_a_pdf_already_on_a_list_is_not_added_to_another(paper):
+    """Figures are per file: a PDF filed in a second collection after its
+    first was walked has nothing more to ask, and walking it again would
+    re-send what the server already answered (2026-12-03: 361 trilobite OA
+    PDFs, walked as their own collection, are also in the year collections)."""
+    from papermeister.models import PaperFolder
+    from scripts import figure_queue as fq
+
+    (oa,), (years,) = _collections('OA'), _collections('1990s')
+    PaperFolder.create(paper=paper.paper_id, folder=oa)
+    state, done = {}, set()
+    batches = fq.plan_batches(_queue_args(), state)
+    done.update(b.key for b in batches)
+    PaperFolder.create(paper=paper.paper_id, folder=years)
+    new = _file_in(years, 'kim', 'c')
+    assert fq.refresh_batches(batches, state, done, 200) == 1
+    assert [(b.name, b.file_ids) for b in batches] == [('OA', [paper.id]), ('1990s', [new.id])]
+    assert done == {str(oa.id)}
+
+
+@pytest.mark.unit
+def test_a_pdf_over_the_page_cap_is_read_once(paper, monkeypatch):
+    """The look for new files runs every pass; a 300-page cache read every
+    five minutes would be most of a tick. Its page count is remembered."""
+    from papermeister.models import PaperFolder
+    from scripts import figure_queue as fq
+
+    (folder,) = _collections('Abstracts')
+    PaperFolder.create(paper=paper.paper_id, folder=folder)
+    reads = []
+    monkeypatch.setattr(fq, '_page_count', lambda pf: reads.append(pf.id) or 300)
+    state, done = {}, set()
+    batches = fq.plan_batches(_queue_args(), state)
+    assert batches[0].file_ids == [] and state['long_files'] == {str(paper.id): 300}
+    for _ in range(3):
+        assert fq.refresh_batches(batches, state, done, 200) == 0
+    assert reads == [paper.id]
+    assert fq.refresh_batches(batches, state, done, 400) == 1        # a higher cap takes it in
+
+
+@pytest.mark.unit
+def test_a_reopened_batch_sweeps_only_its_new_files(paper):
+    """A finished batch forgets what it asked. Swept again from the top, its
+    old files' figures the replies skipped would be asked once more — so a
+    reopened batch's sweep starts at its first new file."""
+    from collections import Counter
+
+    from papermeister import figure_pipeline as fp
+    from papermeister import figure_prompts
+    from papermeister.models import PaperFolder
+    from scripts import figure_queue as fq
+
+    (folder,) = _collections('Hanji')
+    PaperFolder.create(paper=paper.paper_id, folder=folder)
+    state, done = {}, set()
+    args = _queue_args()
+    link, panels = figure_prompts.load('link'), figure_prompts.load('panels')
+    batches = fq.plan_batches(args, state)
+    client = DetectingClient(skip_link=True)
+
+    def run_until_done():
+        for _ in range(fq.MAX_SWEEPS + 4):
+            fq.refresh_batches(batches, state, done, args.max_pages)
+            fq.fill_queue(client, batches, state, done, set(), 100, link, panels, args, Counter())
+            fp.collect_finished(client)
+            if done:
+                return
+        raise AssertionError('not done')
+
+    run_until_done()
+    before = len(client.submitted)
+    new = _file_in(folder, 'kim', 'c')
+    run_until_done()
+    assert [(k, body['file_hash']) for k, body in client.submitted[before:]] == [('link', new.hash)] * 2
