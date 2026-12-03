@@ -83,5 +83,5 @@ The one good DOI not in the text is 5592, a BioOne SICI that the model built fro
 
 Not covered by the guard:
 - Volume, issue and pages fills are still unchecked, because there is no local copy to compare against. They are printed on the page, so they should be less prone to invention, but that isn't verified.
-- The 11-26 batch's applied DOIs (119 §… "깨진 CNKI DOI") were fixed by hand then.
+- The 11-26 batch's bad applies, among them broken CNKI DOIs (119: 19 of 31 automatic applies were wrong), were fixed by hand then.
 - Older applies have never been checked against doi.org.
