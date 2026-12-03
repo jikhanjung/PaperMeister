@@ -19,12 +19,14 @@ additive (fill-empty-slot only).
 """
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .models import Author, Paper, PaperBiblio, PaperFile, db
+from .models import Author, Paper, PaperBiblio, PaperFile, Passage, db
 from .zotero_client import ZoteroClient
 
 
@@ -285,6 +287,36 @@ def title_is_filename_placeholder(paper: Paper, current_title: str) -> bool:
     return cur == base or cur == stem
 
 
+_DOI_PREFIX = re.compile(r'^(?:https?://)?(?:dx\.)?doi\.org/|^doi:\s*', re.I)
+_TAG = re.compile(r'<[^>]+>')
+_SPACE = re.compile(r'\s+')
+
+
+def _bare_doi(doi: str) -> str:
+    """'https://doi.org/10.1144/SP485.1' / 'doi: 10.1144/…' → '10.1144/…' —
+    Zotero's DOI field holds the bare DOI."""
+    return _DOI_PREFIX.sub('', doi.strip()).strip()
+
+
+def _doi_is_printed(paper_id: int, doi: str) -> bool:
+    """Does the paper's OCR text contain this DOI? Spaces, line breaks, case
+    and the OCR's HTML tags/escapes are ignored.
+
+    The automatic fill writes a DOI only when it does. On 2026-12-03, Qwen
+    filled 36 empty DOI slots across 442 older papers. 14 of those DOIs did
+    not exist and 3 belonged to other papers. All but 2 of the bad ones were
+    absent from the text, while 18 of the 19 good ones were present. Papers
+    from before DOIs existed don't print one, and the model invents a
+    plausible DOI in its place. The extraction keeps the DOI either way, so
+    the comparison screen can still apply it by hand."""
+    want = _SPACE.sub('', doi.lower())
+    for (text,) in Passage.select(Passage.text).where(Passage.paper == paper_id).tuples():
+        raw = (text or '').lower()
+        if want in _SPACE.sub('', raw) or want in _SPACE.sub('', html.unescape(_TAG.sub('', raw))):
+            return True
+    return False
+
+
 def _compute_patch(
     biblio: PaperBiblio, data: dict, *, force_override: bool,
     title_overridable: bool = False,
@@ -320,9 +352,10 @@ def _compute_patch(
     ):
         patch[journal_field] = biblio.journal.strip()
 
-    # DOI (note: Zotero's field name is uppercase)
-    if not (data.get('DOI') or '').strip() and (biblio.doi or '').strip():
-        patch['DOI'] = biblio.doi.strip()
+    # DOI (note: Zotero's field name is uppercase) — only one the paper prints.
+    doi = _bare_doi(biblio.doi or '')
+    if not (data.get('DOI') or '').strip() and doi and _doi_is_printed(biblio.paper_id, doi):
+        patch['DOI'] = doi
 
     # journal-article detail fields. `f in data` doubles as the validity check:
     # Zotero returns every field valid for the itemType, so a field absent from
