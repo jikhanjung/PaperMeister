@@ -26,6 +26,16 @@ from papermeister.paths import (
 )
 
 
+def _print_utf8():
+    """Titles and file names here are half non-English; stdout redirected to a
+    file on Windows is cp949, which cannot write 'ü' (Aktürk) or an en dash."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+
+
 def _init():
     """Create the data directories and initialize the DB (call before any command)."""
     install_system_trust()
@@ -137,9 +147,17 @@ def _run_process(pending):
             print(f'{prefix}   FAILED: {e}')
 
     with ThreadPoolExecutor(max_workers=max_concurrent) as pool:
-        futures = [pool.submit(process_one, pf) for pf in pending]
-        for _f in as_completed(futures):
-            pass
+        futures = {pool.submit(process_one, pf): pf for pf in pending}
+        # An error outside process_one's own try was dropped here without a
+        # word: 2026-12-07 the header print of 'Aktürk et al. - 2027 …' raised
+        # on a cp949 stdout, and the run said "2 processed, 0 failed" of 4.
+        # The file stays pending (it was not processed); the run says so.
+        for future in as_completed(futures):
+            exc = future.exception()
+            if exc is not None:
+                with counter_lock:
+                    counter['failed'] += 1
+                print(f'  FAILED before processing PaperFile {futures[future].id}: {type(exc).__name__}: {exc}')
 
     print(f'\nComplete: {counter["done"]} processed, {counter["failed"]} failed.')
     return 0
@@ -915,6 +933,7 @@ def build_parser():
 
 
 def main():
+    _print_utf8()
     parser = build_parser()
     args = parser.parse_args()
 

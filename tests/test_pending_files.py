@@ -54,3 +54,59 @@ def test_live_file_is_neither_a_trashed_file_nor_a_file_of_a_trashed_paper(libra
     _, files = library
     picked = {pf.id for pf in PaperFile.select(PaperFile.id).join(Paper).where(live_file())}
     assert picked == {files['live'].id, files['done'].id}
+
+
+def _cp949_stdout(monkeypatch):
+    """What a Windows stdout redirected to a file is: cp949, strict."""
+    import io
+    import sys
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding='cp949', errors='strict', write_through=True)
+    monkeypatch.setattr(sys, 'stdout', stream)
+    return raw
+
+
+def _fake_ocr(monkeypatch, processed):
+    from papermeister import ocr, text_extract
+    monkeypatch.setattr(ocr, 'ensure_workers_ready', lambda: None)
+    monkeypatch.setattr(ocr, 'get_worker_status', lambda: {'idle': 1, 'running': 0})
+    monkeypatch.setattr(ocr, 'backend_label', lambda: 'fake OCR')
+    monkeypatch.setattr(text_extract, 'process_paper_file', lambda pf, **kw: processed.append(pf.id))
+
+
+@pytest.mark.unit
+def test_a_file_that_fails_before_processing_is_counted_not_dropped(library, monkeypatch, capsys):
+    """2026-12-07: of four pending PDFs, `cli.py process` OCR'd two and said
+    "2 processed, 0 failed". The header print of the other two
+    ('Aktürk et al. - 2027 …') raised on a cp949 stdout, outside the try,
+    and `as_completed` dropped the error."""
+    import cli
+    from papermeister.models import PaperFile
+    _, files = library
+    umlaut = PaperFile.create(paper=files['live'].paper, path='Aktürk et al. - 2027.pdf', status='pending')
+    processed: list[int] = []
+    _fake_ocr(monkeypatch, processed)
+    raw = _cp949_stdout(monkeypatch)
+    cli._run_process([files['live'], umlaut])
+    out = raw.getvalue().decode('cp949')
+    assert processed == [files['live'].id]
+    assert f'FAILED before processing PaperFile {umlaut.id}: UnicodeEncodeError' in out
+    assert 'Complete: 1 processed, 1 failed.' in out
+    assert PaperFile.get_by_id(umlaut.id).status == 'pending'          # not processed: left for the next run
+
+
+@pytest.mark.unit
+def test_the_cli_writes_utf8_so_such_a_name_prints(library, monkeypatch):
+    import cli
+    from papermeister.models import PaperFile
+    _, files = library
+    umlaut = PaperFile.create(paper=files['live'].paper, path='Aktürk et al. - 2027.pdf', status='pending')
+    processed: list[int] = []
+    _fake_ocr(monkeypatch, processed)
+    raw = _cp949_stdout(monkeypatch)
+    cli._print_utf8()
+    cli._run_process([umlaut])
+    import sys
+    sys.stdout.flush()
+    assert processed == [umlaut.id]
+    assert '[1/1] Aktürk et al. - 2027.pdf' in raw.getvalue().decode('utf-8')
