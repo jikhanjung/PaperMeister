@@ -106,6 +106,9 @@
 
 ## 결정 대기
 
+- **서버 버전의 운영 호스트·접근 범위·클라이언트 인증**([P01 서버](./devlog/20261207_P01_Server_Version_Plan.md) "결정할 것" 1~3) — 추천은 ocrserver · 연구소 내부망만(tier B) · 사용자 ID + 비밀번호로 토큰 한 번.
+  나머지 6개는 추천값으로 시작하고 필요한 단계에서 다시 본다
+
 - **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — 없으면 Dependabot PR에 `dependabot-lock-refresh.yml`이 올린 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) GitGuardian 한 줄만 보인다.
   넣으면(fine-grained PAT, `contents: write`) PR별로 green을 확인하고 바로 병합할 수 있다. 안 넣으면 #43처럼 모아서 한 PR로 하거나, #45처럼 Actions에서 `action_required`로 멈춘 실행을 Approve and run 한다
 
@@ -139,6 +142,11 @@
 - [ ] **서버의 옛 `~/backups` 정리** — retention은 새 디렉터리만 청소한다(10-22 기준 9월 파일 3개, 3.3 GB): `ssh jikhanserver "ls -t ~/backups/papermeister-*.db.gz"` 확인 후 삭제
 
 ## 남은 일
+
+### 서버 버전 (P01, 12-07 계획)
+- [계획](./devlog/20261207_P01_Server_Version_Plan.md)만 썼다. `server/`에는 README뿐이다. 다음은 S0(골격: Django 5.2 + DRF, Docker web+worker, `/healthz`, 서버 CI 잡)
+- 요지: PDF는 sha256 `Document` 하나로 전역 공유, 사용자 것은 소스 → 컬렉션 → 항목의 얇은 층. 소스는 동기화 클라이언트만 읽고 서버엔 전체 스냅샷을 보낸다.
+  GPU는 ocrserver 그대로(서버는 오케스트레이터). 코어는 복사하지 않고 peewee 묶인 부분만 순수 함수로 나눈다. 기존 결과는 미러 사본에서 해시로 가져온다
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
