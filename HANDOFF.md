@@ -40,7 +40,9 @@
   - 새 컬렉션 **`Earth Science Informatics`**(`CB8C8EC3`, Folder 581, `Journals and Series` 아래) 4편(paper 11115~11118, 2026~27 Springer 논문)은 끝까지 처리했다:
     OCR 4 → Info 4편 모두 Zotero에 씀(DOI 4개는 본문에 찍혀 있고 doi.org에서 해당 Springer 논문으로 열린다) → References 157건(보유 논문 연결 7) →
     도판 39개 모두 캡션, 4개 분할(패널 26). 도판은 틱이 처리했다 — 14:09 틱이 OCR 중인 컬렉션을 빈 목록으로 끝냈다가, OCR이 끝나자 다시 열었다(121 수정이 처음 실제로 일한 경우)
-  - **새 컬렉션 `AI and human`(Folder 580)의 3편(paper 11119~11121)은 OCR 대기 중이다** — 이번 요청 범위가 아니어서 두었다. OCR하면 도판은 틱이 알아서 잡는다
+  - 새 컬렉션 **`AI and human`**(`RMQMWL7B`, Folder 580, `IT` 아래) 3편(paper 11119~11121)도 같은 날 끝까지 처리했다(`D:\ocr-jobs\aihuman-20261207\`):
+    OCR 3 → Info는 Zotero에 쓴 것 없음(이미 같음 1, 검토 대기 2 — **두 편 모두 Zotero 쪽이 맞다**: 11119는 추출 DOI가 점 하나 빠진 `10.1162/ARTL.a475`로 doi.org에 없고,
+    11121은 추출 제목에 각주 `*`가 붙고 arXiv DOI가 없다) → References 182건(보유 논문 연결 3) → 도판 20개 모두 캡션, 12개 분할(패널 30)
   - **`cli.py process`가 파일 2개를 말없이 건너뛰었다**(`7241f80`에서 고침): 파일 이름의 `ü`(Aktürk), `ç`(Tunç)를 cp949로 리다이렉트된 stdout이 못 써서 시작 줄 출력이 try 밖에서 터졌고,
     `as_completed`가 그 예외를 버려 "2 processed, 0 failed"로 끝났다. 이제 CLI는 UTF-8로 쓰고, 처리 전에 터진 파일은 실패로 세고 pending으로 남긴다(`tests/test_pending_files.py`)
 - **12-03 Info, 2026-05에 들어온 옛 논문 442편**([120](./devlog/20261203_120_Info_For_Older_Papers_And_DOI_Guard.md)) — Info가 한 번도 안 돈 1,538편 중에서다. OA 두 배치 1,096편은 doi.org·i2m에서 서지를 받아 왔으므로 돌리지 않는다(사용자 결정).
