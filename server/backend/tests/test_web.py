@@ -64,8 +64,10 @@ def test_search_shows_clean_marked_snippets(data_dir, web, api):
     doc, _ = put_doc(api, 'alice', 's', {'pages': [{'page': 0, 'markdown': STRUCTURED}]})
     page = as_(alice).get('/search', {'q': 'agnostus'}).content.decode()
     assert doc.sha256 in page and '<mark>Agnostus</mark>' in page
-    assert 'data-bbox' not in page and '<script>' not in page
-    assert '?tab=text&at=1#pm-page-0' in page
+    hits = page[page.index('<section class="list">'):page.index('<section class="detail">')]
+    assert 'data-bbox' not in hits and '<script' not in hits and 'alert(1)' not in page
+    assert '?embed=1&tab=text&at=1#pm-page-0"' in hits and 'data-own="1"' in hits   # a hit's page opens in the right pane
+    assert 'class="tree"' in page
 
 
 def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):
@@ -182,7 +184,7 @@ def test_the_library_is_three_panes_and_the_document_embeds(data_dir, users, api
     assert 'class="tree"' in page and 'class="list"' in page
     assert f'<iframe name="detail" title="문서" src="/d/{sha}?embed=1">' in page     # the selection comes back
     assert f'data-sha="{sha}"' in page and 'class="row sel"' in page
-    assert 'href="?scope=all"' in page                                             # every scope from the tree
+    assert 'href="/library?scope=all"' in page                                     # every scope from the tree
     assert 'name="detail" title="문서" hidden' in client.get('/library?d=not-a-hash').content.decode()
     embedded = client.get(f'/d/{sha}?embed=1&tab=text').content.decode()
     assert '<header>' not in embedded and 'class="embed"' in embedded

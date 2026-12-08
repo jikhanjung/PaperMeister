@@ -1,5 +1,6 @@
 {% extends "library/base.html" %}
-{% block title %}{{ doc.title|default:doc.sha256|truncatechars:80 }}{% endblock %}
+{% load rich %}
+{% block title %}{{ doc.title|default:doc.sha256|plain|truncatechars:80 }}{% endblock %}
 {% block style %}
   h1 { font-size: 1.3rem; margin: .2rem 0 .2rem; }
   .tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0; }
@@ -38,7 +39,7 @@
   .why { font-size: .75rem; margin-right: .25rem; }
 {% endblock %}
 {% block main %}
-<h1>{{ doc.title|default:doc.sha256 }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="새 창에서 열기">↗</a>{% endif %}</h1>
+<h1>{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="새 창에서 열기">↗</a>{% endif %}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
   <a href="?{{ eq }}tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
@@ -87,7 +88,7 @@
   <div class="refs">
   <div class="card"><h3>인용한 것 · {{ cites|length }}</h3>
     {% if cites %}<ol>{% for c in cites %}
-      <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
+      <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title|rich }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
         {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">서버에 있음</a>{% else %}<span class="held badge" title="아무도 목록에 두지 않은 문서">서버에 있음(목록 밖)</span>{% endif %}
         {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
     {% endfor %}</ol>
@@ -95,7 +96,7 @@
   </div>
   <div class="card"><h3>인용된 곳 · 서버의 문서 {{ cited_by|length }}</h3>
     {% if cited_by %}<ul>{% for c in cited_by %}
-      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256 }}</a>{% else %}{{ c.document.title|default:c.document.sha256 }} <span class="muted small">(목록 밖)</span>{% endif %}
+      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256|rich }}</a>{% else %}{{ c.document.title|default:c.document.sha256|rich }} <span class="muted small">(목록 밖)</span>{% endif %}
         <span class="muted small">{{ c.document.authors|truncatechars:60 }}{% if c.document.year %} · {{ c.document.year }}{% endif %}</span></li>
     {% endfor %}</ul>{% else %}<p class="muted">서버의 어느 문서도 이 문서를 인용하지 않았습니다(찾은 범위에서).</p>{% endif %}
   </div>
@@ -105,7 +106,7 @@
 {% if tab == 'metadata' %}
   <div class="card"><h3>서지 (전체 보기에 쓰는 것 · {{ doc.display_source|default:"—" }})</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ doc.title|default:"—" }}</dd>
+      <dt>제목</dt><dd>{{ doc.title|default:"—"|rich }}</dd>
       <dt>저자</dt><dd>{{ doc.authors|default:"—" }}</dd>
       <dt>연도</dt><dd>{{ doc.year|default:"—" }}</dd>
       <dt>저널</dt><dd>{{ doc.journal|default:"—" }}</dd>
@@ -114,7 +115,7 @@
   {% for m in my_items %}
   <div class="card"><h3>내 항목 · {{ m.item.source.name }}</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ m.item.title|default:"—" }}</dd>
+      <dt>제목</dt><dd>{{ m.item.title|default:"—"|rich }}</dd>
       <dt>저자</dt><dd>{{ m.creators|default:"—" }}</dd>
       <dt>연도 · 저널</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>
       <dt>컬렉션</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
@@ -125,7 +126,7 @@
   {% with info=infos.0 %}{% if info %}
   <div class="card"><h3>Info · {{ info.source }}{% if info.model_version %} {{ info.model_version }}{% endif %} · {% if info.origin == 'import' %}데스크톱에서 가져옴{% else %}서버{% endif %} · {{ info.extracted_at|date:"Y-m-d H:i" }}</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ info.title|default:"—" }}</dd>
+      <dt>제목</dt><dd>{{ info.title|default:"—"|rich }}</dd>
       <dt>저자</dt><dd>{{ info.authors_json|join:"; "|default:"—" }}</dd>
       <dt>연도 · 저널</dt><dd>{{ info.year|default:"—" }} · {{ info.journal|default:"—" }}{% if info.volume %} {{ info.volume }}{% endif %}{% if info.issue %}({{ info.issue }}){% endif %}{% if info.pages %}: {{ info.pages }}{% endif %}</dd>
       <dt>DOI</dt><dd>{{ info.doi|default:"—" }}{% if info.doi and info.doi != doc.doi %} <span class="muted small">(본문에 없어 표시 서지에 쓰지 않음)</span>{% endif %}</dd>

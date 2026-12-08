@@ -1,4 +1,5 @@
 {% extends "library/base.html" %}
+{% load rich %}
 {% block title %}처리 현황{% endblock %}
 {% block main %}
 <h2>처리 현황</h2>
@@ -22,11 +23,11 @@
   </div>
 </div>
 <h3 class="muted" style="font-weight:500;margin-top:2rem">처리 중 ({{ running|length }})</h3>
-<table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:90 }}</a></td>
+<table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:90 }}</a></td>
   <td>{{ r.stage }}</td><td class="small">{{ r.external_id }}</td><td class="small">{{ r.updated_at|date:"m-d H:i" }}</td></tr>
   {% empty %}<tr><td class="muted">없음</td></tr>{% endfor %}</table>
 <h3 class="muted" style="font-weight:500;margin-top:2rem">실패 · 포기 (최근 100)</h3>
-<table>{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:80 }}</a></td>
+<table>{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:80 }}</a></td>
   <td>{{ r.stage }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span> {{ r.attempts }}회</td><td class="small">{{ r.error|truncatechars:160 }}</td>
   <td><form method="post" action="{% url 'web-status-retry' r.pk %}">{% csrf_token %}<button type="submit">다시</button></form></td></tr>
   {% empty %}<tr><td class="muted">없음</td></tr>{% endfor %}</table>

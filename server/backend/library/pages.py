@@ -147,8 +147,10 @@ def search_page(request):
         took = time.monotonic() - started
         for r in results:
             r['snippets'] = [{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']]
-    return render(request, 'library/search.html', {'q': q, 'scope': scope, 'section': scope, 'collection': collection,
-                                                   'results': results, 'took': took})
+    selected = request.GET.get('d', '').lower()
+    return render(request, 'library/search.html', {
+        'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': results, 'took': took,
+        'tree': _tree(request.user, collection), 'selected': selected if SHA256_RE.fullmatch(selected) else ''})
 
 
 # ── one document ────────────────────────────────────────────────────────────
