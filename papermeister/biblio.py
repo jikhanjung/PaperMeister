@@ -1142,23 +1142,15 @@ def extract_references_llm(
         itself is missing (genuine error — retry after OCR), or RuntimeError on
         misconfig.
     """
-    source = 'llm-qwen' if backend == 'qwen' else 'llm-sonnet'
-    model_version = QWEN_REFS_MODEL_VERSION if backend == 'qwen' else 'claude-sonnet-4-6'
-
     pages = load_ocr_pages(file_hash)
     if not pages:
         raise ValueError('No OCR pages found')
-    block, confidence = extract_references_block(pages)
-    if not block:
-        # No references section in this document — a valid empty result, not
-        # a failure. No LLM call needed.
-        return [], source, model_version, True, _no_skips()
 
-    entries = split_reference_entries(block)
-
-    read_timeout = _REFS_READ_TIMEOUT
-    recovery_wait = _REFS_RECOVERY_MAX_WAIT
-    if backend == 'qwen':
+    def settings():
+        """(url, read_timeout, recovery_wait) from Preferences — asked only once a
+        references section is found, as before the split."""
+        if backend != 'qwen':
+            return '', _REFS_READ_TIMEOUT, _REFS_RECOVERY_MAX_WAIT
         from .preferences import get_pref
         url = base_url or get_pref('ocr_pod_url', '')
         if not url:
@@ -1173,6 +1165,40 @@ def extract_references_llm(
                                 or _REFS_RECOVERY_MAX_WAIT)
         except (TypeError, ValueError):
             recovery_wait = _REFS_RECOVERY_MAX_WAIT
+        return url, read_timeout, recovery_wait
+
+    return extract_references_from_pages(
+        pages, backend=backend, settings=settings, label=label,
+        on_progress=on_progress, on_notice=on_notice)
+
+
+def extract_references_from_pages(
+    pages: list, *, backend: str = 'qwen', base_url: str = '',
+    read_timeout: int = _REFS_READ_TIMEOUT, recovery_wait: int = _REFS_RECOVERY_MAX_WAIT,
+    settings=None, label: str = '', on_progress=None, on_notice=None,
+) -> tuple[list, str, str, bool, dict]:
+    """extract_references_llm on a list of OCR page texts — no files, and no
+    preferences unless `settings` (a callable giving (url, read_timeout,
+    recovery_wait), consulted only once a references section is found) is given.
+    The server passes base_url and the timeouts directly. Same return value."""
+    source = 'llm-qwen' if backend == 'qwen' else 'llm-sonnet'
+    model_version = QWEN_REFS_MODEL_VERSION if backend == 'qwen' else 'claude-sonnet-4-6'
+
+    if not pages:
+        raise ValueError('No OCR pages found')
+    block, confidence = extract_references_block(pages)
+    if not block:
+        # No references section in this document — a valid empty result, not
+        # a failure. No LLM call needed.
+        return [], source, model_version, True, _no_skips()
+
+    entries = split_reference_entries(block)
+
+    url = base_url
+    if settings is not None:
+        url, read_timeout, recovery_wait = settings()
+    elif backend == 'qwen' and not url:
+        raise RuntimeError('Qwen base URL not given')
 
     import requests as _req
     total = len(entries)

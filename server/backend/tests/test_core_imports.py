@@ -24,6 +24,7 @@ SERVER_CORE = [
     'papermeister.ocr_text',
     'papermeister.search_rank',
     'papermeister.doi_guard',
+    'papermeister.ref_match',
 ]
 
 PROBE = """
