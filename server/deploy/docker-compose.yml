@@ -4,8 +4,12 @@
 #
 #   /srv/pmserver/
 #     docker-compose.yml  .env  .env.django
+#   ${PMSERVER_STORAGE}/       (.env; default: beside this file)
 #     db/      → /app/hostdb   SQLite + WAL (a directory mount, never the file alone)
 #     data/    → /app/data     PDFs, OCR JSON, crops, worker lock / pause file
+#
+# The library grows to ~65 GB: on paleoserver PMSERVER_STORAGE=/data/pmserver (the
+# big disk), not the root disk under /srv.
 #
 # The containers run as the owner of db/ — create db/ and data/ as that user.
 services:
@@ -16,8 +20,8 @@ services:
     environment:
       PMSERVER_ROLE: web
     volumes:
-      - ./db:/app/hostdb
-      - ./data:/app/data
+      - ${PMSERVER_STORAGE:-.}/db:/app/hostdb
+      - ${PMSERVER_STORAGE:-.}/data:/app/data
     ports:
       # Internal network only (decision 12-08). Put a reverse proxy in front and
       # keep 127.0.0.1, or set BIND_ADDR to a LAN address to expose it directly.
@@ -31,8 +35,8 @@ services:
     environment:
       PMSERVER_ROLE: worker
     volumes:
-      - ./db:/app/hostdb
-      - ./data:/app/data
+      - ${PMSERVER_STORAGE:-.}/db:/app/hostdb
+      - ${PMSERVER_STORAGE:-.}/data:/app/data
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:

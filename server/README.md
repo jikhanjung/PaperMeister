@@ -86,6 +86,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 |---|---|
 | 역할 | 컨테이너 인자 `web`(migrate 후 gunicorn :8000) / `worker`(web의 migrate를 기다린 뒤 `pipeline_worker`). 그 밖의 인자는 서비스 사용자로 그대로 실행한다(예: `python manage.py createsuperuser`) |
 | 마운트 | `/app/hostdb` ← DB **디렉터리**(SQLite + WAL), `/app/data` ← PDF·OCR JSON·잘라 낸 그림·워커 잠금. **없으면 시작을 거부한다** |
+| 저장 위치 | `db/`·`data/`는 `.env`의 `PMSERVER_STORAGE` 아래(없으면 compose 파일 옆). paleoserver는 `/data/pmserver` — 라이브러리가 ~65 GB라 루트 디스크(`/srv`)에 두지 않는다(12-08 옮김) |
 | 사용자 | 컨테이너는 `/app/hostdb` 주인 uid로 돈다(`APP_RUN_UID`로 바꿀 수 있다). root 소유면 거부한다. 호스트에서 `db/`와 `data/`를 서비스 사용자로 만든다 |
 | 환경 변수 | `deploy/env.django.example` 참조. 필수는 `DJANGO_SECRET_KEY`와 `DJANGO_ALLOWED_HOSTS`다 |
 | 포트 | 컨테이너 8000. compose 예시는 `127.0.0.1:8010`에 묶는다. 내부망에 바로 열려면 `BIND_ADDR` |

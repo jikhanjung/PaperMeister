@@ -157,6 +157,7 @@
 - **S2 진행 중**(12-08, [126](./devlog/20261208_126_Server_S2_Snapshots_And_pmsync.md)): 서버 snapshot API(한 트랜잭션·대량 삭제 409·missing 목록)와 **PaperMeister Sync CLI**(`server/syncclient/pmsync`, 폴더·Zotero 소스, 해시 캐시, `--collection`)는 끝났다. 서버 0.3.0 운영 중. 테스트 74/74.
   - **PyQt6 창도 만들었다**([127](./devlog/20261208_127_pmsync_Window.md)): `python -m pmsync gui`. 데스크톱 venv `~/venv/papermeister`(이 기계)
   - 남은 것: 실제 Zotero로 몇 개 컬렉션을 끝까지(연구실 PC에서, 사용자 확인 뒤) — 그러면 S2가 닫힌다
+  - **저장 위치를 `/data/pmserver/{db,data}`로 옮겼다**(12-08, `.env`의 `PMSERVER_STORAGE`). 루트 디스크가 89%(26 GB 남음)인데 첫 폴더 동기화로 2.6 GB가 찼기 때문. 옛 `/srv/pmserver/{db,data}.moved-20261208`은 확인 뒤 지워도 된다
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)
