@@ -20,11 +20,15 @@ from __future__ import annotations
 import datetime
 import json
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from . import figures
 from .figure_review import DETECT_TRIGGERS
-from .figure_store import PAGE, protection
-from .models import Figure, PaperFile, db
+from .figure_store import PAGE, FigureStore, protection, store_or_default
+from .figure_store import by_page as in_reading_order
+
+if TYPE_CHECKING:
+    from .models import Figure, PaperFile
 
 DETECT = 'detect'
 MAX_ATTEMPTS = 3
@@ -52,12 +56,12 @@ class DetectTargets:
 
 
 def detect_items(paper_file: PaperFile, pages: list[str], digest: str, prompt_version: str,
-                 retry_errors: bool = False) -> DetectTargets:
+                 retry_errors: bool = False, store: FigureStore | None = None) -> DetectTargets:
     """One item per doubted page. Placeholders (page-level doubts) ride along
     without a hint box; the worker draws boxes, the model reads the rest."""
     out = DetectTargets()
     by_page: dict[int, list[Figure]] = {}
-    for row in Figure.select().where(Figure.paper_file == paper_file.id).order_by(Figure.page, Figure.id):
+    for row in in_reading_order(store_or_default(store).rows(paper_file)):
         if row.dismissed:
             out.excluded.append((row, 'dismissed'))
         elif not triggers(row):
@@ -131,14 +135,16 @@ class DetectApplied:
 
 
 def apply_detect(paper_file: PaperFile, item: dict, rows: list[Figure], result: dict | None,
-                 digest: str, prompt_version: str, model: str) -> DetectApplied:
+                 digest: str, prompt_version: str, model: str,
+                 store: FigureStore | None = None) -> DetectApplied:
     """Write one page's reply. `result is None` counts an attempt on its rows."""
     out = DetectApplied()
     now = datetime.datetime.now()
     key = item['key']
     by_id = {str(r.id): r for r in rows}
+    store = store_or_default(store)
 
-    with db.atomic():
+    with store.atomic():
         if not isinstance(result, dict) or not isinstance(result.get('figures'), list):
             for r in rows:
                 r.detect_attempts += 1
@@ -190,9 +196,9 @@ def apply_detect(paper_file: PaperFile, item: dict, rows: list[Figure], result: 
             else:
                 sources = [by_id[i] for i in from_ids]
                 blocks = [b for r in sources for b in json.loads(r.blocks_json or '[]')]
-                new = Figure(paper=paper_file.paper_id, paper_file=paper_file.id, file_hash=paper_file.hash,
-                             page=item['page'], bbox_page_1000=json.dumps(box), blocks_json=json.dumps(blocks),
-                             assembly=DETECT, bbox_source=DETECT, bbox_locked=True, assembled_at=now)
+                new = store.new(paper_file, page=item['page'], bbox_page_1000=json.dumps(box),
+                                blocks_json=json.dumps(blocks), assembly=DETECT, bbox_source=DETECT,
+                                bbox_locked=True, assembled_at=now)
                 _describe(new, f)
                 _settle(new, key, now, prompt_version, model)
                 new.save()

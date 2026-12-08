@@ -33,10 +33,13 @@ import html as html_mod
 import json
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from . import figure_segs, figures
-from .figure_store import PAGE, protection
-from .models import Figure, FigureEntry, PaperFile, db
+from .figure_store import PAGE, FigureStore, by_page, protection, store_or_default
+
+if TYPE_CHECKING:
+    from .models import Figure, FigureEntry, PaperFile
 
 #: How many times the stage may fail on a figure before it needs `--retry-errors`.
 MAX_ATTEMPTS = 3
@@ -125,7 +128,7 @@ class LinkTargets:
 
 
 def link_targets(paper_file: PaperFile, digest: str, prompt_version: str,
-                 retry_errors: bool = False) -> LinkTargets:
+                 retry_errors: bool = False, store: FigureStore | None = None) -> LinkTargets:
     """Which of a file's figures the caption stage is due on, and why the rest are not.
 
     Every exclusion is named (fsis: a lane that "did nothing, no error" cost a
@@ -135,8 +138,7 @@ def link_targets(paper_file: PaperFile, digest: str, prompt_version: str,
     context: left out, the model attaches their explanation to a neighbour.
     """
     out = LinkTargets()
-    rows = (Figure.select().where(Figure.paper_file == paper_file.id).order_by(Figure.page, Figure.id))
-    for row in rows:
+    for row in by_page(store_or_default(store).rows(paper_file)):
         if row.dismissed:
             out.excluded.append((row, 'dismissed'))
         elif row.assembly == PAGE:
@@ -175,7 +177,7 @@ def _figure_item(row: Figure, locked: bool) -> dict:
     if locked:
         item['caption'] = row.caption
         item['entries'] = [{'label': e.label, 'description': e.description}
-                           for e in row.entries.order_by(FigureEntry.order)]
+                           for e in row.ordered_entries()]
     return item
 
 
@@ -280,13 +282,14 @@ DEFAULT_EFFORT = 'high'
 
 def link_payload(paper_file: PaperFile, pages: list[str], targets: LinkTargets,
                  digest: str, client_id: str, prompt: dict | None = None,
-                 per_item: int = MAX_ITEM_WEIGHT, effort: str = DEFAULT_EFFORT) -> dict:
+                 per_item: int = MAX_ITEM_WEIGHT, effort: str = DEFAULT_EFFORT,
+                 store: FigureStore | None = None) -> dict:
     """The request body of `POST /figures/link`: the items, plus the prompt block.
     `effort` is the model's reasoning effort; it is part of the server's
     dedup key, not of the row's `link_key`."""
     version = (prompt or {}).get('version', '')
     # The reading set for the figures' attempt tier; the whole text at tier 2.
-    only = reading_set(pages, targets.due, reading_tier(targets.due), known_caption_pages(paper_file))
+    only = reading_set(pages, targets.due, reading_tier(targets.due), known_caption_pages(paper_file, store))
     request_digest = reading_digest(pages, only) if only is not None else digest
     body = {
         'client_id': client_id,
@@ -443,11 +446,12 @@ def _block_before_run(page: int, plate_pages: set[int]) -> set[int]:
     return {p for p in range(first - READING_BLOCK_BEFORE_RUN, first) if p >= 0 and p not in plate_pages}
 
 
-def known_caption_pages(paper_file: PaperFile) -> set[int]:
+def known_caption_pages(paper_file: PaperFile, store: FigureStore | None = None) -> set[int]:
     """Where this paper's already-linked figures were explained — the paper's habit."""
     out: set[int] = set()
-    for row in Figure.select(Figure.caption_pages_json).where((Figure.paper_file == paper_file.id)
-                                                              & (Figure.link_key != '')):
+    for row in store_or_default(store).rows(paper_file):
+        if not row.link_key:
+            continue
         try:
             out.update(int(p) for p in json.loads(row.caption_pages_json or '[]'))
         except (TypeError, ValueError):
@@ -606,7 +610,7 @@ def validate_link_result(payload: dict, result: dict, pages: list[str],
         # Fewer entries than a sourced earlier result: ask, do not overwrite.
         row = existing.get(fid)
         if row is not None and row.caption_source and row.caption_source != 'none':
-            had = row.entries.count()
+            had = len(row.ordered_entries())
             if entries and had > len(entries):
                 check.flag(fid, ENTRIES_SHRANK)
                 check.rejected.append((fid, ENTRIES_SHRANK))
@@ -637,8 +641,7 @@ def reset_link(ids: list[int]) -> tuple[list[int], list[int]]:
     let through but a person can see is wrong (Barrande Pl. 1 given one
     entry that names five figures), and for rows a bad session exhausted.
     A row a person claimed is refused. Returns (reset ids, refused ids)."""
-    from .figure_store import protection
-    from .models import FigureEntry, db
+    from .models import Figure, FigureEntry, db
     done, refused = [], []
     with db.atomic():
         for row in Figure.select().where(Figure.id << list(ids)):
@@ -663,7 +666,7 @@ def reset_link(ids: list[int]) -> tuple[list[int], list[int]]:
 
 
 def apply_link(targets: LinkTargets, check: LinkCheck, result: dict, digest: str,
-               prompt_version: str, model: str) -> LinkApplied:
+               prompt_version: str, model: str, store: FigureStore | None = None) -> LinkApplied:
     """Write what the check accepted, in one transaction per file.
 
     Skipped and rejected figures keep what they had and count an attempt.
@@ -674,7 +677,8 @@ def apply_link(targets: LinkTargets, check: LinkCheck, result: dict, digest: str
     out = LinkApplied()
     now = datetime.datetime.now()
     by_id = {str(r.id): r for r in targets.due}
-    with db.atomic():
+    store = store_or_default(store)
+    with store.atomic():
         for fid, row in by_id.items():
             if protection(row).caption:
                 out.protected += 1
@@ -716,7 +720,7 @@ def apply_link(targets: LinkTargets, check: LinkCheck, result: dict, digest: str
             if item.get('name'):
                 row.name = str(item['name']).strip()
             cont = item.get('continuation_of')
-            row.continuation_of = int(cont) if cont is not None else None
+            row.continuation_of_id = int(cont) if cont is not None else None
             row.link_key = link_key(row, digest, prompt_version)
             row.link_result_digest = new_digest
             row.link_model = model
@@ -725,15 +729,14 @@ def apply_link(targets: LinkTargets, check: LinkCheck, result: dict, digest: str
             row.link_attempts = 0
             _store_reasons(row, reasons)
             row.save()
-            FigureEntry.delete().where(FigureEntry.figure == row.id).execute()
-            for order, e in enumerate(item['entries']):
-                FigureEntry.create(
-                    figure=row.id, order=order,
-                    label=str(e.get('label', '')).strip(),
-                    printed_label=str(e.get('printed_label') or e.get('label', '')).strip(),
-                    label_status='printed',
-                    specimen_number=str(e.get('specimen_number') or '').strip(),
-                    description=_SPACE.sub(' ', str(e.get('description', ''))).strip())
+            store.replace_entries(row, [{
+                'order': order,
+                'label': str(e.get('label', '')).strip(),
+                'printed_label': str(e.get('printed_label') or e.get('label', '')).strip(),
+                'label_status': 'printed',
+                'specimen_number': str(e.get('specimen_number') or '').strip(),
+                'description': _SPACE.sub(' ', str(e.get('description', ''))).strip(),
+            } for order, e in enumerate(item['entries'])])
             out.written += 1
             if reasons:
                 out.reviewed += 1
@@ -756,7 +759,7 @@ def own_number_entry(row: Figure) -> FigureEntry | None:
     it is the whole group's, and its entry is the only place that says what
     this figure shows (pilot 2026-09-30: the model kept 24 of 27 of these and
     dropped 77 of 79 of the rest)."""
-    entries = list(row.entries.limit(2))
+    entries = row.ordered_entries()[:2]
     if len(entries) != 1 or not row.name:
         return None
     m = _DESIGNATION_NUMBER.search(row.name)
@@ -785,7 +788,7 @@ def recheck_printed(row: Figure, pages: list[str]) -> list[str]:
             and len(caption_words - printed) >= MIN_MISSING_WORDS:
         reasons.append(CAPTION_NOT_PRINTED)
     allowed = printed | caption_words
-    for e in row.entries:
+    for e in row.ordered_entries():
         if _share(_words(e.description), allowed) < PRINTED_WORD_SHARE:
             reasons.append(DESCRIPTION_NOT_PRINTED)
             break
@@ -809,6 +812,7 @@ def apply_recheck(row: Figure, pages: list[str]) -> bool:
 
 def siblings(paper_file: PaperFile) -> list[PaperFile]:
     """Other library entries holding the very same PDF (one file, several Zotero parents)."""
+    from .models import PaperFile
     return list(PaperFile.select().where((PaperFile.hash == paper_file.hash) & (PaperFile.id != paper_file.id)
                                          & PaperFile.trashed_at.is_null() & ~PaperFile.path.endswith('.json')))
 
@@ -818,6 +822,7 @@ def propagate_link(paper_file: PaperFile) -> int:
     and box. One paper is one model call: the thesis filed under three Zotero
     parents went to the server three times before this (2026-09-17). Returns
     the rows written. Protected or already-linked sibling rows are left alone."""
+    from .models import Figure, FigureEntry, db
     others = siblings(paper_file)
     if not others:
         return 0

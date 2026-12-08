@@ -13,10 +13,13 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from . import figure_link, figure_panels, figures
 from .figure_store import PAGE, protection
-from .models import Figure, PaperFile
+
+if TYPE_CHECKING:
+    from .models import Figure, PaperFile
 
 #: Reasons that send a figure to the re-judgement stage (①′) before the
 #: caption stage. `no_caption` is not one: the caption stage reads the whole
@@ -64,6 +67,7 @@ def review_reasons(row: Figure) -> list[str]:
 def review_file(paper_file: PaperFile, pages: list[str], link_prompt: str, panels_prompt: str) -> Review:
     out = Review()
     digest = figure_link.ocr_digest(pages)
+    from .models import Figure
     rows = list(Figure.select().where(Figure.paper_file == paper_file.id))
     out.figures = sum(1 for r in rows if not r.dismissed and r.assembly != PAGE)
 

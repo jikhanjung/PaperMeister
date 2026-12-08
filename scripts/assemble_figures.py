@@ -514,6 +514,7 @@ def target_files(args) -> list:
 def store_mode(args) -> int:
     open_database(write=args.execute)
     from papermeister import figure_store
+    from papermeister.models import Figure
 
     cache_by_hash = {}
     for name in os.listdir(args.cache_dir):
@@ -534,7 +535,7 @@ def store_mode(args) -> int:
             totals['skipped'] += 1
             continue
         try:
-            if args.execute and not figure_store.Figure.select().where(figure_store.Figure.paper_file == pf.id).exists():
+            if args.execute and not Figure.select().where(Figure.paper_file == pf.id).exists():
                 # Figures another machine found ride in the cache JSON: land
                 # them before the rule stores its own, so they match by identity.
                 from papermeister.figure_share import import_from_cache

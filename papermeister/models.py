@@ -326,6 +326,14 @@ class Figure(BaseModel):
             (('file_hash',), False),
         )
 
+    # The core stages read a figure's entries and panels through these, so the
+    # same judgement runs on the server's Django rows (which define them too).
+    def ordered_entries(self) -> list['FigureEntry']:
+        return list(self.entries.order_by(FigureEntry.order))
+
+    def ordered_panels(self) -> list['FigurePanel']:
+        return list(self.panels.order_by(FigurePanel.order))
+
 
 class FigureEntry(BaseModel):
     """P16 ② — one item of a figure's caption, split per panel."""

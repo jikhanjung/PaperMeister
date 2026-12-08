@@ -25,6 +25,13 @@ SERVER_CORE = [
     'papermeister.search_rank',
     'papermeister.doi_guard',
     'papermeister.ref_match',
+    'papermeister.figure_store',
+    'papermeister.figure_link',
+    'papermeister.figure_panels',
+    'papermeister.figure_detect',
+    'papermeister.figure_review',
+    'papermeister.figure_prompts',
+    'papermeister.figure_segs',
 ]
 
 PROBE = """

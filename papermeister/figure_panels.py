@@ -25,9 +25,12 @@ import datetime
 import hashlib
 import json
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from .figure_store import PAGE, protection
-from .models import Figure, FigureEntry, FigurePanel, PaperFile, db
+from .figure_store import PAGE, FigureStore, by_page, protection, store_or_default
+
+if TYPE_CHECKING:
+    from .models import Figure, FigureEntry, PaperFile
 
 MAX_ATTEMPTS = 3
 RENDER_DPI = 216                     # fsis's setting; part of the key because it is part of the image
@@ -59,7 +62,7 @@ def panel_key(row: Figure, prompt_version: str, dpi: int = RENDER_DPI) -> str:
 
 
 def entries_of(row: Figure) -> list[FigureEntry]:
-    return list(row.entries.order_by(FigureEntry.order))
+    return row.ordered_entries()
 
 
 def entries_digest(entries: list[FigureEntry]) -> str:
@@ -77,10 +80,9 @@ class SplitTargets:
 
 
 def split_targets(paper_file: PaperFile, prompt_version: str, retry_errors: bool = False,
-                  include_maps: bool = False) -> SplitTargets:
+                  include_maps: bool = False, store: FigureStore | None = None) -> SplitTargets:
     out = SplitTargets()
-    rows = Figure.select().where(Figure.paper_file == paper_file.id).order_by(Figure.page, Figure.id)
-    for row in rows:
+    for row in by_page(store_or_default(store).rows(paper_file)):
         entries = entries_of(row)
         key = panel_key(row, prompt_version)
         if row.dismissed:
@@ -258,14 +260,16 @@ class PanelsApplied:
 
 
 def apply_panels(row: Figure, item: dict, result: dict | None, check: PanelCheck | None,
-                 prompt_version: str, model: str, dpi: int = RENDER_DPI) -> PanelsApplied:
+                 prompt_version: str, model: str, dpi: int = RENDER_DPI,
+                 store: FigureStore | None = None) -> PanelsApplied:
     """Write one figure's panels. `result is None` or `check.ok is False`
     counts an attempt and leaves the old panels in place."""
     out = PanelsApplied()
     if protection(row).panels:
         out.protected += 1
         return out
-    with db.atomic():
+    store = store_or_default(store)
+    with store.atomic():
         if result is None or check is None or not check.ok:
             row.panel_attempts += 1
             row.save()
@@ -277,15 +281,14 @@ def apply_panels(row: Figure, item: dict, result: dict | None, check: PanelCheck
             out.unchanged += 1
             return out
         entries = entries_of(row)
-        FigurePanel.delete().where(FigurePanel.figure == row.id).execute()
         annotation = set(result.get('annotation_indices') or [])
-        for order, p in enumerate(check.panels):
-            FigurePanel.create(
-                figure=row.id, order=order, label=p['label'],
-                bbox_figure_1000=json.dumps(p['bbox_figure_1000']),
-                entry_orders_json=json.dumps([entries[i].order for i in p['caption_indices']]),
-                confidence=p['confidence'],
-                annotation=bool(p['caption_indices']) and all(i in annotation for i in p['caption_indices']))
+        store.replace_panels(row, [{
+            'order': order, 'label': p['label'],
+            'bbox_figure_1000': json.dumps(p['bbox_figure_1000']),
+            'entry_orders_json': json.dumps([entries[i].order for i in p['caption_indices']]),
+            'confidence': p['confidence'],
+            'annotation': bool(p['caption_indices']) and all(i in annotation for i in p['caption_indices']),
+        } for order, p in enumerate(check.panels)])
         row.panel_key = key
         row.panel_entries_digest = entries_digest(entries)
         row.panel_result_digest = digest
@@ -317,7 +320,7 @@ def normalize_label(label: str) -> str:
     return (label or '').strip().lower().replace('(', '').replace(')', '').replace('.', '')
 
 
-def rematch(row: Figure) -> tuple[bool, str]:
+def rematch(row: Figure, store: FigureStore | None = None) -> tuple[bool, str]:
     """Re-attach existing panels to changed entries by label. Returns (done, note).
 
     The boxes are right; only the words changed. Every labelled panel must find
@@ -329,7 +332,7 @@ def rematch(row: Figure) -> tuple[bool, str]:
     by_label: dict[str, list[FigureEntry]] = {}
     for e in entries:
         by_label.setdefault(normalize_label(e.label), []).append(e)
-    panels = list(row.panels.order_by(FigurePanel.order))
+    panels = row.ordered_panels()
     mapping: dict[int, list[int]] = {}
     for p in panels:
         if p.annotation:
@@ -341,7 +344,7 @@ def rematch(row: Figure) -> tuple[bool, str]:
             row.save()
             return False, f'panel {p.order} label {p.label!r} matches {len(found)} entries'
         mapping[p.id] = [found[0].order]
-    with db.atomic():
+    with store_or_default(store).atomic():
         for p in panels:
             if p.id in mapping:
                 p.entry_orders_json = json.dumps(mapping[p.id])

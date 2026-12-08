@@ -31,13 +31,25 @@ the path that looked at the wrong one (EC §6-13).
 
 Planning is separate from writing so a dry run shows precisely what `--execute`
 would do.
+
+The rows live in the desktop's peewee database or in the server's Django one.
+The judgements here and in the stage modules read rows by field name, which
+both keep the same, and write through a `FigureStore` — `PeeweeStore` unless
+a caller passes another. So the server runs these judgements, not a copy of
+them (devlog 20261207_P01, "코어 나눠 쓰기"); this module imports no ORM.
 """
+from __future__ import annotations
+
 import datetime
 import json
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
 
 from . import figures
-from .models import Figure, Paper, PaperFile, db
+
+if TYPE_CHECKING:
+    from .models import Figure, PaperFile
 
 REASSEMBLY = 'reassembly'
 USER = 'user'
@@ -72,6 +84,65 @@ def protection(row: Figure) -> Protection:
     return Protection(assembly=person or row.bbox_locked,
                       caption=person or row.caption_locked,
                       panels=person or row.panels_locked)
+
+
+class FigureStore(Protocol):
+    """Where a file's figures are kept. `owner` is what the figures belong to:
+    a PaperFile on the desktop, a Document on the server. Rows are read by
+    field name and saved with `row.save()`, which both ORMs have; rows also
+    give `ordered_entries()` and `ordered_panels()`."""
+
+    def atomic(self) -> AbstractContextManager[Any]: ...
+    def rows(self, owner) -> list: ...
+    def file_hash(self, owner) -> str: ...
+    def new(self, owner, **fields): ...
+    def replace_entries(self, row, entries: list[dict]) -> None: ...
+    def replace_panels(self, row, panels: list[dict]) -> None: ...
+
+
+class PeeweeStore:
+    """The desktop's store."""
+
+    def atomic(self):
+        from .models import db
+        return db.atomic()
+
+    def rows(self, owner: PaperFile) -> list[Figure]:
+        from .models import Figure
+        if not Figure.table_exists():
+            return []
+        return list(Figure.select().where(Figure.paper_file == owner.id).order_by(Figure.id))
+
+    def file_hash(self, owner: PaperFile) -> str:
+        return owner.hash
+
+    def new(self, owner: PaperFile, **fields) -> Figure:
+        from .models import Figure
+        return Figure(paper=owner.paper_id, paper_file=owner.id, file_hash=owner.hash, **fields)
+
+    def replace_entries(self, row: Figure, entries: list[dict]) -> None:
+        from .models import FigureEntry
+        FigureEntry.delete().where(FigureEntry.figure == row.id).execute()
+        for e in entries:
+            FigureEntry.create(figure=row.id, **e)
+
+    def replace_panels(self, row: Figure, panels: list[dict]) -> None:
+        from .models import FigurePanel
+        FigurePanel.delete().where(FigurePanel.figure == row.id).execute()
+        for p in panels:
+            FigurePanel.create(figure=row.id, **p)
+
+
+PEEWEE = PeeweeStore()
+
+
+def store_or_default(store: FigureStore | None) -> FigureStore:
+    return PEEWEE if store is None else store
+
+
+def by_page(rows) -> list:
+    """Rows in reading order: page, then id."""
+    return sorted(rows, key=lambda r: (r.page, r.id))
 
 
 def _key(file_hash: str, page: int, bbox, assembly: str):
@@ -130,7 +201,7 @@ def _stale(row: Figure, fig: figures.AssembledFigure) -> bool:
 class StorePlan:
     """What storing one file's assembly would change."""
 
-    paper_file: PaperFile
+    paper_file: Any                     # the owner: a PaperFile, or the server's Document
     create: list[figures.AssembledFigure] = field(default_factory=list)
     refresh: list[tuple[Figure, figures.AssembledFigure]] = field(default_factory=list)
     move: list[tuple[Figure, figures.AssembledFigure]] = field(default_factory=list)
@@ -146,11 +217,13 @@ class StorePlan:
                 + len(self.restore) + len(self.dismiss))
 
 
-def plan_store(paper_file: PaperFile, assembled: list[figures.AssembledFigure]) -> StorePlan:
+def plan_store(paper_file, assembled: list[figures.AssembledFigure],
+               store: FigureStore | None = None) -> StorePlan:
     """Compare a fresh assembly with what is stored for this file. Writes nothing."""
+    store = store_or_default(store)
     plan = StorePlan(paper_file)
-    existing = (list(Figure.select().where(Figure.paper_file == paper_file.id).order_by(Figure.id))
-                if Figure.table_exists() else [])
+    file_hash = store.file_hash(paper_file)
+    existing = store.rows(paper_file)
     by_key: dict = {}
     for row in existing:
         by_key.setdefault(_row_key(row), row)
@@ -159,13 +232,13 @@ def plan_store(paper_file: PaperFile, assembled: list[figures.AssembledFigure]) 
     # row lists the OCR blocks inside it, and those are not new figures.
     claimed: dict[tuple[int, tuple], list[int]] = {}
     for row in existing:
-        if row.file_hash == paper_file.hash and not row.dismissed and protection(row).assembly:
+        if row.file_hash == file_hash and not row.dismissed and protection(row).assembly:
             for block in json.loads(row.blocks_json or '[]'):
                 claimed.setdefault((row.page, tuple(block)), []).append(row.id)
 
     matched = set()
     for fig in assembled:
-        stored: Figure | None = by_key.get(_key(paper_file.hash, fig.page, fig.bbox, fig.assembly))
+        stored: Figure | None = by_key.get(_key(file_hash, fig.page, fig.bbox, fig.assembly))
         if stored is None or stored.id in matched:
             owners = {owner for b in fig.blocks for owner in claimed.get((fig.page, tuple(b)), [])}
             if fig.blocks and all((fig.page, tuple(b)) in claimed for b in fig.blocks):
@@ -189,7 +262,7 @@ def plan_store(paper_file: PaperFile, assembled: list[figures.AssembledFigure]) 
 
     # Figures whose box moved a little: same PDF edition, page and assembly.
     movable = [row for row in existing if row.id not in matched and not row.dismissed
-               and not protection(row).assembly and row.file_hash == paper_file.hash]
+               and not protection(row).assembly and row.file_hash == file_hash]
     for fig in list(plan.create):
         best, best_iou = None, MOVED_MIN_IOU
         for row in movable:
@@ -227,16 +300,15 @@ def _update(row: Figure, fig: figures.AssembledFigure, now) -> None:
     row.assembled_at = now
 
 
-def apply_plan(plan: StorePlan) -> None:
+def apply_plan(plan: StorePlan, store: FigureStore | None = None) -> None:
     """Write a plan in one transaction."""
-    pf = plan.paper_file
+    store = store_or_default(store)
     now = datetime.datetime.now()
-    with db.atomic():
+    with store.atomic():
         for fig in plan.create:
-            Figure.create(
-                paper=pf.paper_id, paper_file=pf.id, file_hash=pf.hash, page=fig.page,
-                bbox_page_1000=json.dumps(list(fig.bbox)), assembly=fig.assembly,
-                name=fig.name_hint, assembled_at=now, **_hints(fig))
+            store.new(plan.paper_file, page=fig.page,
+                      bbox_page_1000=json.dumps(list(fig.bbox)), assembly=fig.assembly,
+                      name=fig.name_hint, assembled_at=now, **_hints(fig)).save()
         for row, fig in plan.refresh + plan.restore:
             _update(row, fig, now)
             row.save()
@@ -256,12 +328,14 @@ def shown_file():
     """The files the app shows: not those trashed on their own in Zotero. A
     paper in the trash keeps all of its files, so the Trash view shows it as
     it was. Needs PaperFile and Paper in the query."""
+    from .models import Paper, PaperFile
     return PaperFile.trashed_at.is_null() | Paper.trashed_at.is_null(False)
 
 
 def figures_for_paper(paper_id: int) -> list[Figure]:
     """A paper's figures in reading order, without folded ones, placeholders,
     or those of a file trashed on its own (`shown_file`)."""
+    from .models import Figure, Paper, PaperFile
     return list(Figure.select()
                 .join(PaperFile, on=(Figure.paper_file == PaperFile.id))
                 .switch(Figure).join(Paper, on=(Figure.paper == Paper.id))
