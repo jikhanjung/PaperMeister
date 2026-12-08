@@ -21,6 +21,21 @@
   .refs ol { padding-left: 2.6rem; } .refs li { margin: .35rem 0; line-height: 1.45; }
   .refs .t { color: var(--text); } .refs .w { color: var(--muted); font-size: .88rem; }
   .refs .held { font-size: .8rem; margin-left: .3rem; }
+  .fig { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+  .fig .pic { position: relative; background: #fff; border-radius: .25rem; line-height: 0; }
+  .fig .pic img { width: 100%; height: auto; }
+  .fig .box { position: absolute; border: 2px solid rgba(96, 165, 250, .55); border-radius: 2px; cursor: default; }
+  .fig .box i { position: absolute; left: 0; top: 0; font: 600 .72rem/1.2 system-ui, sans-serif; font-style: normal;
+                background: rgba(30, 64, 175, .75); color: #fff; padding: 0 .25rem; }
+  .fig .box.hl { border-color: #facc15; background: rgba(250, 204, 21, .12); }
+  .fig .box.hl i { background: #a16207; }
+  .fig .cap p { margin: 0 0 .6rem; line-height: 1.5; }
+  .fig ol.entries { list-style: none; padding: 0; margin: 0; }
+  .fig ol.entries li { padding: .2rem .35rem; border-radius: .25rem; line-height: 1.45; }
+  .fig ol.entries li.hl { background: rgba(250, 204, 21, .15); }
+  .fig ol.entries b { color: var(--text); margin-right: .3rem; }
+  .fig .spec { color: var(--muted); font-size: .85rem; margin-left: .3rem; }
+  .why { font-size: .75rem; margin-right: .25rem; }
 {% endblock %}
 {% block main %}
 <h1>{{ doc.title|default:doc.sha256 }}</h1>
@@ -30,7 +45,43 @@
   <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
   <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
   <a href="?tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
+  <a href="?tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures</a>
 </div>
+
+{% if tab == 'figs' %}
+  {% if figure_windows %}<div class="windows muted">도판 {{ figure_count }}개 ·
+    {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+  {% for f in figures %}
+  <div class="card">
+    <h3>{{ f.name|default:"(이름 없음)" }} <span class="small">· {{ f.page|add:1 }}쪽{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · 패널 {{ f.panels|length }}{% endif %}</span>
+      {% for r in f.reasons %}<span class="badge why" title="검토 사유">{{ r }}</span>{% endfor %}</h3>
+    <div class="fig">
+      <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
+        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" title="{{ p.label }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}</span>{% endfor %}</div>
+      <div class="cap">
+        {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">캡션을 아직 찾지 못했습니다.</p>{% endif %}
+        {% if f.entries %}<ol class="entries">{% for e in f.entries %}
+          <li data-o="{{ e.order }}"><b>{{ e.label|default:"·" }}</b>{{ e.description }}{% if e.specimen_number %}<span class="spec">{{ e.specimen_number }}</span>{% endif %}</li>
+        {% endfor %}</ol>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% empty %}
+  <p class="muted">{% if doc.figs_state == 'done' %}도판이 없습니다.{% elif doc.figs_state == 'skipped' %}이 문서의 OCR에는 도판을 찾을 레이아웃 정보가 없습니다.{% else %}아직 도판을 찾지 않았습니다(Figures {{ doc.figs_state }}).{% endif %}</p>
+  {% endfor %}
+  <script>
+  // A box and the entries it shows light up together, whichever the pointer is on.
+  document.querySelectorAll('.fig').forEach(function (fig) {
+    var boxes = fig.querySelectorAll('.box'), items = fig.querySelectorAll('ol.entries li');
+    function light(orders) {
+      boxes.forEach(function (b) { b.classList.toggle('hl', orders !== null && b.dataset.e.split(' ').some(function (o) { return orders.indexOf(o) >= 0; })); });
+      items.forEach(function (li) { li.classList.toggle('hl', orders !== null && orders.indexOf(li.dataset.o) >= 0); });
+    }
+    boxes.forEach(function (b) { b.addEventListener('mouseenter', function () { light(b.dataset.e ? b.dataset.e.split(' ') : []); }); b.addEventListener('mouseleave', function () { light(null); }); });
+    items.forEach(function (li) { li.addEventListener('mouseenter', function () { light([li.dataset.o]); }); li.addEventListener('mouseleave', function () { light(null); }); });
+  });
+  </script>
+{% endif %}
 
 {% if tab == 'refs' %}
   <div class="refs">

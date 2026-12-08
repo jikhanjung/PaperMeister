@@ -72,6 +72,11 @@ PMSERVER_OCR_CLIENT_ID = os.environ.get('PMSERVER_OCR_CLIENT_ID', 'pmserver-pale
 PMSERVER_OCR_MAX_JOBS = int(os.environ.get('PMSERVER_OCR_MAX_JOBS', '2'))
 # Info (S6): Qwen behind the same ocrserver (/llm/v1/chat/completions). Empty → off.
 PMSERVER_LLM_URL = (os.environ.get('PMSERVER_LLM_URL') or PMSERVER_OCR_WRAPPER_URL).rstrip('/')
+# The figure server (S8) — ocrserver's wrapper, as for OCR, unless set. Shared with the
+# desktop's figure queue at ~10 items an hour: the server keeps this many documents
+# with a job out.
+PMSERVER_FIGURE_URL = (os.environ.get('PMSERVER_FIGURE_URL') or PMSERVER_OCR_WRAPPER_URL).rstrip('/')
+PMSERVER_FIGS_MAX_JOBS = int(os.environ.get('PMSERVER_FIGS_MAX_JOBS', '2'))
 
 #: The worker heartbeat older than this makes /healthz report `degraded`.
 WORKER_STALE_SECONDS = int(os.environ.get('PMSERVER_WORKER_STALE_SECONDS', '120'))

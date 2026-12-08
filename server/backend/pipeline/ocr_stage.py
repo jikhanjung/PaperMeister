@@ -86,12 +86,13 @@ def save_passages(doc: Document, raw: dict, *, source: str) -> int:
             defaults={'state': StageRun.DONE, 'error': '', 'source': source, 'external_id': '',
                       'next_check_at': None})
         Document.objects.filter(pk=doc.pk).update(ocr_state=Stage.DONE)
-        from . import info_stage, refs_stage  # both read OCR results from here
+        from . import figs_stage, info_stage, refs_stage  # all read OCR results from here
         priority = (StageRun.objects.filter(document=doc, stage=StageRun.OCR)
                     .values_list('priority', flat=True).first())
         priority = StageRun.SYNC if priority is None else priority
         info_stage.enqueue(doc, priority)       # Info and References read the OCR
         refs_stage.enqueue(doc, priority)
+        figs_stage.enqueue(doc, priority, reopen=True)   # new text: assemble again
     return len(rows)
 
 

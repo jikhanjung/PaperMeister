@@ -23,7 +23,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from pipeline.models import StageRun, WorkerHeartbeat
 from pipeline.ocr_stage import enqueue, load_json
 
-from . import blobs, refs
+from . import blobs, figure_rows, refs
 from .blobs import BlobError, store
 from .display import format_creators
 from .documents import add_upload, document_for
@@ -40,7 +40,9 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
-TABS = ('metadata', 'pdf', 'text', 'refs')
+TABS = ('metadata', 'pdf', 'text', 'refs', 'figs')
+#: Figures in one view of the Figures tab: a monograph has hundreds of plates.
+FIGURES_PER_VIEW = 40
 PAUSE_NAME = 'pipeline.stop'      # the worker's pause file (pipeline_worker.PAUSE_NAME)
 
 
@@ -183,7 +185,28 @@ def document(request, sha256: str):
                                   for w in range(0, total, PAGES_PER_VIEW)]
     if tab == 'refs':
         ctx.update(refs_page(request.user, doc))
+    if tab == 'figs':
+        ctx.update(figures_page(doc, request.GET.get('at', '1')))
     return render(request, 'library/document.html', ctx)
+
+
+def figures_page(doc, at: str) -> dict:
+    """The Figures tab: each figure cut from the PDF, its panel boxes over it, its
+    caption and entries beside; a window of FIGURES_PER_VIEW at a time."""
+    rows = figure_rows.shown(doc)
+    first = (int(at) - 1) if at.isdigit() and int(at) > 0 else 0
+    first = min(first, max(0, len(rows) - 1))
+    first -= first % FIGURES_PER_VIEW
+    out = []
+    for fig in rows[first:first + FIGURES_PER_VIEW]:
+        v = figure_rows.view(fig)
+        v['img'] = reverse('web-figure', args=[doc.sha256, fig.page, *v['bbox_page_1000']])
+        out.append(v)
+    ctx: dict = {'figures': out, 'figure_count': len(rows)}
+    if len(rows) > FIGURES_PER_VIEW:
+        ctx['figure_windows'] = [{'first': w + 1, 'last': min(w + FIGURES_PER_VIEW, len(rows)), 'on': w == first}
+                                 for w in range(0, len(rows), FIGURES_PER_VIEW)]
+    return ctx
 
 
 # The PDF tab shows this in an <iframe> on our own page: same origin may frame it

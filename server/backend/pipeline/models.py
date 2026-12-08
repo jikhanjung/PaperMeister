@@ -33,7 +33,8 @@ class StageRun(models.Model):
     OCR = 'ocr'
     INFO = 'info'
     REFS = 'refs'
-    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References')]
+    FIGS = 'figs'
+    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures')]
 
     PENDING = 'pending'
     SUBMITTED = 'submitted'
@@ -55,6 +56,7 @@ class StageRun(models.Model):
     next_check_at = models.DateTimeField(null=True, blank=True)
     error = models.TextField(blank=True)
     source = models.CharField(max_length=32, blank=True)    # 'wrapper', 'import', …: where the result came from
+    data = models.JSONField(default=dict, blank=True)       # a stage's own cursor (figures: requests already answered)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

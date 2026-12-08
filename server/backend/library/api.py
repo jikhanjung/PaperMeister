@@ -366,3 +366,22 @@ class DocumentReferencesView(APIView):
                       | {'document': ref(c['document'], c['linked'])} for c in page['cites']],
             'cited_by': [ref(c['document'], True) for c in page['cited_by'] if c['linked']],
         })
+
+
+class DocumentFiguresView(APIView):
+    """GET /documents/{sha256}/figures — the figures (S8): page, box, name, caption,
+    entries, and panels (figure-image boxes, with the entry orders each shows)."""
+
+    def get(self, request, sha256: str):
+        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        doc = base.filter(sha256=sha256.lower()).first()
+        if doc is None:
+            return Response({'error': 'not_found'}, status=404)
+        from . import figure_rows
+        figures = []
+        for fig in figure_rows.shown(doc):
+            v = figure_rows.view(fig)
+            for p in v['panels']:
+                del p['style'], p['entries_attr']
+            figures.append(v)
+        return Response({'state': doc.figs_state, 'figures': figures})

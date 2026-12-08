@@ -2,13 +2,23 @@
 import hashlib
 import json
 import sqlite3
+from datetime import datetime
 from io import StringIO
 
 import pytest
 from django.core.management import call_command
 
 from library import blobs
-from library.models import Collection, Document, InfoExtraction, Item, ItemFile, Reference, Source
+from library.models import (
+    Collection,
+    Document,
+    Figure,
+    InfoExtraction,
+    Item,
+    ItemFile,
+    Reference,
+    Source,
+)
 from pipeline.models import StageRun
 
 from .conftest import make_pdf
@@ -34,6 +44,24 @@ CREATE TABLE reference (id INTEGER PRIMARY KEY, citing_paper_id INT, order_index
     authors_json TEXT, year INT, title TEXT, container TEXT, volume TEXT, issue TEXT, pages TEXT, doi TEXT,
     ref_type TEXT, resolved_paper_id INT, match_method TEXT, match_score REAL, source TEXT, model_version TEXT,
     parse_confidence TEXT, extracted_at DATETIME, resolved_work_id INT);
+CREATE TABLE figure (id INTEGER PRIMARY KEY, paper_id INT, paper_file_id INT, file_hash TEXT, page INT,
+    bbox_page_1000 TEXT, blocks_json TEXT DEFAULT '[]', assembly TEXT DEFAULT 'single', plate INT,
+    plate_inferred INT DEFAULT 0, page_kind TEXT DEFAULT 'body', name TEXT DEFAULT '', kind TEXT DEFAULT '',
+    caption_hint TEXT DEFAULT '', label_hints_json TEXT DEFAULT '[]', uncertain_reasons_json TEXT DEFAULT '[]',
+    bbox_source TEXT DEFAULT 'assembly', assembled_at DATETIME, detect_key TEXT DEFAULT '',
+    detect_attempts INT DEFAULT 0, detected_at DATETIME, detect_caption_json TEXT DEFAULT '{}',
+    caption TEXT DEFAULT '', caption_source TEXT DEFAULT '', caption_page INT, caption_pages_json TEXT DEFAULT '[]',
+    continuation_of_id INT, link_key TEXT DEFAULT '', link_result_digest TEXT DEFAULT '', link_model TEXT DEFAULT '',
+    link_prompt_version TEXT DEFAULT '', link_attempts INT DEFAULT 0, linked_at DATETIME,
+    panel_key TEXT DEFAULT '', panel_entries_digest TEXT DEFAULT '', panel_result_digest TEXT DEFAULT '',
+    panel_model TEXT DEFAULT '', panel_prompt_version TEXT DEFAULT '', is_compound INT,
+    panel_notes_json TEXT DEFAULT '[]', panel_attempts INT DEFAULT 0, paneled_at DATETIME,
+    user_confirmed INT DEFAULT 0, bbox_locked INT DEFAULT 0, caption_locked INT DEFAULT 0,
+    panels_locked INT DEFAULT 0, dismissed INT DEFAULT 0, dismissed_by TEXT DEFAULT '');
+CREATE TABLE figureentry (id INTEGER PRIMARY KEY, figure_id INT, "order" INT, label TEXT, printed_label TEXT,
+    label_status TEXT, specimen_number TEXT, description TEXT);
+CREATE TABLE figurepanel (id INTEGER PRIMARY KEY, figure_id INT, "order" INT, label TEXT, bbox_figure_1000 TEXT,
+    entry_orders_json TEXT, confidence TEXT, annotation INT);
 '''
 
 
@@ -101,6 +129,20 @@ def library(tmp_path):
         (3, 0, 'Half parsed 2000.', '[]', 2000, 'Half parsed'),
         (5, 0, 'Of other bytes.', '[]', 2001, 'Of other bytes'),
     ])
+    fig = ('INSERT INTO figure (id, paper_id, paper_file_id, file_hash, page, bbox_page_1000, assembly, name, '
+           'caption, caption_pages_json, continuation_of_id, link_key, linked_at, is_compound, panel_key, '
+           'user_confirmed, assembled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "2026-10-01 09:00:00")')
+    db.executemany(fig, [
+        (10, 1, 1, sha(pdfs['A1']), 0, '[100, 100, 900, 480]', 'plate_page_union', 'Plate 1', 'PLATE 1. Agnostus.',
+         '[0]', None, 'k|0', '2026-10-02 09:00:00', 1, 'p|0', 1),
+        (11, 1, 1, sha(pdfs['A1']), 0, '[100, 500, 900, 900]', 'single', 'Plate 1 (cont.)', '', '[]', 10, '', None,
+         None, '', 0),
+        (12, 5, 6, '0' * 64, 0, '[0, 0, 1000, 1000]', 'single', 'Of other bytes', '', '[]', None, '', None, None,
+         '', 0),
+    ])
+    db.executemany('INSERT INTO figureentry VALUES (NULL, ?, ?, ?, ?, "printed", ?, ?)', [
+        (10, 0, '1', '1', 'CPC 1', 'Dorsal view'), (10, 1, '2', '2', '', 'Lateral view')])
+    db.execute('INSERT INTO figurepanel VALUES (NULL, 10, 0, "1", "[0, 0, 500, 1000]", "[0]", "high", 0)')
     db.execute('UPDATE paper SET references_checked = 1 WHERE id = 1')
     db.execute('UPDATE paper SET references_attempts = 1 WHERE id = 3')
     db.commit()
@@ -227,3 +269,24 @@ def test_the_desktops_references_come_in_and_resolve_here(data_dir, users, libra
     assert StageRun.objects.filter(stage='refs', state='pending').exclude(document=s1).count() == 0
     again = run(db_path, root, '--only', 'refs', '--execute')
     assert 'imported 0 references, already here 2' in again and Reference.objects.count() == 3
+
+
+def test_the_desktops_figures_come_in_field_for_field(data_dir, users, library):
+    db_path, root, pdfs = library
+    out = run(db_path, root, '--execute')
+    assert 'Figures: 1 documents, 2 figures, 2 entries, 1 panels' in out
+    assert 'no matching document 1' in out                      # the stale hash's figure
+    doc = Document.objects.get(sha256=sha(pdfs['A1']))
+    plate, cont = Figure.objects.filter(document=doc).order_by('id')
+    assert (plate.bbox_page_1000, plate.assembly, plate.caption, plate.link_key) == \
+        ('[100, 100, 900, 480]', 'plate_page_union', 'PLATE 1. Agnostus.', 'k|0')     # keys keep their text
+    assert plate.is_compound is True and plate.user_confirmed and plate.origin == 'import'
+    assert plate.linked_at == datetime.fromisoformat('2026-10-02T09:00:00+09:00')       # the desktop's KST
+    assert cont.continuation_of_id == plate.pk and cont.is_compound is None and cont.linked_at is None
+    assert [(e.label, e.specimen_number) for e in plate.ordered_entries()] == [('1', 'CPC 1'), ('2', '')]
+    assert [p.bbox_figure_1000 for p in plate.ordered_panels()] == ['[0, 0, 500, 1000]']
+    assert StageRun.objects.get(document=doc, stage='figs').state == 'done'
+    assert Document.objects.get(pk=doc.pk).figs_state == 'done'
+    # Again: nothing doubles.
+    assert 'already here 1' in run(db_path, root, '--only', 'figs', '--execute')
+    assert Figure.objects.count() == 2

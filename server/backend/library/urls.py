@@ -15,4 +15,5 @@ urlpatterns = [
     path('search', api.SearchView.as_view(), name='api-search'),
     path('documents/<str:sha256>', api.DocumentDetailView.as_view(), name='api-document'),
     path('documents/<str:sha256>/references', api.DocumentReferencesView.as_view(), name='api-document-refs'),
+    path('documents/<str:sha256>/figures', api.DocumentFiguresView.as_view(), name='api-document-figs'),
 ]

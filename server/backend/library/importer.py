@@ -22,7 +22,10 @@ What comes in now (S2, S3, S6, S7):
   resolved again here against every document on the server; a paper the
   desktop finished is done, a PARTIAL one carries its attempts over.
 
-Figures stay in the DB copy until their stage exists on the server (S8).
+- the desktop's figures (Figure, FigureEntry, FigurePanel) under the Document of
+  the PDF they were cut from, field for field — the keys on them say which stages
+  are done, so the server's Figures stage has nothing left to ask of them; a
+  document with OCR but no desktop figures is queued for the stage (S8).
 
 Re-runnable: a PDF whose Document is already there is not read again, an OCR JSON
 already in place is not copied again, and the snapshot is applied as a sync is.
@@ -43,13 +46,13 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.db.models import Max
 
-from pipeline import info_stage, ocr_stage, refs_stage
+from pipeline import figs_stage, info_stage, ocr_stage, refs_stage
 from pipeline.models import StageRun
 
 from . import blobs, refs, snapshot
 from .display import refresh_display
 from .documents import document_for
-from .models import Document, InfoExtraction, Reference, Source
+from .models import Document, Figure, FigureEntry, FigurePanel, InfoExtraction, Reference, Source
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +100,13 @@ class Report:
     refs_no_document: int = 0
     refs_resolved: int = 0
     refs_queued: int = 0
+    figs_documents: int = 0
+    figs_present: int = 0
+    figs_no_document: int = 0
+    figures: int = 0
+    figure_entries: int = 0
+    figure_panels: int = 0
+    figs_queued: int = 0
     summary: dict = field(default_factory=dict)
 
 
@@ -331,6 +341,7 @@ def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
     with open_db(db_path) as db:
         info_from_db(db, report, tell)
         refs_from_db(db, report, tell)
+        figures_from_db(db, report, tell)
     return report
 
 
@@ -503,3 +514,115 @@ def refs_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], N
     tell(f'References: {report.refs_papers} desktop papers, imported {report.refs_imported} references, '
          f'already here {report.refs_present}, no matching document {report.refs_no_document}; '
          f'resolved {report.refs_resolved}; queued for the References stage {report.refs_queued}')
+
+
+FIGURE_COLUMNS = (
+    'file_hash', 'page', 'bbox_page_1000', 'blocks_json', 'assembly', 'plate', 'plate_inferred', 'page_kind',
+    'name', 'kind', 'caption_hint', 'label_hints_json', 'uncertain_reasons_json', 'bbox_source', 'assembled_at',
+    'detect_key', 'detect_attempts', 'detected_at', 'detect_caption_json',
+    'caption', 'caption_source', 'caption_page', 'caption_pages_json', 'link_key', 'link_result_digest',
+    'link_model', 'link_prompt_version', 'link_attempts', 'linked_at',
+    'panel_key', 'panel_entries_digest', 'panel_result_digest', 'panel_model', 'panel_prompt_version',
+    'is_compound', 'panel_notes_json', 'panel_attempts', 'paneled_at',
+    'user_confirmed', 'bbox_locked', 'caption_locked', 'panels_locked', 'dismissed', 'dismissed_by')
+_FIGURE_TIMES = ('assembled_at', 'detected_at', 'linked_at', 'paneled_at')
+_FIGURE_BOOLS = ('plate_inferred', 'user_confirmed', 'bbox_locked', 'caption_locked', 'panels_locked', 'dismissed')
+ENTRY_COLUMNS = ('figure_id', '"order"', 'label', 'printed_label', 'label_status', 'specimen_number', 'description')
+PANEL_COLUMNS = ('figure_id', '"order"', 'label', 'bbox_figure_1000', 'entry_orders_json', 'confidence', 'annotation')
+
+
+def _figure_files(db: sqlite3.Connection) -> dict[str, int]:
+    """PDF hash → the desktop file whose figures come over. The same PDF under two
+    Zotero parents has a set of rows per file (captions copied across); the one
+    with the most captions is taken, then the most rows, then the first."""
+    best: dict[str, tuple] = {}
+    for file_hash, pf, linked, n in db.execute(
+            "SELECT pf.hash, f.paper_file_id, SUM(f.link_key != ''), COUNT(*) FROM figure f "
+            'JOIN paperfile pf ON pf.id = f.paper_file_id GROUP BY f.paper_file_id'):
+        rank = (linked, n, -pf)
+        if file_hash not in best or rank > best[file_hash][0]:
+            best[file_hash] = (rank, pf)
+    return {h: pf for h, (_, pf) in best.items()}
+
+
+def figures_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], None] = print) -> None:
+    """Figure / FigureEntry / FigurePanel rows → the server's, then the stage state."""
+    files = _figure_files(db)
+    doc_ids = dict(Document.objects.values_list('sha256', 'pk'))
+    # A document the server already has figures for (its own stage, or an earlier import) is left alone.
+    skip = set(Figure.objects.values_list('document_id', flat=True).distinct())
+    new_id: dict[int, int] = {}            # desktop figure id → server figure id
+    continuation: dict[int, int] = {}      # desktop figure id → desktop figure id it continues
+    imported_docs: set[int] = set()
+    cols = ', '.join(FIGURE_COLUMNS)
+    tell(f'Figures: {len(files)} desktop PDFs with figures')
+    for n, (file_hash, pf) in enumerate(sorted(files.items()), start=1):
+        pk = doc_ids.get(file_hash)
+        if pk is None:
+            report.figs_no_document += 1
+            continue
+        if pk in skip:
+            report.figs_present += 1
+            continue
+        rows = db.execute(f'SELECT id, continuation_of_id, {cols} FROM figure WHERE paper_file_id = ? ORDER BY id',
+                          (pf,)).fetchall()
+        objs = []
+        for row in rows:
+            r = dict(zip(FIGURE_COLUMNS, row[2:], strict=True))
+            for name in _FIGURE_TIMES:
+                r[name] = _desktop_time(r[name]) if r[name] else None
+            for name in _FIGURE_BOOLS:
+                r[name] = bool(r[name])
+            r['is_compound'] = None if r['is_compound'] is None else bool(r['is_compound'])
+            r = {k: ('' if v is None and k not in _FIGURE_TIMES + ('plate', 'caption_page', 'is_compound') else v)
+                 for k, v in r.items()}
+            objs.append(Figure(document_id=pk, origin=Figure.IMPORT, **r))
+            if row[1] is not None:
+                continuation[row[0]] = row[1]
+        with transaction.atomic():
+            Figure.objects.bulk_create(objs, batch_size=1000)
+        for row, obj in zip(rows, objs, strict=True):
+            new_id[row[0]] = obj.pk
+        imported_docs.add(pk)
+        report.figures += len(objs)
+        report.figs_documents += 1
+        if n % 1000 == 0:
+            tell(f'  {n}/{len(files)} files, {report.figures} figures')
+    links = [Figure(pk=new_id[a], continuation_of_id=new_id[b]) for a, b in continuation.items()
+             if a in new_id and b in new_id]
+    Figure.objects.bulk_update(links, ['continuation_of'], batch_size=1000)
+
+    for table, model, columns, counter in (('figureentry', FigureEntry, ENTRY_COLUMNS, 'figure_entries'),
+                                           ('figurepanel', FigurePanel, PANEL_COLUMNS, 'figure_panels')):
+        tell(f'Figures: {table} …')
+        batch: list = []
+        names = [c.strip('"') for c in columns[1:]]
+        for row in db.execute(f'SELECT {", ".join(columns)} FROM {table} ORDER BY figure_id, "order"'):
+            fid = new_id.get(row[0])
+            if fid is None:
+                continue
+            values = dict(zip(names, row[1:], strict=True))
+            if 'annotation' in values:
+                values['annotation'] = bool(values['annotation'])
+            batch.append(model(figure_id=fid, **{k: ('' if v is None else v) for k, v in values.items()}))
+            if len(batch) >= 20000:
+                model.objects.bulk_create(batch, batch_size=2000)
+                setattr(report, counter, getattr(report, counter) + len(batch))
+                batch.clear()
+        model.objects.bulk_create(batch, batch_size=2000)
+        setattr(report, counter, getattr(report, counter) + len(batch))
+
+    tell('Figures: stage state …')
+    for pk in imported_docs:
+        StageRun.objects.update_or_create(
+            document_id=pk, stage=StageRun.FIGS,
+            defaults={'state': StageRun.DONE, 'source': 'import', 'attempts': 0, 'error': '', 'external_id': ''})
+    Document.objects.filter(pk__in=imported_docs).update(figs_state='done')
+    has_run = StageRun.objects.filter(stage=StageRun.FIGS).values('document_id')
+    waiting = list(Document.objects.filter(ocr_state='done').exclude(pk__in=has_run).values_list('pk', flat=True))
+    for pk in waiting:
+        figs_stage.enqueue(Document.objects.get(pk=pk), StageRun.IMPORT)
+        report.figs_queued += 1
+    tell(f'Figures: {report.figs_documents} documents, {report.figures} figures, {report.figure_entries} entries, '
+         f'{report.figure_panels} panels; already here {report.figs_present}, '
+         f'no matching document {report.figs_no_document}; queued for the Figures stage {report.figs_queued}')

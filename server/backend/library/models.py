@@ -14,6 +14,7 @@ redo) and hidden from the lists; the same PDF arriving again brings it back.
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Stage(models.TextChoices):
@@ -55,6 +56,12 @@ class Document(models.Model):
 
     def __str__(self) -> str:
         return f'{self.title or self.sha256[:12]}'
+
+    @property
+    def hash(self) -> str:
+        """The core's name for a PDF's sha256 (`PaperFile.hash`): the figure stages
+        take a Document where the desktop passes a PaperFile."""
+        return self.sha256
 
 
 class Source(models.Model):
@@ -250,3 +257,123 @@ class Reference(models.Model):
 
     def __str__(self) -> str:
         return f'{self.citing_id}#{self.order_index} {self.title[:40]}'
+
+
+class Figure(models.Model):
+    """One printed figure or plate on a Document (S8) — the desktop's `Figure`,
+    owned by the Document instead of a PaperFile.
+
+    Field names and value forms are the desktop's: the core stages
+    (papermeister.figure_link / figure_panels / figure_detect / figure_store)
+    read these rows by name, and the keys they compare (`link_key`, `panel_key`,
+    `detect_key`) include `bbox_page_1000` as stored text — so the JSON fields
+    stay text, written as the desktop writes them. Rows are folded, never
+    deleted, by the automatic paths.
+    """
+
+    SERVER, IMPORT = 'server', 'import'
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='figures')
+    file_hash = models.CharField(max_length=64)
+    page = models.IntegerField()                                  # 0-based
+    bbox_page_1000 = models.TextField()                           # JSON [x0,y0,x1,y1], page 0..1000
+    blocks_json = models.TextField(default='[]')
+    assembly = models.CharField(max_length=32, default='single')
+    plate = models.IntegerField(null=True, blank=True)
+    plate_inferred = models.BooleanField(default=False)
+    page_kind = models.CharField(max_length=32, default='body')
+    name = models.TextField(blank=True, default='')
+    kind = models.CharField(max_length=32, blank=True, default='')
+    caption_hint = models.TextField(blank=True, default='')
+    label_hints_json = models.TextField(default='[]')
+    uncertain_reasons_json = models.TextField(default='[]')
+    bbox_source = models.CharField(max_length=16, default='assembly')
+    assembled_at = models.DateTimeField(null=True, blank=True)
+
+    detect_key = models.TextField(blank=True, default='')
+    detect_attempts = models.IntegerField(default=0)
+    detected_at = models.DateTimeField(null=True, blank=True)
+    detect_caption_json = models.TextField(default='{}')
+
+    caption = models.TextField(blank=True, default='')
+    caption_source = models.CharField(max_length=32, blank=True, default='')
+    caption_page = models.IntegerField(null=True, blank=True)
+    caption_pages_json = models.TextField(default='[]')
+    continuation_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL,
+                                        related_name='continuations')
+    link_key = models.TextField(blank=True, default='')
+    link_result_digest = models.CharField(max_length=64, blank=True, default='')
+    link_model = models.CharField(max_length=64, blank=True, default='')
+    link_prompt_version = models.CharField(max_length=64, blank=True, default='')
+    link_attempts = models.IntegerField(default=0)
+    linked_at = models.DateTimeField(null=True, blank=True)
+
+    panel_key = models.TextField(blank=True, default='')
+    panel_entries_digest = models.CharField(max_length=64, blank=True, default='')
+    panel_result_digest = models.CharField(max_length=64, blank=True, default='')
+    panel_model = models.CharField(max_length=64, blank=True, default='')
+    panel_prompt_version = models.CharField(max_length=64, blank=True, default='')
+    is_compound = models.BooleanField(null=True, blank=True)
+    panel_notes_json = models.TextField(default='[]')
+    panel_attempts = models.IntegerField(default=0)
+    paneled_at = models.DateTimeField(null=True, blank=True)
+
+    user_confirmed = models.BooleanField(default=False)
+    bbox_locked = models.BooleanField(default=False)
+    caption_locked = models.BooleanField(default=False)
+    panels_locked = models.BooleanField(default=False)
+    dismissed = models.BooleanField(default=False)
+    dismissed_by = models.CharField(max_length=16, blank=True, default='')
+
+    origin = models.CharField(max_length=8, default=SERVER)
+
+    class Meta:
+        indexes = [models.Index(fields=['document', 'page'])]
+
+    def __str__(self) -> str:
+        return f'doc {self.document_id} p{self.page} {self.name}'
+
+    def save(self, *args, **kwargs):
+        # The core stamps times with datetime.now(), as the desktop's naive local time.
+        for name in ('assembled_at', 'detected_at', 'linked_at', 'paneled_at'):
+            value = getattr(self, name)
+            if value is not None and timezone.is_naive(value):
+                setattr(self, name, timezone.make_aware(value))
+        super().save(*args, **kwargs)
+
+    # What the core reads instead of the desktop's peewee backrefs.
+    def ordered_entries(self) -> list['FigureEntry']:
+        return list(self.entries.order_by('order'))
+
+    def ordered_panels(self) -> list['FigurePanel']:
+        return list(self.panels.order_by('order'))
+
+
+class FigureEntry(models.Model):
+    """One item of a figure's caption (the desktop's `FigureEntry`)."""
+
+    figure = models.ForeignKey(Figure, on_delete=models.CASCADE, related_name='entries')
+    order = models.IntegerField()
+    label = models.TextField(blank=True, default='')
+    printed_label = models.TextField(blank=True, default='')
+    label_status = models.CharField(max_length=32, blank=True, default='')
+    specimen_number = models.TextField(blank=True, default='')
+    description = models.TextField(blank=True, default='')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['figure', 'order'], name='one_entry_per_order')]
+
+
+class FigurePanel(models.Model):
+    """One panel cut from a figure image (the desktop's `FigurePanel`)."""
+
+    figure = models.ForeignKey(Figure, on_delete=models.CASCADE, related_name='panels')
+    order = models.IntegerField()
+    label = models.TextField(blank=True, default='')
+    bbox_figure_1000 = models.TextField()                         # JSON, figure-image 0..1000
+    entry_orders_json = models.TextField(default='[]')
+    confidence = models.CharField(max_length=8, blank=True, default='')
+    annotation = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['figure', 'order'], name='one_panel_per_order')]

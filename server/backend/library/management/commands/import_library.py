@@ -3,8 +3,8 @@
     python manage.py import_library --db <copy of papermeister.db> --library <library folder> \\
         --user <ID> [--execute]
 
-Without --execute it only reads and counts. `--only info|refs --execute` brings in
-just the desktop's Info (PaperBiblio) or references on top of an earlier import. The library folder
+Without --execute it only reads and counts. `--only info|refs|figs --execute` brings in
+just the desktop's Info (PaperBiblio), references or figures on top of an earlier import. The library folder
 holds pdf_cache/ and ocr_json/; mount the NAS copy read-only for the run, e.g.
     docker compose run --rm -v /nfs/temp-share/PaperMeister/library:/library:ro web \\
         python manage.py import_library --db /app/data/import/papermeister-20261129.db \\
@@ -27,9 +27,9 @@ class Command(BaseCommand):
         parser.add_argument('--user', required=True)
         parser.add_argument('--workers', type=int, default=4)
         parser.add_argument('--execute', action='store_true')
-        parser.add_argument('--only', choices=['info', 'refs'],
+        parser.add_argument('--only', choices=['info', 'refs', 'figs'],
                             help='run one step on an already imported library '
-                                 '(info: PaperBiblio → Info, refs: Reference rows)')
+                                 '(info: PaperBiblio → Info, refs: Reference rows, figs: Figure/Entry/Panel rows)')
 
     def handle(self, *args, **o):
         user = find_user(o['user'])
@@ -41,7 +41,8 @@ class Command(BaseCommand):
         if o['only']:
             if not o['execute']:
                 raise CommandError(f'--only {o["only"]} writes; add --execute')
-            step = {'info': importer.info_from_db, 'refs': importer.refs_from_db}[o['only']]
+            step = {'info': importer.info_from_db, 'refs': importer.refs_from_db,
+                    'figs': importer.figures_from_db}[o['only']]
             with importer.open_db(o['db']) as db:
                 step(db, importer.Report(), tell=say)
             return
