@@ -175,6 +175,10 @@
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간
   - 다음: S7 References
+- **S7 References 끝**(12-08, [132](./devlog/20261208_132_Server_S7_References.md), 서버 0.8.1):
+  - 코어: `papermeister/ref_match.py`, `biblio.extract_references_from_pages`. 서버: `Reference`, `pipeline/refs_stage.py`(데몬 스레드 파싱), `library/refs.py`(서버 전체 해결 + sweep)
+  - 데스크톱 참고문헌 487,850개를 가져와 73,662개를 서버 문서로 해결했다. 1,266개 문서를 서버가 파싱 중(Qwen을 Info와 나눠 씀)
+  - 다음: S8 도판
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)

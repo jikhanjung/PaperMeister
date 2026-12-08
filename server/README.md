@@ -2,7 +2,7 @@
 
 PaperMeister의 서버 버전이다. Django + SQLite 서버(API, 최소 웹 화면, 파이프라인 워커)와 동기화 클라이언트(PaperMeister Sync)로 이루어진다.
 
-- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). S1~S6(업로드·동기화·OCR·검색·웹 화면·백업·Info)까지 운영 중이다(paleoserver `/PaperMeister/`).
+- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). S1~S7(업로드·동기화·OCR·검색·웹 화면·백업·Info·References)까지 운영 중이다(paleoserver `/PaperMeister/`).
 - 코어 로직은 저장소 루트의 `papermeister/`를 데스크톱과 나눠 쓴다. 복사하지 않는다.
 - 역할 분담(12-08 결정): **운영도 이미지 빌드도 paleoserver에서** 한다. 개발 기계는 코드와 버전을 push한다.
 - 운영 규약: `.guides/web/README.md`(비공개 공통 가이드, 심볼릭 링크로 참조만 한다).
@@ -76,6 +76,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `POST /api/v1/uploads` | multipart `file`(+ 선택 `collection`). 내 upload 소스에 항목이 생긴다. 같은 PDF를 다시 올리면 같은 항목 |
 | `GET /api/v1/documents?scope=all\|mine&page=&page_size=` | 목록(100개씩, 최대 500). `mine`은 각 문서에 `my_items`(내 서지)가 붙는다 |
 | `GET /api/v1/documents/{sha256}` | 표시 서지, 단계 상태, 내 항목. 아무도 안 가진 문서는 관리자에게만 |
+| `GET /api/v1/documents/{sha256}/references` | `{state, cites: [{n, authors, year, title, where, doi, raw, method, score, document}], cited_by: [...]}` (S7) |
 
 - 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
 - PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
@@ -94,6 +95,13 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - 호출이 동기라서 한 패스에 40초 예산을 두고, 문서 사이마다 heartbeat를 쓴다.
   - Qwen이 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 타임아웃은 Qwen이 ping에 답할 때만 시도로 센다.
     JSON이 아닌 답은 시도로 세고, 세 번이면 `gave_up`이다. 첫 쪽에 글자가 없으면 `failed`다.
+- **References 단계**(S7, `pipeline/refs_stage.py`): OCR이 끝나면 들어간다.
+  - 블록 찾기·나누기·Qwen 파싱은 데스크톱 것이다(`papermeister.biblio.extract_references_from_pages`).
+  - 한 논문이 몇 분 걸릴 수 있어 파싱은 워커 안의 데몬 스레드 하나에서 한 번에 한 논문씩 한다. DB는 메인 루프만 쓴다.
+  - Qwen이 사라지면 결과를 버리고 기다린다. PARTIAL은 저장해 보여 주고 시도로 센 뒤 한 시간 뒤 다시 한다(세 번이면 gave_up). 참고문헌 절이 없으면 0개로 done이다.
+- **해결**(`library/refs.py`): 데스크톱의 판정(`papermeister.ref_match`: DOI 일치, 아니면 제목 점수)을 서버의 **모든 Document**에 건다. 사용자 경계를 넘는다.
+  - 인덱스는 문서·Info·항목이 늘거나 6시간이 지나면 다시 만든다. 자기 자신으로는 해결하지 않는다.
+  - 못 찾은 참고문헌은 인덱스가 바뀌면 백그라운드 sweep이 다시 본다(30분에 한 번 이하, 한 번 시작하면 끝까지). 그래서 나중에 들어온 논문도 예전 인용에서 찾아진다.
 - 작업 표는 `StageRun`(문서 × 단계)이다. 관리자 화면에서 상태와 오류를 본다.
 - 환경 변수(`.env.django`):
 
@@ -119,7 +127,7 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 | `/library?scope=mine[&collection=|&source=]` | 내 항목(내 서지)과 소스·컬렉션 트리. 하위 컬렉션까지 포함한다 |
 | `/library?scope=all` | 목록에 오른 모든 문서(표시 서지) |
 | `/search?q=&scope=&collection=` | 검색. 스니펫은 레이아웃 태그를 걷고 일치를 표시한다. 쪽 번호를 누르면 Text 탭의 그 쪽으로 간다 |
-| `/d/<sha256>?tab=metadata|pdf|text[&at=쪽]` | 문서. Text는 100쪽씩 나눠 보여 준다 |
+| `/d/<sha256>?tab=metadata|pdf|text|refs[&at=쪽]` | 문서. Text는 100쪽씩 나눠 보여 준다. References는 인용한 것(서버에 있으면 링크)과 서버에서 이 문서를 인용한 문서 |
 | `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
 | `/upload` | PDF 하나를 내 Uploads에 올린다(OCR 우선순위 맨 앞) |
 | `/status` | 관리자: 워커 상태, 멈춤 스위치, 단계별 개수, 실패와 [다시] |
@@ -148,7 +156,9 @@ cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/l
     OCR JSON이 없는 문서는 OCR 단계에 가져오기 우선순위로 넣는다.
 - 데스크톱 Info(PaperBiblio)는 `InfoExtraction`(origin `import`)이 된다. 데스크톱 파일 해시로 잇는다. 해시가 낡은 파일의 Info는 다른 판본을 읽은 것일 수 있어 가져오지 않고, 서버가 다시 뽑는다.
   OCR이 있는데 Info가 없는 문서는 Info 단계에 가져오기 우선순위로 넣는다. 이미 가져온 라이브러리에는 `--only info --execute`로 이 단계만 돌린다.
-- References·도판은 DB 사본에 남는다. 각 단계(S7·S8)가 생길 때 그 사본에서 가져온다.
+- 데스크톱 References는 논문의 첫 PDF(서버에 있는 것)의 Document 아래로 들어오고, 서버 문서 전체를 대상으로 **다시 해결한다**.
+  데스크톱에서 끝난 논문은 done, PARTIAL은 데스크톱 시도 횟수를 이어받는다. 나머지 OCR된 문서는 가져오기 우선순위로 큐에 넣는다. `--only refs --execute`.
+- 도판은 DB 사본에 남는다. S8에서 그 사본에서 가져온다.
 - 다시 돌려도 된다. 있는 PDF는 다시 읽지 않고, 있는 JSON은 다시 복사하지 않는다.
 - 데스크톱 해시가 실제 바이트와 다른 PDF는 실제 해시로 저장하고 보고한다. 사본에 없는 파일은 나중 동기화로 넘긴다.
 
