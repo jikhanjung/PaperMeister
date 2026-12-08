@@ -48,6 +48,19 @@
       <dt>상태</dt><dd>{% if m.item.trashed %}<span class="bad">휴지통</span>{% elif m.item.removed_at %}<span class="bad">소스에서 사라짐</span>{% else %}<span class="ok">살아 있음</span>{% endif %}</dd>
     </dl></div>
   {% endfor %}
+  {% with info=infos.0 %}{% if info %}
+  <div class="card"><h3>Info · {{ info.source }}{% if info.model_version %} {{ info.model_version }}{% endif %} · {% if info.origin == 'import' %}데스크톱에서 가져옴{% else %}서버{% endif %} · {{ info.extracted_at|date:"Y-m-d H:i" }}</h3>
+    <dl class="kv">
+      <dt>제목</dt><dd>{{ info.title|default:"—" }}</dd>
+      <dt>저자</dt><dd>{{ info.authors_json|join:"; "|default:"—" }}</dd>
+      <dt>연도 · 저널</dt><dd>{{ info.year|default:"—" }} · {{ info.journal|default:"—" }}{% if info.volume %} {{ info.volume }}{% endif %}{% if info.issue %}({{ info.issue }}){% endif %}{% if info.pages %}: {{ info.pages }}{% endif %}</dd>
+      <dt>DOI</dt><dd>{{ info.doi|default:"—" }}{% if info.doi and info.doi != doc.doi %} <span class="muted small">(본문에 없어 표시 서지에 쓰지 않음)</span>{% endif %}</dd>
+      <dt>종류 · 언어</dt><dd>{{ info.doc_type|default:"—" }} · {{ info.language|default:"—" }} · 확신 {{ info.confidence|default:"—" }}{% if info.needs_visual_review %} · <span class="bad">눈으로 볼 것</span>{% endif %}</dd>
+      {% if info.abstract %}<dt>초록</dt><dd class="small">{{ info.abstract|truncatechars:1200 }}</dd>{% endif %}
+    </dl>
+    {% if infos|length > 1 %}<p class="muted small" style="margin:.5rem 0 0">이전 추출 {{ infos|length|add:-1 }}개{% for o in infos|slice:"1:" %} · {{ o.source }} {{ o.extracted_at|date:"Y-m-d" }}{% endfor %}</p>{% endif %}
+  </div>
+  {% endif %}{% endwith %}
   <div class="card"><h3>처리</h3>
     <table>
       <tr><th>단계</th><th>상태</th><th>결과 출처</th><th>시도</th><th>오류</th><th>바뀐 때</th></tr>
@@ -56,7 +69,7 @@
         <td class="small">{{ r.updated_at|date:"Y-m-d H:i" }}</td></tr>
       {% empty %}<tr><td colspan="6" class="muted">아직 없음</td></tr>{% endfor %}
     </table>
-    <p class="muted small" style="margin:.6rem 0 0">Info · References · Figures는 다음 단계(S6–S8)에서 들어옵니다.</p></div>
+    <p class="muted small" style="margin:.6rem 0 0">References · Figures는 다음 단계(S7–S8)에서 들어옵니다.</p></div>
   <div class="card"><h3>파일</h3>
     <dl class="kv">
       <dt>sha256</dt><dd class="small">{{ doc.sha256 }}</dd>

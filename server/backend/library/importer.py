@@ -4,7 +4,7 @@ The source is the library copy on the NAS (scripts/mirror_library.py): a snapsho
 the desktop DB, `pdf_cache/<attachment key>/<name>` and `ocr_json/<name>.<sha8>.json`.
 The DB is read from a local copy, opened immutable — never over the share.
 
-What comes in now (S2, S3):
+What comes in now (S2, S3, S6):
 - the desktop's Zotero library as the user's Zotero source, with the same keys a
   `pmsync` Zotero sync uses (collection, item and attachment keys) and the same
   external id — so a later sync from Zotero lands on these rows instead of
@@ -13,14 +13,18 @@ What comes in now (S2, S3):
 - every OCR JSON, kept at `<data>/ocr_json/ab/cd/<sha256>.json` — unless the
   desktop's hash of the PDF is stale (its OCR may be of other bytes: P01);
 - passages from those JSONs (the OCR stage done, source 'import'); a document
-  without one is queued for the OCR stage.
+  without one is queued for the OCR stage;
+- the desktop's Info (PaperBiblio rows) as InfoExtractions, origin 'import' — by
+  the desktop's file hash, so a stale hash's Info (of other bytes) is left for the
+  server's own Info stage; a document with OCR but no Info is queued for it.
 
-Info, References and figures stay in the DB copy until their stage
-exists on the server (S3, S6, S7, S8), each with its own import from that copy.
+References and figures stay in the DB copy until their stage exists on the
+server (S7, S8), each with its own import from that copy.
 
 Re-runnable: a PDF whose Document is already there is not read again, an OCR JSON
 already in place is not copied again, and the snapshot is applied as a sync is.
 """
+import json
 import logging
 import shutil
 import sqlite3
@@ -28,14 +32,17 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from pipeline import ocr_stage
+from pipeline import info_stage, ocr_stage
 from pipeline.models import StageRun
 
 from . import blobs, snapshot
+from .display import refresh_display
 from .documents import document_for
-from .models import Document, Source
+from .models import Document, InfoExtraction, Source
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +79,11 @@ class Report:
     ocr_imported: int = 0
     passages: int = 0
     ocr_queued: int = 0
+    info_rows: int = 0
+    info_imported: int = 0
+    info_present: int = 0
+    info_no_document: int = 0
+    info_queued: int = 0
     summary: dict = field(default_factory=dict)
 
 
@@ -231,14 +243,20 @@ def copy_ocr(rows: list[FileRow], root: Path, report: Report) -> None:
         report.ocr_copied += 1
 
 
+def _done(stage: str):
+    """Documents whose `stage` is done. A subquery, not exclude(stage_runs__stage=…,
+    stage_runs__state=…): across a multi-valued relation those two conditions may
+    match different rows (another stage done) and wrongly exclude the document."""
+    return StageRun.objects.filter(stage=stage, state=StageRun.DONE).values('document_id')
+
+
 def ocr_from_json(report: 'Report', tell: Callable[[str], None] = print) -> None:
     """Every document without finished OCR: passages from its OCR JSON if the server
     has one, otherwise queued for the OCR stage (at import priority)."""
     # The ids first, not an open cursor: a read snapshot held across the writes below
     # can't be upgraded once another process (the worker's heartbeat) has written —
     # SQLite then fails at once with "database is locked" instead of waiting.
-    ids = list(Document.objects.exclude(stage_runs__stage=StageRun.OCR, stage_runs__state=StageRun.DONE)
-               .order_by('pk').values_list('pk', flat=True))
+    ids = list(Document.objects.exclude(pk__in=_done(StageRun.OCR)).order_by('pk').values_list('pk', flat=True))
     total = len(ids)
     tell(f'passages: {total} documents without finished OCR')
     for n, pk in enumerate(ids, start=1):
@@ -297,4 +315,63 @@ def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
     result = snapshot.apply(source, finish_snapshot(snap))
     report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
     ocr_from_json(report, tell)
+    with open_db(db_path) as db:
+        info_from_db(db, report, tell)
     return report
+
+
+INFO_COLUMNS = ('file_hash', 'title', 'authors_json', 'year', 'journal', 'volume', 'issue', 'pages', 'doi',
+                'abstract', 'doc_type', 'language', 'confidence', 'needs_visual_review', 'notes', 'source',
+                'model_version', 'extracted_at')
+#: The desktop writes local (KST) naive times.
+DESKTOP_TZ = ZoneInfo('Asia/Seoul')
+
+
+def _desktop_time(value: str) -> datetime:
+    dt = datetime.fromisoformat(str(value))
+    return dt if dt.tzinfo else dt.replace(tzinfo=DESKTOP_TZ)
+
+
+def info_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], None] = print) -> None:
+    """PaperBiblio → InfoExtraction (origin import), then the Info stage for the rest."""
+    rows = db.execute(f'SELECT {", ".join(INFO_COLUMNS)} FROM paperbiblio ORDER BY id').fetchall()
+    report.info_rows = len(rows)
+    tell(f'Info: {len(rows)} desktop extractions')
+    doc_ids = dict(Document.objects.values_list('sha256', 'pk'))
+    have = set(InfoExtraction.objects.filter(origin=InfoExtraction.IMPORT)
+               .values_list('document_id', 'source', 'extracted_at'))
+    touched = set()
+    for n, row in enumerate(rows, start=1):
+        r = dict(zip(INFO_COLUMNS, row, strict=True))
+        pk = doc_ids.get(r['file_hash'])
+        if pk is None:
+            report.info_no_document += 1
+            continue
+        at = _desktop_time(r['extracted_at'])
+        if (pk, r['source'], at) in have:
+            report.info_present += 1
+            continue
+        try:
+            authors = json.loads(r['authors_json'] or '[]')
+        except ValueError:
+            authors = []
+        pred = {**r, 'authors': authors}
+        info_stage.save_extraction(Document.objects.get(pk=pk), pred, source=r['source'],
+                                   model_version=r['model_version'], origin=InfoExtraction.IMPORT,
+                                   extracted_at=at, refresh=False)
+        touched.add(pk)
+        report.info_imported += 1
+        if n % 1000 == 0:
+            tell(f'  {n}/{len(rows)}')
+    tell(f'display bibliography for {len(touched)} documents …')
+    for n, pk in enumerate(sorted(touched), start=1):
+        refresh_display(Document.objects.get(pk=pk))
+        if n % 2000 == 0:
+            tell(f'  {n}/{len(touched)}')
+    waiting = list(Document.objects.filter(ocr_state='done').exclude(pk__in=_done(StageRun.INFO))
+                   .values_list('pk', flat=True))
+    for pk in waiting:
+        run = info_stage.enqueue(Document.objects.get(pk=pk), StageRun.IMPORT)
+        report.info_queued += run.state == StageRun.PENDING
+    tell(f'Info: imported {report.info_imported}, already here {report.info_present}, '
+         f'no matching document {report.info_no_document}, queued for the Info stage {report.info_queued}')

@@ -8,7 +8,7 @@ import pytest
 from django.core.management import call_command
 
 from library import blobs
-from library.models import Collection, Document, Item, ItemFile, Source
+from library.models import Collection, Document, InfoExtraction, Item, ItemFile, Source
 from pipeline.models import StageRun
 
 from .conftest import make_pdf
@@ -25,6 +25,10 @@ CREATE TABLE paperfile (id INTEGER PRIMARY KEY, paper_id INT, path TEXT, hash TE
                         zotero_key TEXT, trashed_at TEXT);
 CREATE TABLE paperfolder (id INTEGER PRIMARY KEY, paper_id INT, folder_id INT);
 CREATE TABLE author (id INTEGER PRIMARY KEY, paper_id INT, name TEXT, "order" INT);
+CREATE TABLE paperbiblio (id INTEGER PRIMARY KEY, paper_id INT, file_hash TEXT, title TEXT, authors_json TEXT,
+    year INT, journal TEXT, doi TEXT, abstract TEXT, doc_type TEXT, language TEXT, confidence TEXT,
+    needs_visual_review INT, notes TEXT, source TEXT, model_version TEXT, extracted_at DATETIME, status TEXT,
+    review_reason TEXT, volume TEXT DEFAULT '', issue TEXT DEFAULT '', pages TEXT DEFAULT '');
 '''
 
 
@@ -76,6 +80,13 @@ def library(tmp_path):
     db.executemany('INSERT INTO paperfolder VALUES (NULL, ?, ?)', [(1, 2), (1, 1), (2, 1), (3, 2), (5, 2)])
     db.executemany('INSERT INTO author VALUES (NULL, ?, ?, ?)',
                    [(1, 'Smith, John', 0), (1, 'Kim Lab', 1)])
+    info = 'INSERT INTO paperbiblio VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, "", "article", "en", "high", 0, "", ' \
+           '"llm-qwen", "qwen3-14b", ?, "needs_review", "", "12", "3", "1-9")'
+    db.executemany(info, [
+        (3, sha(pdfs['S1']), 'Loose trilobites', '["Ann Lee"]', 1987, 'Lethaia', '10.9/made-up',
+         '2026-11-02 10:00:00.123456'),
+        (5, '0' * 64, 'Of other bytes', '[]', 2011, '', '', '2026-11-02 10:00:00'),     # the stale hash
+    ])
     db.commit()
     db.close()
     return db_path, root, pdfs
@@ -156,3 +167,25 @@ def test_an_unknown_user_is_refused(data_dir, users, library):
     db_path, root, _ = library
     with pytest.raises(CommandError, match='unknown user'):
         call_command('import_library', '--db', str(db_path), '--library', str(root), '--user', 'mallory')
+
+
+def test_the_desktops_info_comes_in_and_feeds_the_display(data_dir, users, library):
+    db_path, root, pdfs = library
+    out = run(db_path, root, '--execute')
+    s1 = Document.objects.get(sha256=sha(pdfs['S1']))
+    info = s1.info_extractions.get()
+    assert (info.title, info.authors_json, info.year, info.origin, info.pages) == \
+        ('Loose trilobites', ['Ann Lee'], 1987, 'import', '1-9')
+    assert info.extracted_at.isoformat() == '2026-11-02T01:00:00.123456+00:00'      # desktop KST
+    assert s1.info_state == 'done' and StageRun.objects.get(document=s1, stage='info').source == 'import'
+    # The item's title is the file name, so Info leads; its DOI is not printed anywhere: left out.
+    assert (s1.title, s1.authors, s1.year, s1.journal, s1.doi, s1.display_source) == \
+        ('Loose trilobites', 'Ann Lee', '1987', 'Lethaia', '', 'info')
+    # The stale hash's Info is of other bytes: not brought in.
+    assert 'imported 1, already here 0, no matching document 1' in out
+    # A1 has OCR and no desktop Info: queued for the server's Info stage.
+    a1 = Document.objects.get(sha256=sha(pdfs['A1']))
+    run_ = StageRun.objects.get(document=a1, stage='info')
+    assert (run_.state, run_.priority) == ('pending', StageRun.IMPORT)
+    again = run(db_path, root, '--only', 'info', '--execute')
+    assert 'imported 0, already here 1' in again and InfoExtraction.objects.count() == 1

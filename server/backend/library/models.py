@@ -176,3 +176,40 @@ class Passage(models.Model):
 
     def __str__(self) -> str:
         return f'{self.document_id} p{self.page}'
+
+
+class InfoExtraction(models.Model):
+    """Bibliographic information an LLM read off a document's first pages (Info).
+
+    Kept, never overwritten: each run adds a row, as the desktop's PaperBiblio does
+    (`source`/`model_version` say what made it; `origin` whether this server did or
+    it came from a desktop import). The newest feeds the display bibliography.
+    """
+
+    SERVER, IMPORT = 'server', 'import'
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='info_extractions')
+    title = models.TextField(blank=True)
+    authors_json = models.JSONField(default=list)     # ["First Last", …] in document order
+    year = models.IntegerField(null=True, blank=True)
+    journal = models.TextField(blank=True)
+    volume = models.CharField(max_length=64, blank=True)
+    issue = models.CharField(max_length=64, blank=True)
+    pages = models.CharField(max_length=64, blank=True)
+    doi = models.CharField(max_length=255, blank=True)
+    abstract = models.TextField(blank=True)
+    doc_type = models.CharField(max_length=16, blank=True)
+    language = models.CharField(max_length=16, blank=True)
+    confidence = models.CharField(max_length=8, blank=True)
+    needs_visual_review = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+    source = models.CharField(max_length=32)           # llm-qwen, …
+    model_version = models.CharField(max_length=64, blank=True)
+    origin = models.CharField(max_length=8, default=SERVER)
+    extracted_at = models.DateTimeField()
+
+    class Meta:
+        indexes = [models.Index(fields=['document', '-extracted_at'])]
+
+    def __str__(self) -> str:
+        return f'{self.source} {self.title[:40]}'

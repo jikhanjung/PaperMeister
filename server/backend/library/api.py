@@ -196,7 +196,13 @@ class DocumentDetailView(APIView):
         if doc is None:
             return Response({'error': 'not_found'}, status=404)
         doc.my_files = list(my_item_files(request.user, doc))
-        return Response(DocumentSerializer(doc).data)
+        data = DocumentSerializer(doc).data
+        info = doc.info_extractions.order_by('-extracted_at', '-id').first()
+        data['info'] = None if info is None else {   # the newest Info extraction, as read (DOI unguarded)
+            f: getattr(info, f) for f in ('title', 'authors_json', 'year', 'journal', 'volume', 'issue', 'pages',
+                                          'doi', 'abstract', 'doc_type', 'language', 'confidence', 'source',
+                                          'model_version', 'origin', 'extracted_at')}
+        return Response(data)
 
 
 class SearchView(APIView):

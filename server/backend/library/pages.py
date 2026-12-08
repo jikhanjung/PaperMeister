@@ -161,6 +161,7 @@ def document(request, sha256: str):
         ctx['holders'] = (ItemFile.objects.filter(document=doc, item__trashed=False, item__removed_at__isnull=True)
                           .values('item__source__user').distinct().count())
         ctx['runs'] = list(StageRun.objects.filter(document=doc).order_by('stage'))
+        ctx['infos'] = list(doc.info_extractions.order_by('-extracted_at', '-id')[:5])
     elif tab == 'text':
         raw = load_json(doc)
         if raw is not None:

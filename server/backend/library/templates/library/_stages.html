@@ -1,1 +1,1 @@
-<span class="badge {{ doc.ocr_state }}" title="OCR">OCR {{ doc.ocr_state }}</span>
+<span class="badge {{ doc.ocr_state }}" title="OCR">OCR {{ doc.ocr_state }}</span>{% if doc.ocr_state == 'done' %} <span class="badge {{ doc.info_state }}" title="Info">Info {{ doc.info_state }}</span>{% endif %}
