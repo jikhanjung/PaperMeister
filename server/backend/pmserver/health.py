@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
+from library import backup
 from pipeline.models import WorkerHeartbeat
 
 from .version import __version__
@@ -25,6 +26,13 @@ def report() -> tuple[dict, int]:
         body.update(status='unhealthy', db=f'error: {exc.__class__.__name__}')
         return body, 503
     body['db'] = 'ok'
+
+    # Backups (data-safety §16): a stopped or failing backup is a degraded server.
+    if settings.PMSERVER_EXPECT_BACKUPS:
+        body['backup'], problems = backup.health()
+        if problems:
+            body['backup']['problems'] = problems
+            body['status'] = 'degraded'
 
     if beat is None:
         body['worker'] = {'state': 'absent'}

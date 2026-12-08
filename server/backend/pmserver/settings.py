@@ -83,6 +83,14 @@ if DEBUG:
     # mount, and creating it would hand the app an empty database.
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
+# Backups (.guides/web/data-safety.md): verified copies beside the DB, in its mount.
+#   backup/hourly/  backup/pre_deploy/  backup/manual/   backup/backup_status.json
+# The host's daily NAS job reads hourly/ and writes backup/offsite_status.json.
+PMSERVER_BACKUP_DIR = Path(os.environ.get('PMSERVER_BACKUP_DIR') or DATABASE_PATH.parent / 'backup')
+# On the production host: /healthz turns degraded when backups go stale or fail.
+# Off elsewhere (tests, the build smoke, development), where nobody runs them.
+PMSERVER_EXPECT_BACKUPS = os.environ.get('PMSERVER_EXPECT_BACKUPS', '') == '1'
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',

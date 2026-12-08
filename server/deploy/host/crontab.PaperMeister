@@ -1,0 +1,15 @@
+# PaperMeister 서버 호스트 cron 조각 — paleoadmin 의 crontab 에 붙인다:
+#
+#   (crontab -l; cat /srv/pmserver/bin/crontab.PaperMeister) | crontab -
+#
+# 붙인 뒤 `crontab -l` 로 다른 프로젝트의 줄이 남았는지 보고, **다음 날 /PaperMeister/healthz 의
+# backup 을 본다**(.guides/web/data-safety.md §16). 저장소가 아니라 /srv/pmserver/bin 의 사본을 부른다.
+#
+# 매시 :50 — 검증된 DB 사본(컨테이너 안 backup_db, 24개 순환 = 하루치 시간 단위 되살리기 ≥ 일별 간격).
+# 비낀 것(.guides/web/operations.md §9): DiaRUGA·ForGIA :20·:25, GSM :40. 2.6 GB 에 약 1분.
+50 * * * * flock -n /data/pmserver/logs/backup.lock timeout 1800 /srv/pmserver/bin/backup_hourly.sh >> /data/pmserver/logs/backup.log 2>&1
+#
+# 날마다 01:20 — 세션을 지운 DB 사본과 새 PDF·OCR JSON 을 NAS(/nfs/temp-share/PaperMeister/server-backup)로.
+# 나이로 계단식 보관(7일 전부·30일까지 주 1개·그 뒤 달 1개). 비낀 것: ASM 02:10, WegenersDream 월 02:30,
+# phyloserver 03:00. NAS 가 hard 마운트라 timeout 으로 감싼다. 첫 PDF 묶음(58 GB)은 손으로 먼저 보냈다.
+20 1 * * * flock -n /data/pmserver/logs/offsite.lock timeout 10800 python3 /srv/pmserver/bin/offsite_backup.py --prune --files >> /data/pmserver/logs/offsite.log 2>&1
