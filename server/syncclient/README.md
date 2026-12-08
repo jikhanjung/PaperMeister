@@ -13,9 +13,17 @@ python -m pmsync add-zotero --library <user id> --key <API key> --name Zotero \
 python -m pmsync sync --dry-run          # what would go up, changes nothing
 python -m pmsync sync                    # all sources, or --source NAME
 python -m pmsync status
+python -m pmsync gui                     # the window (needs PyQt6)
 ```
 
-- **Needs** `requests` and `platformdirs` (both in the desktop and server environments). No Django.
+The **window** does the same: server address and ID with [확인] (asks the server whether
+the ID is registered), the sources with their last sync, [폴더 추가] [Zotero 추가] [빼기],
+[지금 동기화] with an "올림 n / 남음 m" line and a log. The sync runs on a worker thread.
+A source refused for removing most of its items is asked about afterwards and sent again
+only if the user agrees. CLI and window share settings and caches.
+
+- **Needs** `requests` and `platformdirs` (both in the desktop and server environments); the
+  window needs PyQt6, the Zotero source pyzotero — the desktop environment has all of them. No Django.
 - **Settings**: `<OS config>/PaleoBytes/PaperMeisterSync/preferences.json` (server, ID, sources;
   Zotero keys in plain text, as on the desktop — R02). **Hash cache**:
   `~/PaleoBytes/PaperMeisterSync/hashes.sqlite3` (path, size, mtime → sha256, md5), so an
@@ -37,4 +45,5 @@ python -m pmsync status
   `--allow-mass-removal` sends it anyway.
 
 Tests: `server/backend/tests/test_pmsync.py` drives this CLI against a live server;
-`test_pmsync_zotero.py` the Zotero source, with a fake Zotero.
+`test_pmsync_zotero.py` the Zotero source, with a fake Zotero; the window is tested with the
+desktop suite (`tests/test_pmsync_window.py`, where PyQt6 is).

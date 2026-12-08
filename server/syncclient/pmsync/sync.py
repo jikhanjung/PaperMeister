@@ -55,10 +55,18 @@ def ensure_registered(server: Server, cfg: SourceConfig) -> int:
 
 
 def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run: bool = False,
-                allow_mass_removal: bool = False, workers: int = 3, **scan_kw) -> Report:
+                allow_mass_removal: bool = False, workers: int = 3, progress=None, **scan_kw) -> Report:
+    """`progress(stage, **info)`, if given, hears: 'scanned' (items), 'snapshot'
+    (summary, missing), 'uploading' (total), 'uploaded' / 'failed' (done, total,
+    name) — from worker threads for the last two; the window uses it."""
+    def tell(stage, **info):
+        if progress is not None:
+            progress(stage, **info)
+
     report = Report(source=cfg.name, dry_run=dry_run)
     scan = scan_source(cfg, cache, **scan_kw)
     report.items, report.skipped = len(scan.snapshot['items']), scan.skipped
+    tell('scanned', items=report.items)
 
     if dry_run:
         files = [f for it in scan.snapshot['items'] if not it.get('trashed') for f in it['files']]
@@ -79,6 +87,7 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
         source_id = ensure_registered(server, cfg)     # registered under another ID, or removed
         result = server.snapshot(source_id, snap)
     report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
+    tell('snapshot', summary=report.summary, missing=len(result['missing']))
 
     # One job per distinct file content: the same bytes under two items go up once.
     jobs, seen = [], set()
@@ -105,14 +114,18 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
             if fetched:
                 path.unlink(missing_ok=True)
 
+    tell('uploading', total=len(jobs))
     with ThreadPoolExecutor(max_workers=max(1, min(workers, 4))) as pool:
         futures = {pool.submit(upload, m, local): m for m, local in jobs}
-        for fut in as_completed(futures):
+        for done, fut in enumerate(as_completed(futures), start=1):
             m = futures[fut]
+            name = m['filename'] or m['key']
             try:
                 report.upload_bytes += fut.result()
                 report.uploaded += 1
+                tell('uploaded', done=done, total=len(jobs), name=name)
             except Exception as exc:  # noqa: BLE001 — one bad file must not stop the rest; the next sync retries it
-                report.failed.append(f'{m["filename"] or m["key"]}: {exc}')
-                log.warning('upload failed: %s: %s', m['filename'] or m['key'], exc)
+                report.failed.append(f'{name}: {exc}')
+                log.warning('upload failed: %s: %s', name, exc)
+                tell('failed', done=done, total=len(jobs), name=name, error=str(exc))
     return report

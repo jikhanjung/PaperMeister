@@ -6,6 +6,7 @@
   sources                              list what is configured
   sync [--source NAME] [--dry-run] [--allow-mass-removal] [--workers N]
   status [--source NAME]               the server's counts for each source
+  gui                                  the window (needs PyQt6)
 """
 import argparse
 import logging
@@ -147,8 +148,12 @@ def main(argv=None) -> int:
     s.add_argument('--workers', type=int, default=3)
     s = sub.add_parser('status')
     s.add_argument('--source')
+    sub.add_parser('gui')
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format='%(message)s')
+    if args.cmd == 'gui':
+        from .window import run
+        return run()
     prefs = config.load()
     try:
         return {'login': cmd_login, 'add-folder': cmd_add_folder, 'add-zotero': cmd_add_zotero,

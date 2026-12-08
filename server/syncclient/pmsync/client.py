@@ -40,6 +40,9 @@ class Server:
     def me(self) -> dict:
         return self._check(self.http.get(f'{self.base}/me', timeout=self.timeout))
 
+    def sources(self) -> list[dict]:
+        return self._check(self.http.get(f'{self.base}/sources', timeout=self.timeout))
+
     def register_source(self, kind: str, name: str, external_id: str) -> dict:
         return self._check(self.http.post(f'{self.base}/sources', timeout=self.timeout,
                                           json={'kind': kind, 'name': name, 'external_id': external_id}))
