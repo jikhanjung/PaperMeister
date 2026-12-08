@@ -445,10 +445,23 @@ def extract_biblio_llm(
     pages = load_ocr_pages(file_hash)
     if not pages:
         raise ValueError('No OCR pages found')
+    base_url = ''
+    if backend == 'qwen':
+        from .preferences import get_pref
+        base_url = get_pref('ocr_pod_url', '')
+        if not base_url:
+            raise RuntimeError('Server URL not configured in Preferences')
+    return extract_biblio_from_pages(pages, backend=backend, base_url=base_url, filename=filename)
+
+
+QWEN_BIBLIO_MODEL_VERSION = 'qwen3-14b'
+
+
+def biblio_prompt(pages: list, filename: str = '') -> str:
+    """The Info prompt for these OCR pages (first pages + optional filename hint)."""
     text = extract_first_pages(pages)
     if not text:
         raise ValueError('No text in first pages')
-
     hint = ''
     if filename:
         hint = (
@@ -460,16 +473,24 @@ def extract_biblio_llm(
             "document text doesn't state them clearly. Explicit text always wins "
             "over the filename.\n\n"
         )
-    prompt = _BIBLIO_PROMPT + hint + f"--- DOCUMENT TEXT ---\n{text}"
+    return _BIBLIO_PROMPT + hint + f"--- DOCUMENT TEXT ---\n{text}"
 
+
+def extract_biblio_from_pages(
+    pages: list, *, backend: str = 'claude', base_url: str = '', filename: str = '',
+    read_timeout: int = 180,
+) -> tuple[dict, str, str]:
+    """Info from a list of OCR page texts — no files, no preferences (the server
+    calls this). Returns (pred_dict, source_label, model_version)."""
+    if not pages:
+        raise ValueError('No OCR pages found')
+    prompt = biblio_prompt(pages, filename)
     if backend == 'qwen':
-        from .preferences import get_pref
-        base_url = get_pref('ocr_pod_url', '')
         if not base_url:
-            raise RuntimeError('Server URL not configured in Preferences')
-        raw = _call_qwen(prompt, base_url)
+            raise RuntimeError('Qwen base URL not given')
+        raw = _call_qwen(prompt, base_url, read_timeout=read_timeout)
         source = 'llm-qwen'
-        model_version = 'qwen3-14b'
+        model_version = QWEN_BIBLIO_MODEL_VERSION
     else:
         raw = _call_claude(prompt)
         source = 'llm-sonnet'

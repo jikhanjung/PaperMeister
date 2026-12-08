@@ -19,13 +19,13 @@ additive (fill-empty-slot only).
 """
 from __future__ import annotations
 
-import html
 import json
 import os
 import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .doi_guard import doi_is_printed
 from .models import Author, Paper, PaperBiblio, PaperFile, Passage, db
 from .zotero_client import ZoteroClient
 
@@ -288,8 +288,6 @@ def title_is_filename_placeholder(paper: Paper, current_title: str) -> bool:
 
 
 _DOI_PREFIX = re.compile(r'^(?:https?://)?(?:dx\.)?doi\.org/|^doi:\s*', re.I)
-_TAG = re.compile(r'<[^>]+>')
-_SPACE = re.compile(r'\s+')
 
 
 def _bare_doi(doi: str) -> str:
@@ -299,22 +297,11 @@ def _bare_doi(doi: str) -> str:
 
 
 def _doi_is_printed(paper_id: int, doi: str) -> bool:
-    """Does the paper's OCR text contain this DOI? Spaces, line breaks, case
-    and the OCR's HTML tags/escapes are ignored.
-
-    The automatic fill writes a DOI only when it does. On 2026-12-03, Qwen
-    filled 36 empty DOI slots across 442 older papers. 14 of those DOIs did
-    not exist and 3 belonged to other papers. All but 2 of the bad ones were
-    absent from the text, while 18 of the 19 good ones were present. Papers
-    from before DOIs existed don't print one, and the model invents a
-    plausible DOI in its place. The extraction keeps the DOI either way, so
-    the comparison screen can still apply it by hand."""
-    want = _SPACE.sub('', doi.lower())
-    for (text,) in Passage.select(Passage.text).where(Passage.paper == paper_id).tuples():
-        raw = (text or '').lower()
-        if want in _SPACE.sub('', raw) or want in _SPACE.sub('', html.unescape(_TAG.sub('', raw))):
-            return True
-    return False
+    """Does the paper's OCR text contain this DOI? See papermeister.doi_guard.
+    The extraction keeps the DOI either way, so the comparison screen can
+    still apply it by hand."""
+    texts = (t for (t,) in Passage.select(Passage.text).where(Passage.paper == paper_id).tuples())
+    return doi_is_printed(doi, texts)
 
 
 def _compute_patch(

@@ -23,6 +23,7 @@ SERVER_CORE = [
     'papermeister.biblio',
     'papermeister.ocr_text',
     'papermeister.search_rank',
+    'papermeister.doi_guard',
 ]
 
 PROBE = """
