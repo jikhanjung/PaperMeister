@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PaperMeister Server</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b1a2e; color: #e2e8f0;
+         display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  main { max-width: 36rem; padding: 2rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  .sub { color: #94a3b8; margin: 0 0 1.5rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0 0 1.5rem; }
+  dt { color: #94a3b8; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .ok { color: #86efac; } .degraded { color: #fcd34d; } .unhealthy { color: #fca5a5; }
+  p { color: #94a3b8; line-height: 1.6; }
+  a { color: #38bdf8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PaperMeister Server</h1>
+  <p class="sub">논문 PDF 라이브러리를 검색 가능한 지식 기반으로 — 연구실 서버판</p>
+  <dl>
+    <dt>상태</dt><dd class="{{ health.status }}">{{ health.status }}</dd>
+    <dt>버전</dt><dd>{{ health.version }}</dd>
+    <dt>DB</dt><dd>{{ health.db }}</dd>
+    <dt>워커</dt><dd>{{ health.worker.state|default:"—" }}{% if health.worker.version %} · {{ health.worker.version }}{% endif %}</dd>
+  </dl>
+  <p>아직 골격 단계입니다. 문서 올리기와 로그인은 다음 단계(S1)에 들어옵니다.<br>
+     This is the skeleton; documents and sign-in arrive in the next stage.</p>
+  <p><a href="{% url 'healthz' %}">healthz</a> · <a href="/">← paleolab</a></p>
+</main>
+</body>
+</html>

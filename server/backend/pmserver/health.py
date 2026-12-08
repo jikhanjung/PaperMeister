@@ -16,20 +16,20 @@ from pipeline.models import WorkerHeartbeat
 from .version import __version__
 
 
-@require_GET
-def healthz(request):
+def report() -> tuple[dict, int]:
+    """The health body and its HTTP status. The front page shows the same."""
     body: dict = {'status': 'ok', 'version': __version__, 'role': settings.PMSERVER_ROLE}
     try:
         beat = WorkerHeartbeat.objects.filter(name=WorkerHeartbeat.PIPELINE).first()
     except DatabaseError as exc:
         body.update(status='unhealthy', db=f'error: {exc.__class__.__name__}')
-        return JsonResponse(body, status=503)
+        return body, 503
     body['db'] = 'ok'
 
     if beat is None:
         body['worker'] = {'state': 'absent'}
         body['status'] = 'degraded'
-        return JsonResponse(body)
+        return body, 200
 
     age = (timezone.now() - beat.beat_at).total_seconds()
     body['worker'] = {'state': beat.state, 'age_s': round(age), 'version': beat.version}
@@ -38,4 +38,10 @@ def healthz(request):
     if beat.state == WorkerHeartbeat.STOPPED or age > settings.WORKER_STALE_SECONDS \
             or beat.version != __version__:
         body['status'] = 'degraded'
-    return JsonResponse(body)
+    return body, 200
+
+
+@require_GET
+def healthz(request):
+    body, status = report()
+    return JsonResponse(body, status=status)

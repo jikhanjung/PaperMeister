@@ -116,7 +116,8 @@ WSGI_APPLICATION = 'pmserver.wsgi.application'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        # pmserver is not an installed app; its own templates (the front page) live here.
+        'DIRS': [BASE_DIR / 'pmserver' / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
