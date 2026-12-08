@@ -329,10 +329,10 @@ class Figure(BaseModel):
     # The core stages read a figure's entries and panels through these, so the
     # same judgement runs on the server's Django rows (which define them too).
     def ordered_entries(self) -> list['FigureEntry']:
-        return list(self.entries.order_by(FigureEntry.order))
+        return list(FigureEntry.select().where(FigureEntry.figure == self.id).order_by(FigureEntry.order))
 
     def ordered_panels(self) -> list['FigurePanel']:
-        return list(self.panels.order_by(FigurePanel.order))
+        return list(FigurePanel.select().where(FigurePanel.figure == self.id).order_by(FigurePanel.order))
 
 
 class FigureEntry(BaseModel):
