@@ -43,13 +43,19 @@ def blob_path(sha256: str) -> Path:
     return data_dir() / 'blobs' / sha256[:2] / sha256[2:4] / f'{sha256}.pdf'
 
 
+def ocr_json_path(sha256: str) -> Path:
+    """The OCR result (Chandra2 JSON) for the PDF with this hash, beside the blobs."""
+    return data_dir() / 'ocr_json' / sha256[:2] / sha256[2:4] / f'{sha256}.json'
+
+
 def is_sha256(value: str) -> bool:
     return len(value) == 64 and all(c in '0123456789abcdef' for c in value)
 
 
-def store(stream, *, expect_sha256: str | None = None) -> Stored:
-    """Read `stream` (anything with .read(n)) to the end and keep it as a blob."""
-    limit = settings.PMSERVER_MAX_UPLOAD_BYTES
+def store(stream, *, expect_sha256: str | None = None, limit: int | None = None) -> Stored:
+    """Read `stream` (anything with .read(n)) to the end and keep it as a blob.
+    `limit` overrides the upload size limit (the library import takes any size)."""
+    limit = settings.PMSERVER_MAX_UPLOAD_BYTES if limit is None else limit
     tmp_dir = data_dir() / 'tmp'
     tmp_dir.mkdir(parents=True, exist_ok=True)
     sha, md5, size = hashlib.sha256(), hashlib.md5(usedforsecurity=False), 0

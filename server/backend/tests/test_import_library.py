@@ -1,0 +1,146 @@
+"""The desktop library import (library/importer.py, `manage.py import_library`)."""
+import hashlib
+import json
+import sqlite3
+from io import StringIO
+
+import pytest
+from django.core.management import call_command
+
+from library import blobs
+from library.models import Collection, Document, Item, ItemFile, Source
+
+from .conftest import make_pdf
+
+SCHEMA = '''
+CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT, source_type TEXT, path TEXT);
+CREATE TABLE folder (id INTEGER PRIMARY KEY, source_id INT, name TEXT, parent_id INT, path TEXT, zotero_key TEXT);
+CREATE TABLE paper (id INTEGER PRIMARY KEY, title TEXT, year INT, journal TEXT, doi TEXT, folder_id INT,
+                    created_at TEXT, zotero_key TEXT, date TEXT, trashed_at TEXT);
+CREATE TABLE paperfile (id INTEGER PRIMARY KEY, paper_id INT, path TEXT, hash TEXT, status TEXT,
+                        zotero_key TEXT, trashed_at TEXT);
+CREATE TABLE paperfolder (id INTEGER PRIMARY KEY, paper_id INT, folder_id INT);
+CREATE TABLE author (id INTEGER PRIMARY KEY, paper_id INT, name TEXT, "order" INT);
+'''
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+@pytest.fixture
+def library(tmp_path):
+    """Two collections (one inside the other); a paper with a PDF and its OCR JSON, a
+    paper whose PDF is not in the copy, a standalone PDF, a trashed paper, a JSON
+    attachment, and a PDF whose desktop hash is stale."""
+    root = tmp_path / 'library'
+    pdfs = {k: make_pdf(1, k) for k in ('A1', 'S1', 'T1', 'R1')}
+
+    def put(key, name, data):
+        (root / 'pdf_cache' / key).mkdir(parents=True)
+        (root / 'pdf_cache' / key / name).write_bytes(data)
+
+    put('A1', 'Smith 2001.pdf', pdfs['A1'])
+    put('S1', 'loose.pdf', pdfs['S1'])
+    put('T1', 'gone.pdf', pdfs['T1'])
+    put('R1', 'Renamed here.pdf', pdfs['R1'])
+    (root / 'ocr_json').mkdir()
+    (root / 'ocr_json' / f'Smith 2001.pdf.{sha(pdfs["A1"])[:8]}.json').write_text(json.dumps([{'page': 1}]))
+    (root / 'ocr_json' / f'old.pdf.{"0" * 8}.json').write_text('[]')    # the stale hash's
+
+    db_path = tmp_path / 'papermeister.db'
+    db = sqlite3.connect(db_path)
+    db.executescript(SCHEMA)
+    db.execute("INSERT INTO source VALUES (1, 'Zotero (42)', 'zotero', '42')")
+    db.executemany('INSERT INTO folder VALUES (?, 1, ?, ?, "", ?)',
+                   [(1, 'Trilobites', None, 'C1'), (2, 'Cambrian', 1, 'C2')])
+    db.executemany('INSERT INTO paper VALUES (?, ?, ?, ?, ?, NULL, "", ?, ?, ?)', [
+        (1, 'A paper', 2001, 'J. Paleo', '10.1/x', 'P1', '2001-05', None),
+        (2, 'No file here', 1999, '', '', 'P2', '', None),
+        (3, 'loose.pdf', None, '', '', 'S1', '', None),
+        (4, 'Trashed', 2010, '', '', 'P4', '', '2026-01-01'),
+        (5, 'Stale hash', 2011, '', '', 'P5', '', None),
+    ])
+    db.executemany('INSERT INTO paperfile VALUES (?, ?, ?, ?, "processed", ?, NULL)', [
+        (1, 1, 'Smith 2001.pdf', sha(pdfs['A1']), 'A1'),
+        (2, 1, 'Smith 2001.pdf.abcd1234.json', 'j' * 64, 'J1'),
+        (3, 2, 'missing.pdf', 'f' * 64, 'M1'),
+        (4, 3, 'loose.pdf', sha(pdfs['S1']), 'S1'),
+        (5, 4, 'gone.pdf', sha(pdfs['T1']), 'T1'),
+        (6, 5, 'Original name.pdf', '0' * 64, 'R1'),
+    ])
+    db.executemany('INSERT INTO paperfolder VALUES (NULL, ?, ?)', [(1, 2), (1, 1), (2, 1), (3, 2), (5, 2)])
+    db.executemany('INSERT INTO author VALUES (NULL, ?, ?, ?)',
+                   [(1, 'Smith, John', 0), (1, 'Kim Lab', 1)])
+    db.commit()
+    db.close()
+    return db_path, root, pdfs
+
+
+def run(db_path, root, *extra):
+    out = StringIO()
+    call_command('import_library', '--db', str(db_path), '--library', str(root), '--user', 'alice',
+                 *extra, stdout=out)
+    return out.getvalue()
+
+
+def test_a_dry_run_reads_and_changes_nothing(data_dir, users, library):
+    db_path, root, _ = library
+    out = run(db_path, root)
+    assert 'library 42: 5 items, 2 collections, 5 PDFs' in out
+    assert 'not in the copy: 1' in out and 'dry run' in out
+    assert not Source.objects.filter(kind='zotero').exists() and not Document.objects.exists()
+
+
+def test_the_import_brings_the_library_in_as_the_users_zotero_source(data_dir, users, library):
+    db_path, root, pdfs = library
+    out = run(db_path, root, '--execute')
+
+    src = Source.objects.get(kind='zotero', user__username='alice')
+    assert src.external_id == 'zotero:users/42'           # what pmsync registers: a later sync lands here
+    assert {c.key: (c.parent.key if c.parent else '') for c in Collection.objects.filter(source=src)} == \
+        {'C1': '', 'C2': 'C1'}
+
+    p1 = Item.objects.get(source=src, key='P1')
+    assert (p1.title, p1.year, p1.journal, p1.doi) == ('A paper', '2001', 'J. Paleo', '10.1/x')
+    assert p1.creators_json == [{'creatorType': 'author', 'lastName': 'Smith', 'firstName': 'John'},
+                                {'creatorType': 'author', 'name': 'Kim Lab'}]
+    assert sorted(p1.collections.values_list('key', flat=True)) == ['C1', 'C2']
+    assert list(p1.files.values_list('key', flat=True)) == ['A1']        # the JSON attachment is not a file here
+    assert Item.objects.get(source=src, key='S1').item_type == 'attachment'
+    assert Item.objects.get(source=src, key='P4').trashed
+
+    # PDFs: stored and linked; the one missing from the copy is left for a later sync.
+    for key in ('A1', 'S1', 'R1'):
+        f = ItemFile.objects.get(item__source=src, key=key)
+        assert f.document and blobs.blob_path(f.document.sha256).read_bytes() == pdfs[key]
+        assert f.md5 == hashlib.md5(pdfs[key], usedforsecurity=False).hexdigest()
+    assert not ItemFile.objects.filter(key='M1').exists()
+    assert 'not in the copy: 1' in out
+    # The trashed paper's file is still a file of the (trashed) item.
+    assert ItemFile.objects.get(key='T1').document is not None
+
+    # The stale desktop hash: stored under the bytes' hash, and reported.
+    assert "hash differs from the desktop's: 1" in out
+    # OCR JSON under the bytes' sha256.
+    assert json.loads(blobs.ocr_json_path(sha(pdfs['A1'])).read_text()) == [{'page': 1}]
+    assert 'OCR JSON: copied 2' in out        # A1's, and R1's under its stale (desktop) hash name
+    assert blobs.ocr_json_path(sha(pdfs['R1'])).read_text() == '[]'
+    assert Document.objects.get(sha256=sha(pdfs['A1'])).title == 'A paper'
+    assert Item.objects.get(source=src, key='P1').date == '2001-05'
+
+
+def test_a_second_run_reads_nothing_again(data_dir, users, library):
+    db_path, root, _ = library
+    run(db_path, root, '--execute')
+    out = run(db_path, root, '--execute')
+    assert 'to read 1' in out          # only the stale-hash PDF: its desktop hash names no Document
+    assert 'OCR JSON: copied 0, already here 2, none in the copy 2' in out
+    assert 'items +0 ~0 -0' in out
+
+
+def test_an_unknown_user_is_refused(data_dir, users, library):
+    from django.core.management.base import CommandError
+    db_path, root, _ = library
+    with pytest.raises(CommandError, match='unknown user'):
+        call_command('import_library', '--db', str(db_path), '--library', str(root), '--user', 'mallory')

@@ -1,0 +1,257 @@
+"""Bring a desktop PaperMeister library into the server, as one user's (P01 "가져오기").
+
+The source is the library copy on the NAS (scripts/mirror_library.py): a snapshot of
+the desktop DB, `pdf_cache/<attachment key>/<name>` and `ocr_json/<name>.<sha8>.json`.
+The DB is read from a local copy, opened immutable — never over the share.
+
+What comes in now (S2):
+- the desktop's Zotero library as the user's Zotero source, with the same keys a
+  `pmsync` Zotero sync uses (collection, item and attachment keys) and the same
+  external id — so a later sync from Zotero lands on these rows instead of
+  duplicating them;
+- every PDF, stored as a blob, with its Document;
+- every OCR JSON, kept at `<data>/ocr_json/ab/cd/<sha256>.json`.
+
+Passages, Info, References and figures stay in the DB copy until their stage
+exists on the server (S3, S6, S7, S8), each with its own import from that copy.
+
+Re-runnable: a PDF whose Document is already there is not read again, an OCR JSON
+already in place is not copied again, and the snapshot is applied as a sync is.
+"""
+import logging
+import shutil
+import sqlite3
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import blobs, snapshot
+from .documents import document_for
+from .models import Document, Source
+
+log = logging.getLogger(__name__)
+
+NOT_PDF_SUFFIXES = ('.json',)
+
+
+@dataclass
+class FileRow:
+    item: str                   # the item's key (Zotero parent, or the attachment itself)
+    key: str                    # the attachment key
+    filename: str
+    desktop_sha256: str         # what the desktop recorded; names the OCR JSON
+    path: Path | None = None    # in pdf_cache
+    sha256: str = ''            # the bytes'
+    md5: str = ''
+    size: int = 0
+
+
+@dataclass
+class Report:
+    papers: int = 0
+    collections: int = 0
+    files: int = 0
+    not_in_copy: list[str] = field(default_factory=list)
+    not_pdf: list[str] = field(default_factory=list)
+    hash_differs: list[str] = field(default_factory=list)   # desktop's hash ≠ the bytes'
+    stored: int = 0
+    stored_bytes: int = 0
+    known: int = 0
+    documents_created: int = 0
+    ocr_copied: int = 0
+    ocr_present: int = 0
+    ocr_missing: int = 0
+    summary: dict = field(default_factory=dict)
+
+
+def open_db(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True)
+
+
+def library_id(db: sqlite3.Connection) -> str:
+    rows = db.execute("SELECT path FROM source WHERE source_type = 'zotero'").fetchall()
+    if len(rows) != 1:
+        raise ValueError(f'expected one Zotero source in the desktop DB, found {len(rows)}')
+    return rows[0][0]
+
+
+def creators(names: list[str]) -> list[dict]:
+    out = []
+    for name in names:
+        last, sep, first = name.partition(',')
+        out.append({'creatorType': 'author', 'lastName': last.strip(), 'firstName': first.strip()}
+                   if sep else {'creatorType': 'author', 'name': name.strip()})
+    return out
+
+
+def read_library(db: sqlite3.Connection, root: Path) -> tuple[dict, list[FileRow]]:
+    """The snapshot (without file hashes yet) and the PDF files it names."""
+    folders = db.execute('SELECT id, name, parent_id, zotero_key FROM folder').fetchall()
+    key_of = {fid: key for fid, _, _, key in folders}
+    collections = [{'key': key, 'name': name, 'parent': key_of.get(parent, '') if parent else ''}
+                   for _, name, parent, key in folders]
+
+    member: dict[int, list[str]] = {}
+    for paper_id, folder_id in db.execute('SELECT paper_id, folder_id FROM paperfolder'):
+        if folder_id in key_of:
+            member.setdefault(paper_id, []).append(key_of[folder_id])
+    authors: dict[int, list[str]] = {}
+    for paper_id, name in db.execute('SELECT paper_id, name FROM author ORDER BY paper_id, "order"'):
+        authors.setdefault(paper_id, []).append(name)
+
+    files: dict[int, list[FileRow]] = {}
+    paper_key = dict(db.execute('SELECT id, zotero_key FROM paper'))
+    for paper_id, path, sha, key in db.execute(
+            'SELECT paper_id, path, hash, zotero_key FROM paperfile WHERE trashed_at IS NULL ORDER BY zotero_key'):
+        name = Path(path.replace('\\', '/')).name
+        if name.lower().endswith(NOT_PDF_SUFFIXES):
+            continue
+        files.setdefault(paper_id, []).append(
+            FileRow(item=paper_key[paper_id], key=key, filename=name, desktop_sha256=(sha or '').lower(),
+                    path=_locate(root / 'pdf_cache' / key, name)))
+
+    items = []
+    for pid, key, title, year, journal, doi, date, trashed in db.execute(
+            'SELECT id, zotero_key, title, year, journal, doi, date, trashed_at FROM paper ORDER BY zotero_key'):
+        own = files.get(pid, [])
+        standalone = len(own) == 1 and own[0].key == key
+        items.append({
+            'key': key, 'item_type': 'attachment' if standalone else '',
+            'title': title or '', 'creators': creators(authors.get(pid, [])),
+            'year': str(year) if year else '', 'date': date or '', 'journal': journal or '', 'doi': doi or '',
+            'collections': sorted(set(member.get(pid, []))), 'trashed': trashed is not None,
+            '_files': own,
+        })
+    snap = {'source_version': 'import', 'collections': collections, 'items': items}
+    return snap, [f for fs in files.values() for f in fs]
+
+
+def _locate(folder: Path, name: str) -> Path | None:
+    p = folder / name
+    if p.is_file():
+        return p
+    if folder.is_dir():
+        found = [c for c in folder.iterdir() if c.is_file()]
+        if len(found) == 1:          # the name was changed on one side only
+            return found[0]
+    return None
+
+
+def store_files(rows: list[FileRow], user, report: Report, *, workers: int = 4,
+                tell: Callable[[str], None] = print) -> None:
+    """Every PDF in as a blob and a Document. Already-known ones are not read again."""
+    todo = []
+    for f in rows:
+        if f.path is None:
+            report.not_in_copy.append(f'{f.item}/{f.key} {f.filename}')
+            continue
+        doc = Document.objects.filter(sha256=f.desktop_sha256).first() if f.desktop_sha256 else None
+        if doc is not None and blobs.blob_path(doc.sha256).exists():
+            f.sha256, f.md5, f.size = doc.sha256, doc.md5, doc.size
+            report.known += 1
+            continue
+        todo.append(f)
+    tell(f'PDFs: {len(rows)}, already here {report.known}, to read {len(todo)}, '
+         f'not in the copy {len(report.not_in_copy)}')
+
+    def read(f: FileRow):
+        with open(f.path, 'rb') as fh:
+            return blobs.store(fh, limit=1 << 40)
+
+    started, done_bytes = time.monotonic(), 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        # map keeps order and runs ahead by `workers`; the DB work stays on this thread.
+        for n, (f, result) in enumerate(zip(todo, pool.map(_catching(read), todo), strict=True), start=1):
+            if isinstance(result, blobs.BlobError):
+                report.not_pdf.append(f'{f.item}/{f.key} {f.filename}: {result.code}')
+            elif isinstance(result, Exception):
+                report.not_in_copy.append(f'{f.item}/{f.key} {f.filename}: {result}')
+            else:
+                doc, created = document_for(result, user)
+                f.sha256, f.md5, f.size = doc.sha256, doc.md5, doc.size
+                report.documents_created += created
+                report.stored += 1
+                report.stored_bytes += result.size
+                done_bytes += result.size
+                if f.desktop_sha256 and f.desktop_sha256 != doc.sha256:
+                    report.hash_differs.append(f'{f.item}/{f.key} {f.filename}')
+            if n % 200 == 0 or n == len(todo):
+                secs = time.monotonic() - started
+                tell(f'  {n}/{len(todo)} read, {done_bytes / 1e9:.1f} GB, {done_bytes / 1e6 / max(secs, 1e-6):.0f} MB/s')
+
+
+def _catching(fn):
+    def run(arg):
+        try:
+            return fn(arg)
+        except Exception as exc:  # noqa: BLE001 — reported per file; one bad file must not stop the import
+            return exc
+    return run
+
+
+def copy_ocr(rows: list[FileRow], root: Path, report: Report) -> None:
+    """Each PDF's OCR JSON, found by the desktop hash's first 8 characters (the name
+    the desktop gave it), kept under the bytes' sha256."""
+    by_sha8: dict[str, Path] = {}
+    folder = root / 'ocr_json'
+    if folder.is_dir():
+        for p in folder.iterdir():
+            parts = p.name.rsplit('.', 2)
+            if len(parts) == 3 and parts[2] == 'json' and len(parts[1]) == 8:
+                by_sha8.setdefault(parts[1], p)
+    seen = set()
+    for f in rows:
+        if not f.sha256 or f.sha256 in seen:
+            continue
+        seen.add(f.sha256)
+        target = blobs.ocr_json_path(f.sha256)
+        if target.exists():
+            report.ocr_present += 1
+            continue
+        src = by_sha8.get(f.desktop_sha256[:8]) if f.desktop_sha256 else None
+        if src is None:
+            report.ocr_missing += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix('.part')
+        shutil.copyfile(src, tmp)
+        tmp.replace(target)
+        report.ocr_copied += 1
+
+
+def finish_snapshot(snap: dict) -> dict:
+    """The snapshot with each item's stored files (hash, size) in place of `_files`."""
+    items = []
+    for it in snap['items']:
+        it = dict(it)
+        it['files'] = [{'key': f.key, 'filename': f.filename, 'sha256': f.sha256, 'md5': f.md5, 'size': f.size}
+                       for f in it.pop('_files') if f.sha256]
+        items.append(it)
+    return dict(snap, items=items)
+
+
+def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
+        tell: Callable[[str], None] = print) -> Report:
+    report = Report()
+    with open_db(db_path) as db:
+        lib = library_id(db)
+        snap, rows = read_library(db, root)
+    report.papers, report.collections, report.files = len(snap['items']), len(snap['collections']), len(rows)
+    tell(f'desktop library {lib}: {report.papers} items, {report.collections} collections, {report.files} PDFs')
+    if not execute:
+        report.not_in_copy = [f'{f.item}/{f.key} {f.filename}' for f in rows if f.path is None]
+        report.known = sum(1 for f in rows if f.desktop_sha256 and Document.objects.filter(sha256=f.desktop_sha256).exists())
+        return report
+
+    store_files(rows, user, report, workers=workers, tell=tell)
+    tell('OCR JSON …')
+    copy_ocr(rows, root, report)
+    source, _ = Source.objects.get_or_create(
+        user=user, kind=Source.ZOTERO, external_id=f'zotero:users/{lib}',
+        defaults={'name': f'Zotero ({lib})'})
+    tell(f'applying the snapshot to source {source.pk} …')
+    result = snapshot.apply(source, finish_snapshot(snap))
+    report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
+    return report
