@@ -11,8 +11,9 @@ license-files = ["LICENSE"]
 [tool.ruff]
 line-length = 99
 target-version = "py312"
-# server/backend holds the Django apps (pmserver, pipeline, …): first-party for isort.
-src = [".", "server/backend"]
+# server/backend holds the Django apps (pmserver, pipeline, …) and server/syncclient the
+# sync client (pmsync): first-party for isort.
+src = [".", "server/backend", "server/syncclient"]
 extend-exclude = [".build-venv", "build", "dist"]
 
 [tool.ruff.lint]

@@ -30,6 +30,8 @@ RUN --mount=type=secret,id=cabundle \
  && pip install --require-hashes -r /tmp/requirements-dev.lock
 COPY papermeister/ /app/papermeister/
 COPY server/backend/ /app/backend/
+# The sync client: only its end-to-end tests run here; the image doesn't carry it.
+COPY server/syncclient/ /app/syncclient/
 WORKDIR /app/backend
 RUN python -m pytest -q -p no:cacheprovider \
  && DJANGO_SETTINGS_MODULE=pmserver.settings_test python manage.py makemigrations --check --dry-run

@@ -3,6 +3,7 @@
 *
 !papermeister/
 !server/backend/
+!server/syncclient/
 !server/deploy/entrypoint.sh
 !server/requirements.lock
 !server/requirements-dev.lock
