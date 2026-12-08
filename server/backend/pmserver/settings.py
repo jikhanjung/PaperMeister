@@ -1,0 +1,149 @@
+"""PaperMeister Server settings.
+
+Every deploy-specific value comes from the environment, so one image serves every
+instance. The production host (paleoserver) sets them in `.env.django`; the full
+list with defaults is in server/README.md ("운영 계약").
+"""
+import os
+from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+
+BASE_DIR = Path(__file__).resolve().parent.parent   # server/backend; /app/backend in the image
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    return os.environ.get(name, str(default)).strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def _env_list(name: str) -> list[str]:
+    return [v.strip() for v in os.environ.get(name, '').split(',') if v.strip()]
+
+
+DEBUG = _env_bool('DJANGO_DEBUG')
+
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('DJANGO_SECRET_KEY is not set')
+    # Development only. A per-process key would split sessions between gunicorn
+    # workers, which is why production refuses to start without one.
+    from django.core.management.utils import get_random_secret_key
+    SECRET_KEY = get_random_secret_key()
+
+# localhost is always allowed: /healthz is probed from inside the container.
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', *_env_list('DJANGO_ALLOWED_HOSTS')]
+CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+
+if _env_bool('DJANGO_BEHIND_TLS_PROXY'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+# ── PaperMeister Server ──────────────────────────────────────────────────────
+
+#: web | worker — reported by /healthz so a role mix-up is visible.
+PMSERVER_ROLE = os.environ.get('PMSERVER_ROLE', 'web')
+
+#: PDFs, OCR JSON, crops, worker lock and pause file. A mount in production.
+PMSERVER_DATA_DIR = Path(os.environ.get('PMSERVER_DATA_DIR') or BASE_DIR / '.dev' / 'data')
+
+#: The worker heartbeat older than this makes /healthz report `degraded`.
+WORKER_STALE_SECONDS = int(os.environ.get('PMSERVER_WORKER_STALE_SECONDS', '120'))
+
+# ── Database ─────────────────────────────────────────────────────────────────
+
+#: Lives in a directory mount (/app/hostdb) so the WAL files sit beside it.
+DATABASE_PATH = Path(os.environ.get('DATABASE_PATH') or BASE_DIR / '.dev' / 'pmserver.sqlite3')
+if DEBUG:
+    # Only in development: in production a missing directory means a missing
+    # mount, and creating it would hand the app an empty database.
+    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': DATABASE_PATH,
+        'OPTIONS': {
+            # The web and the worker containers write the same file.
+            'timeout': 20,                    # busy timeout, seconds
+            'transaction_mode': 'IMMEDIATE',  # take the write lock up front, not on upgrade
+            'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+        },
+    },
+}
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ── Django ───────────────────────────────────────────────────────────────────
+
+INSTALLED_APPS = [
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'pipeline',
+]
+
+MIDDLEWARE = [
+    'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
+    'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
+    'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'django.contrib.messages.middleware.MessageMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+]
+
+ROOT_URLCONF = 'pmserver.urls'
+WSGI_APPLICATION = 'pmserver.wsgi.application'
+
+TEMPLATES = [
+    {
+        'BACKEND': 'django.template.backends.django.DjangoTemplates',
+        'DIRS': [],
+        'APP_DIRS': True,
+        'OPTIONS': {
+            'context_processors': [
+                'django.template.context_processors.request',
+                'django.contrib.auth.context_processors.auth',
+                'django.contrib.messages.context_processors.messages',
+            ],
+        },
+    },
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+]
+
+LANGUAGE_CODE = 'en-us'
+TIME_ZONE = 'Asia/Seoul'
+USE_I18N = True
+USE_TZ = True
+
+# Collected into the image at build time and served by WhiteNoise, so the
+# production host's proxy only has to pass requests through.
+STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+}
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'plain': {'format': '%(asctime)s %(levelname)s %(name)s %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'},
+    },
+    'root': {'handlers': ['console'], 'level': os.environ.get('PMSERVER_LOG_LEVEL', 'INFO')},
+}

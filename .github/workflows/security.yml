@@ -29,6 +29,9 @@ jobs:
       # with a comment rather than dropping the gate.
       - name: Audit runtime dependencies
         run: pip-audit -r requirements.lock
+      # The server image installs its own lock (server/requirements.lock).
+      - name: Audit server image dependencies
+        run: pip-audit -r server/requirements.lock
 
   lock-check:
     name: Lockfiles up to date

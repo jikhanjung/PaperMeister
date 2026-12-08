@@ -1,0 +1,11 @@
+# Allow-list: only what the image needs. (BuildKit reads <Dockerfile>.dockerignore
+# next to the Dockerfile, so the repository root needs no .dockerignore.)
+*
+!papermeister/
+!server/backend/
+!server/deploy/entrypoint.sh
+!server/requirements.lock
+**/__pycache__
+**/*.pyc
+server/backend/.dev/
+server/backend/staticfiles/

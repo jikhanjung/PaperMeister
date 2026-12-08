@@ -1,0 +1,39 @@
+# Example for the production host (paleoserver). This repository builds and pushes
+# the image; the host keeps its own copy of this file, with .env (IMAGE_TAG, PORT)
+# and .env.django (see env.django.example) beside it. Runtime contract: server/README.md.
+#
+#   /srv/pmserver/
+#     docker-compose.yml  .env  .env.django
+#     db/      → /app/hostdb   SQLite + WAL (a directory mount, never the file alone)
+#     data/    → /app/data     PDFs, OCR JSON, crops, worker lock / pause file
+#
+# The containers run as the owner of db/ — create db/ and data/ as that user.
+services:
+  web:
+    image: honestjung/papermeister-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    command: ["web"]
+    env_file: .env.django
+    environment:
+      PMSERVER_ROLE: web
+    volumes:
+      - ./db:/app/hostdb
+      - ./data:/app/data
+    ports:
+      # Internal network only (decision 12-08). Put a reverse proxy in front and
+      # keep 127.0.0.1, or set BIND_ADDR to a LAN address to expose it directly.
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8010}:8000"
+    restart: unless-stopped
+
+  worker:
+    image: honestjung/papermeister-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    command: ["worker"]
+    env_file: .env.django
+    environment:
+      PMSERVER_ROLE: worker
+    volumes:
+      - ./db:/app/hostdb
+      - ./data:/app/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      - web

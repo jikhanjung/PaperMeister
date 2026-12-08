@@ -54,12 +54,12 @@ jobs:
 
       - name: Commit and push refreshed locks (if changed)
         run: |
-          if git diff --quiet -- requirements.lock requirements-dev.lock; then
+          if git diff --quiet -- requirements.lock requirements-dev.lock server/requirements.lock server/requirements-dev.lock; then
             echo "Lockfiles already in sync with the updated requirements — nothing to refresh."
             exit 0
           fi
           git config user.name "dependabot[bot]"
           git config user.email "49699333+dependabot[bot]@users.noreply.github.com"
-          git add requirements.lock requirements-dev.lock
+          git add requirements.lock requirements-dev.lock server/requirements.lock server/requirements-dev.lock
           git commit -m "chore: refresh lockfiles for dependabot update"
           git push

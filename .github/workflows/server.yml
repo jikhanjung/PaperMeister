@@ -1,0 +1,36 @@
+name: Server
+
+# PaperMeister Server (server/, devlog 20261207_P01). Runs when the server or the
+# shared core it imports changes. Lint is covered by test.yml's `ruff check .`;
+# the image itself is built and smoke-tested by server/deploy/build.sh on the
+# build host, per the shared web guide (build off the production host).
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'server/**', 'papermeister/**', '.github/workflows/server.yml' ]
+  pull_request:
+    branches: [ main ]
+    paths: [ 'server/**', 'papermeister/**', '.github/workflows/server.yml' ]
+
+jobs:
+  test:
+    name: Server tests (Linux, py3.12)
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # Only the server lock: no PyQt6 and no peewee, exactly like the image, so
+      # test_core_imports catches a core module that starts needing either.
+      - run: pip install --require-hashes -r server/requirements-dev.lock
+      - name: pytest
+        working-directory: server/backend
+        run: python -m pytest -q
+      - name: No missing migrations
+        working-directory: server/backend
+        env:
+          DJANGO_SETTINGS_MODULE: pmserver.settings_test
+        run: python manage.py makemigrations --check --dry-run

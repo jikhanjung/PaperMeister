@@ -164,6 +164,16 @@ Source (directory|zotero) → Folder (계층구조, zotero_key) → Paper → Pa
 작업 폴더(workspace)로 단계를 잇는 방식과 읽기 범위(reading set), 키를 커서로 쓰는 재개, 제출/수거 분리,
 검증에서 거부 vs 검토의 기준, 무인 운영에서 겪은 사고까지 한 문서에 있다. 서버 계약은 [`docs/figure_server_spec_v2.md`](./docs/figure_server_spec_v2.md).
 
+## 서버 버전 (`server/`, P01 2026-12-07~)
+
+계획은 [`devlog/20261207_P01_Server_Version_Plan.md`](./devlog/20261207_P01_Server_Version_Plan.md), 진행은 HANDOFF.
+Django 5.2 + SQLite 서버(web + `pipeline_worker` 두 컨테이너, 같은 이미지)와 동기화 클라이언트다.
+- **이 저장소는 이미지를 build·push까지만** 한다(`server/deploy/build.sh X.Y.Z`). 운영은 paleoserver에서 하고, 연구소 내부망 전용이며, 인증은 사용자 ID만 받는다(2026-12-08 사용자 결정)
+- 서버는 `papermeister/` 코어를 **복사하지 않고 import**한다. 서버 이미지에는 PyQt6도 peewee도 없다. 서버가 쓰는 코어 모듈이 둘 중 하나를 끌어오면 `server/backend/tests/test_core_imports.py`와 image smoke가 실패한다.
+  peewee에 묶인 로직은 순수 함수와 어댑터로 나눈다. 데스크톱 동작은 바꾸지 않는다
+- 테스트: `cd server/backend && python -m pytest`(서버 lock을 설치한 venv에서). 루트 `pytest`는 서버 테스트를 줍지 않는다. lock은 루트 `make lock`이 서버 것까지 만든다
+- 운영 계약(마운트·환경 변수·역할·`/healthz`)은 `server/README.md`에 있다. 공통 규약은 `.guides/web/README.md`다
+
 ## Scripts (scripts/ 디렉토리)
 
 **관례**: 변경을 가하는 스크립트는 모두 **`--execute`** 플래그를 쓴다 (플래그 없으면 dry-run 미리보기가 기본). 옛 `--dry-run` 관례(=실행이 기본)는 폐기·통일됨.

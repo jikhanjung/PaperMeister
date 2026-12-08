@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+# PaperMeister Server image. The build context is the repository root, because the
+# image carries the shared papermeister/ core next to the server:
+#
+#     docker build -f server/deploy/Dockerfile .
+#
+# server/deploy/build.sh does this plus tests, version bump, image smoke and push.
+# What goes into the context is allow-listed in Dockerfile.dockerignore.
+
+FROM python:3.12-slim AS deps
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY server/requirements.lock /tmp/requirements.lock
+# A TLS-intercepting institutional proxy re-signs PyPI with a root CA that pip's
+# certifi bundle lacks (devlog 093). build.sh passes the build host's CA bundle as an
+# optional secret; without it pip uses its own bundle.
+RUN --mount=type=secret,id=cabundle \
+    python -m venv /opt/venv \
+ && if [ -s /run/secrets/cabundle ]; then export PIP_CERT=/run/secrets/cabundle; fi \
+ && /opt/venv/bin/pip install --require-hashes -r /tmp/requirements.lock
+
+FROM python:3.12-slim
+ARG VERSION=0.0.0
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="PaperMeister Server" \
+      org.opencontainers.image.source="https://github.com/jikhanjung/PaperMeister" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.revision="$REVISION"
+
+# gosu: the entrypoint starts as root (to fix mount ownership) and drops to the
+# owner of the DB mount before running anything else.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates gosu \
+ && rm -rf /var/lib/apt/lists/* \
+ && gosu nobody true \
+ && useradd --uid 1000 --user-group --no-create-home --home-dir /tmp app
+
+COPY --from=deps /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONPATH=/app:/app/backend \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DATABASE_PATH=/app/hostdb/pmserver.sqlite3 \
+    PMSERVER_DATA_DIR=/app/data \
+    PAPERMEISTER_DATA_DIR=/app/data/core
+
+COPY papermeister/ /app/papermeister/
+COPY server/backend/ /app/backend/
+COPY server/deploy/entrypoint.sh /app/entrypoint.sh
+WORKDIR /app/backend
+# Static files are part of the image, served by WhiteNoise.
+RUN chmod 0755 /app/entrypoint.sh \
+ && DJANGO_SECRET_KEY=collectstatic-only python manage.py collectstatic --noinput -v0
+
+EXPOSE 8000
+ENTRYPOINT ["/app/entrypoint.sh"]
+CMD ["web"]

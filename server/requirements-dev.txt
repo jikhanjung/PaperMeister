@@ -1,0 +1,4 @@
+# PaperMeister Server — runtime + test dependencies. Lock with `make lock`.
+-r requirements.txt
+pytest>=8
+pytest-django>=4.11
