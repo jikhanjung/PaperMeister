@@ -7,7 +7,7 @@
   .tabs a.on { color: var(--text); border-color: var(--line); background: var(--panel); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .9rem 1rem; margin-bottom: 1rem; }
   .card h3 { margin: 0 0 .6rem; font-size: .95rem; color: var(--muted); font-weight: 500; }
-  iframe.pdf { width: 100%; height: calc(100vh - 12rem); border: 1px solid var(--line); border-radius: .35rem; background: #fff; }
+  iframe.pdf { width: 100%; height: calc(100vh - {% if embed %}10rem{% else %}12rem{% endif %}); border: 1px solid var(--line); border-radius: .35rem; background: #fff; }
   .text { max-width: 820px; font-family: Georgia, 'Noto Serif KR', serif; font-size: 1.02rem; line-height: 1.65; }
   .text .pm-page-mark { font-family: system-ui, sans-serif; color: var(--muted); font-size: .78rem; border-top: 1px dashed var(--line);
                         margin: 1.6rem 0 .6rem; padding-top: .2rem; }
@@ -38,19 +38,19 @@
   .why { font-size: .75rem; margin-right: .25rem; }
 {% endblock %}
 {% block main %}
-<h1>{{ doc.title|default:doc.sha256 }}</h1>
+<h1>{{ doc.title|default:doc.sha256 }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="새 창에서 열기">↗</a>{% endif %}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
-  <a href="?tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
-  <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
-  <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
-  <a href="?tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
-  <a href="?tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures</a>
+  <a href="?{{ eq }}tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
+  <a href="?{{ eq }}tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
+  <a href="?{{ eq }}tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
+  <a href="?{{ eq }}tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
+  <a href="?{{ eq }}tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures</a>
 </div>
 
 {% if tab == 'figs' %}
   {% if figure_windows %}<div class="windows muted">도판 {{ figure_count }}개 ·
-    {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+    {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   {% for f in figures %}
   <div class="card">
     <h3>{{ f.name|default:"(이름 없음)" }} <span class="small">· {{ f.page|add:1 }}쪽{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · 패널 {{ f.panels|length }}{% endif %}</span>
@@ -88,14 +88,14 @@
   <div class="card"><h3>인용한 것 · {{ cites|length }}</h3>
     {% if cites %}<ol>{% for c in cites %}
       <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
-        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">서버에 있음</a>{% else %}<span class="held badge" title="아무도 목록에 두지 않은 문서">서버에 있음(목록 밖)</span>{% endif %}
+        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">서버에 있음</a>{% else %}<span class="held badge" title="아무도 목록에 두지 않은 문서">서버에 있음(목록 밖)</span>{% endif %}
         {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
     {% endfor %}</ol>
     {% else %}<p class="muted">{% if doc.refs_state == 'done' %}참고문헌 절이 없습니다.{% else %}아직 읽지 않았습니다(References {{ doc.refs_state }}).{% endif %}</p>{% endif %}
   </div>
   <div class="card"><h3>인용된 곳 · 서버의 문서 {{ cited_by|length }}</h3>
     {% if cited_by %}<ul>{% for c in cited_by %}
-      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?tab=refs">{{ c.document.title|default:c.document.sha256 }}</a>{% else %}{{ c.document.title|default:c.document.sha256 }} <span class="muted small">(목록 밖)</span>{% endif %}
+      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256 }}</a>{% else %}{{ c.document.title|default:c.document.sha256 }} <span class="muted small">(목록 밖)</span>{% endif %}
         <span class="muted small">{{ c.document.authors|truncatechars:60 }}{% if c.document.year %} · {{ c.document.year }}{% endif %}</span></li>
     {% endfor %}</ul>{% else %}<p class="muted">서버의 어느 문서도 이 문서를 인용하지 않았습니다(찾은 범위에서).</p>{% endif %}
   </div>
@@ -157,7 +157,7 @@
 {% else %}
   {% if text_html %}
     {% if not structured %}<p class="muted small">이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다.</p>{% endif %}
-    {% if windows %}<p class="small windows">쪽: {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    {% if windows %}<p class="small windows">쪽: {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
     <div class="text">{{ text_html|safe }}</div>
   {% else %}
     <p class="muted">아직 OCR 결과가 없습니다 ({{ doc.ocr_state }}).</p>

@@ -101,7 +101,8 @@ def test_metadata_pdf_and_who_may_see_what(data_dir, web, api):
     assert r.status_code == 200 and b''.join(r.streaming_content) == data
     assert r['Content-Disposition'].startswith('inline; filename="A Cambrian paper.pdf"')
     assert r['X-Frame-Options'] == 'SAMEORIGIN'                         # the PDF tab's iframe
-    assert as_(alice).get(f'/d/{doc.sha256}')['X-Frame-Options'] == 'DENY'
+    assert as_(alice).get(f'/d/{doc.sha256}')['X-Frame-Options'] == 'SAMEORIGIN'      # the library's right panel
+    assert as_(alice).get('/library')['X-Frame-Options'] == 'DENY'
     orphan = make_pdf(1, 'orphan')
     api('alice').put(f'/api/v1/blobs/{sha256(orphan)}', orphan)             # no item points at it
     assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 404
@@ -169,3 +170,21 @@ def test_collections_with_sub_collections_fold(data_dir, web, api):
     agn = Collection.objects.get(name='Agnostida')
     opened = as_(alice).get(f'/library?collection={agn.pk}').content.decode()
     assert '<details open>' in opened                     # the way to the chosen one stays open
+
+
+def test_the_library_is_three_panes_and_the_document_embeds(data_dir, users, api, client):
+    alice, _ = users
+    data = make_pdf(1, 'three')
+    api('alice').post('/api/v1/uploads', {'file': SimpleUploadedFile('Three panes.pdf', data, 'application/pdf')})
+    sha = sha256(data)
+    client.force_login(alice)
+    page = client.get(f'/library?scope=mine&d={sha}').content.decode()
+    assert 'class="tree"' in page and 'class="list"' in page
+    assert f'<iframe name="detail" title="문서" src="/d/{sha}?embed=1">' in page     # the selection comes back
+    assert f'data-sha="{sha}"' in page and 'class="row sel"' in page
+    assert 'href="?scope=all"' in page                                             # every scope from the tree
+    assert 'name="detail" title="문서" hidden' in client.get('/library?d=not-a-hash').content.decode()
+    embedded = client.get(f'/d/{sha}?embed=1&tab=text').content.decode()
+    assert '<header>' not in embedded and 'class="embed"' in embedded
+    assert '<a href="?embed=1&amp;tab=refs" class="">References</a>' in embedded      # tabs stay embedded
+    assert '<header>' in client.get(f'/d/{sha}').content.decode()

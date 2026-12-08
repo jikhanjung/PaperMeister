@@ -1,10 +1,16 @@
 {% extends "library/base.html" %}
 {% block title %}{% if scope == 'all' %}전체{% else %}내 라이브러리{% endif %}{% endblock %}
 {% block style %}
-  .layout { display: grid; grid-template-columns: 17rem 1fr; gap: 1.25rem; }
-  .tree { font-size: .9rem; } .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
+  /* Three panes, as the desktop app: collections · list · the selected document. Each scrolls on its own. */
+  main { padding: 0; }
+  .panes { display: grid; grid-template-columns: 16rem minmax(20rem, 1fr) minmax(26rem, 1.25fr);
+           height: calc(100vh - 3.4rem); }
+  .panes > * { overflow: auto; min-width: 0; }
+  .tree { font-size: .9rem; padding: .6rem .5rem 2rem .8rem; border-right: 1px solid var(--line); background: var(--panel); }
+  .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
   .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a.on { background: #12304f; }
+  .tree .top { margin-bottom: .2rem; }
   /* Collections with sub-collections fold: the triangle toggles, the name opens the collection. */
   .tree summary { list-style: none; position: relative; }
   .tree summary::-webkit-details-marker { display: none; }
@@ -12,14 +18,25 @@
     color: var(--muted); cursor: pointer; padding: .1rem 0; font-size: .8rem; left: var(--d, 0); }
   .tree details[open] > summary::before { content: '▾'; }
   .tree a.c { margin-left: 1.1em; }
-  td.t a { color: var(--text); } td.t .sub { color: var(--muted); font-size: .85rem; }
-  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+  .list { padding: .6rem .8rem 2rem; border-right: 1px solid var(--line); }
+  .list h2 { font-size: 1.05rem; margin: .1rem 0 .6rem; }
+  .list td { padding: .35rem .4rem; }
+  .list tr.row { cursor: pointer; }
+  .list tr.row:hover td { background: #102a45; }
+  .list tr.row.sel td { background: #12304f; }
+  td.t a { color: var(--text); } td.t .sub { color: var(--muted); font-size: .82rem; }
+  td.y { white-space: nowrap; color: var(--muted); font-size: .85rem; }
+  .detail { position: relative; }
+  .detail iframe { border: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
+  .detail .none { padding: 2rem 1.5rem; }
+  @media (max-width: 1100px) { .panes { grid-template-columns: 13rem 1fr 1fr; } }
+  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .detail { height: 80vh; } }
 {% endblock %}
 {% block main %}
-<div class="{% if scope == 'mine' %}layout{% endif %}">
-  {% if scope == 'mine' %}
+<div class="panes">
   <aside class="tree">
-    <a href="?scope=mine" class="{% if not collection and not source_id %}on{% endif %}">전부</a>
+    <a href="?scope=all" class="top {% if scope == 'all' %}on{% endif %}">전체 문서</a>
+    <a href="?scope=mine" class="top {% if scope == 'mine' and not collection and not source_id %}on{% endif %}">내 라이브러리 전부</a>
     {% for s in tree %}
       <div class="src">{{ s.source.get_kind_display }} · <a style="display:inline" href="?scope=mine&source={{ s.source.pk }}" class="{% if source_id == s.source.pk %}on{% endif %}">{{ s.source.name }}</a></div>
       {% for c in s.collections %}
@@ -31,38 +48,75 @@
       {% endfor %}
     {% endfor %}
   </aside>
-  {% endif %}
-  <section>
-    <h2 style="margin:.2rem 0 .8rem">{% if scope == 'all' %}전체 문서{% elif collection %}{{ collection.name }}{% else %}내 라이브러리{% endif %}
+
+  <section class="list">
+    <h2>{% if scope == 'all' %}전체 문서{% elif collection %}{{ collection.name }}{% else %}내 라이브러리{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
     <table>
-      <thead><tr><th>제목</th><th>연도</th><th>저널</th><th>처리</th></tr></thead>
       <tbody>
       {% if scope == 'all' %}
         {% for doc in documents %}
-        <tr><td class="t"><a href="{% url 'web-document' doc.sha256 %}">{{ doc.title|default:doc.sha256|truncatechars:160 }}</a>
-              <div class="sub">{{ doc.authors|truncatechars:120 }}</div></td>
-            <td>{{ doc.year }}</td><td class="small">{{ doc.journal|truncatechars:60 }}</td>
-            <td>{% include "library/_stages.html" %}</td></tr>
+        <tr class="row{% if doc.sha256 == selected %} sel{% endif %}" data-sha="{{ doc.sha256 }}">
+            <td class="t"><a href="{% url 'web-document' doc.sha256 %}?embed=1" target="detail">{{ doc.title|default:doc.sha256|truncatechars:160 }}</a>
+              <div class="sub">{{ doc.authors|truncatechars:90 }}{% if doc.journal %} · {{ doc.journal|truncatechars:50 }}{% endif %}</div>
+              <div>{% include "library/_stages.html" %}</div></td>
+            <td class="y">{{ doc.year }}</td></tr>
         {% endfor %}
       {% else %}
         {% for r in rows %}
-        <tr><td class="t">
-              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}">{{ r.item.title|default:r.item.key|truncatechars:160 }}</a>
+        <tr class="row{% if r.docs and r.docs.0.sha256 == selected %} sel{% endif %}"{% if r.docs %} data-sha="{{ r.docs.0.sha256 }}"{% endif %}>
+            <td class="t">
+              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.item.title|default:r.item.key|truncatechars:160 }}</a>
               {% else %}{{ r.item.title|default:r.item.key|truncatechars:160 }} <span class="badge">PDF 없음</span>{% endif %}
-              {% for d in r.docs|slice:"1:" %} <a class="small" href="{% url 'web-document' d.sha256 %}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}
-              <div class="sub">{{ r.creators|truncatechars:120 }}</div></td>
-            <td>{{ r.item.year }}</td><td class="small">{{ r.item.journal|truncatechars:60 }}</td>
-            <td>{% for doc in r.docs|slice:":1" %}{% include "library/_stages.html" %}{% endfor %}</td></tr>
+              {% for d in r.docs|slice:"1:" %} <a class="small pdf2" href="{% url 'web-document' d.sha256 %}?embed=1" target="detail" data-sha="{{ d.sha256 }}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}
+              <div class="sub">{{ r.creators|truncatechars:90 }}{% if r.item.journal %} · {{ r.item.journal|truncatechars:50 }}{% endif %}</div>
+              <div>{% for doc in r.docs|slice:":1" %}{% include "library/_stages.html" %}{% endfor %}</div></td>
+            <td class="y">{{ r.item.year }}</td></tr>
         {% endfor %}
       {% endif %}
       </tbody>
     </table>
     <div class="pager">
-      {% if page.has_previous %}<a href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.previous_page_number }}">← 이전</a>{% endif %}
+      {% if page.has_previous %}<a class="keep" href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.previous_page_number }}">← 이전</a>{% endif %}
       <span class="muted">{{ page.number }} / {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.next_page_number }}">다음 →</a>{% endif %}
+      {% if page.has_next %}<a class="keep" href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.next_page_number }}">다음 →</a>{% endif %}
     </div>
   </section>
+
+  <section class="detail">
+    <iframe name="detail" title="문서" {% if selected %}src="{% url 'web-document' selected %}?embed=1"{% else %}hidden{% endif %}></iframe>
+    <p class="none muted"{% if selected %} hidden{% endif %}>왼쪽 목록에서 문서를 고르면 여기에 Metadata · PDF · Text · References · Figures가 나옵니다.</p>
+  </section>
 </div>
+<script>
+(function () {
+  var frame = document.querySelector('.detail iframe'), none = document.querySelector('.detail .none');
+  var base = '{% url "web-document" "SHA" %}';
+  function currentTab() {
+    try { return new URLSearchParams(frame.contentWindow.location.search).get('tab') || ''; } catch (e) { return ''; }
+  }
+  function open(sha, row) {
+    var tab = frame.hidden ? '' : currentTab();     // keep the tab the reader was on, as the desktop does
+    frame.src = base.replace('SHA', sha) + '?embed=1' + (tab ? '&tab=' + tab : '');
+    frame.hidden = false; none.hidden = true;
+    document.querySelectorAll('tr.row.sel').forEach(function (r) { r.classList.remove('sel'); });
+    if (row) row.classList.add('sel');
+    var url = new URL(location.href); url.searchParams.set('d', sha); history.replaceState(null, '', url);
+    document.querySelectorAll('a.keep').forEach(function (a) {
+      var u = new URL(a.href); u.searchParams.set('d', sha); a.href = u;
+    });
+  }
+  document.querySelectorAll('tr.row[data-sha]').forEach(function (row) {
+    row.addEventListener('click', function (ev) {
+      var a = ev.target.closest('a');
+      if (a && !a.dataset.sha && a.target !== 'detail') return;    // an ordinary link
+      ev.preventDefault();
+      open(a && a.dataset.sha ? a.dataset.sha : row.dataset.sha, row);
+    });
+  });
+  // The pager keeps the selection.
+  var d = new URL(location.href).searchParams.get('d');
+  if (d) document.querySelectorAll('a.keep').forEach(function (a) { var u = new URL(a.href); u.searchParams.set('d', d); a.href = u; });
+})();
+</script>
 {% endblock %}

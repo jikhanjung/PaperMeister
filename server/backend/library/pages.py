@@ -5,6 +5,7 @@ Server-rendered Django templates, no JavaScript framework. What a page may show
 follows the API: every listed document for anyone signed in, one's own sources
 and collections only to oneself, orphan documents only to admins.
 """
+import re
 import time
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
+SHA256_RE = re.compile(r'[0-9a-f]{64}')
 TABS = ('metadata', 'pdf', 'text', 'refs', 'figs')
 #: Figures in one view of the Figures tab: a monograph has hundreds of plates.
 FIGURES_PER_VIEW = 40
@@ -103,8 +105,10 @@ def library(request):
     scope = scope if scope in (ALL, MINE) else MINE
     collection = _my_collection(request) if scope == MINE else None
     source_id = request.GET.get('source', '')
+    selected = request.GET.get('d', '').lower()
     ctx = {'scope': scope, 'section': scope, 'collection': collection,
-           'tree': _tree(request.user, collection) if scope == MINE else []}
+           'tree': _tree(request.user, collection),
+           'selected': selected if SHA256_RE.fullmatch(selected) else ''}
 
     if scope == MINE:
         # My items — with my bibliography — rather than documents (P01 "표시 서지").
@@ -157,13 +161,17 @@ def refs_page(user, doc) -> dict:
     return refs.for_document(doc, visible)
 
 
+# `embed=1`: the library's right-hand panel shows this page in an <iframe>, without
+# the header; its own links keep `embed`.
+@xframe_options_sameorigin
 @login_required
 @require_GET
 def document(request, sha256: str):
     doc = _visible(request, sha256)
     tab = request.GET.get('tab', 'metadata')
     tab = tab if tab in TABS else 'metadata'
-    ctx = {'doc': doc, 'tab': tab}
+    embed = request.GET.get('embed') == '1'
+    ctx = {'doc': doc, 'tab': tab, 'embed': embed, 'eq': 'embed=1&' if embed else ''}
     if tab == 'metadata':
         mine = list(my_item_files(request.user, doc).prefetch_related('item__collections'))
         ctx['my_items'] = [{'file': f, 'item': f.item, 'creators': format_creators(f.item.creators_json),

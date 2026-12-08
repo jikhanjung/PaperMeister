@@ -25,6 +25,7 @@
          color: var(--text); cursor: pointer; font-size: .9rem; }
   button.primary { background: var(--accent); color: var(--bg); border: 0; font-weight: 600; }
   main { padding: 1rem 1.25rem 3rem; }
+  body.embed main { padding: .6rem .9rem 2rem; }
   .muted { color: var(--muted); } .small { font-size: .85rem; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   table { border-collapse: collapse; width: 100%; }
@@ -41,8 +42,8 @@
   {% block style %}{% endblock %}
 </style>
 </head>
-<body>
-<header>
+<body{% if embed %} class="embed"{% endif %}>
+{% if not embed %}<header>
   <a class="brand" href="{% url 'web-library' %}">PaperMeister</a>
   <nav>
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">내 라이브러리</a>
@@ -57,7 +58,7 @@
   </form>
   <form class="who" method="post" action="{% url 'sign-out' %}">{% csrf_token %}
     <span>{{ user.username }}</span><button type="submit">Sign out</button></form>
-</header>
+</header>{% endif %}
 <main>{% block main %}{% endblock %}</main>
 </body>
 </html>
