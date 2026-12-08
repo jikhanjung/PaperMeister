@@ -179,6 +179,10 @@
   - 코어: `papermeister/ref_match.py`, `biblio.extract_references_from_pages`. 서버: `Reference`, `pipeline/refs_stage.py`(데몬 스레드 파싱), `library/refs.py`(서버 전체 해결 + sweep)
   - 데스크톱 참고문헌 487,850개를 가져와 73,662개를 서버 문서로 해결했다. 1,266개 문서를 서버가 파싱 중(Qwen을 Info와 나눠 씀)
   - 다음: S8 도판
+- **S8 도판 끝**(12-08, [133](./devlog/20261208_133_Server_S8_Figures.md), 서버 0.9.0):
+  - 코어: 도판 판정 모듈이 ORM 없이 `FigureStore`로 쓴다(데스크톱은 `PeeweeStore`). 서버: `Figure`·Entry·Panel, `pipeline/figs_stage.py`, `library/figure_rows.py`, Figures 탭
+  - 데스크톱 도판 104,421개를 가져왔다. 새 문서는 서버가 assemble → detect/link/panels를 돈다(작업 낸 문서 2개까지)
+  - 끝 조건: doc 6407을 서버에서 다시 돌려 데스크톱 결과와 같음을 확인(캡션 동일, 패널 ±1‰)
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)
