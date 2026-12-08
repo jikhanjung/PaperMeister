@@ -158,6 +158,12 @@
   - **PyQt6 창도 만들었다**([127](./devlog/20261208_127_pmsync_Window.md)): `python -m pmsync gui`. 데스크톱 venv `~/venv/papermeister`(이 기계)
   - 남은 것: 실제 Zotero로 몇 개 컬렉션을 끝까지(연구실 PC에서, 사용자 확인 뒤) — 그러면 S2가 닫힌다
   - **저장 위치를 `/data/pmserver/{db,data}`로 옮겼다**(12-08, `.env`의 `PMSERVER_STORAGE`). 루트 디스크가 89%(26 GB 남음)인데 첫 폴더 동기화로 2.6 GB가 찼기 때문. 옛 `/srv/pmserver/{db,data}.moved-20261208`은 확인 뒤 지워도 된다
+- **NAS 라이브러리를 jikhanjung 것으로 가져왔고 S3도 끝났다**(12-08, [128](./devlog/20261208_128_Server_Library_Import_And_S3.md), 서버 0.4.1):
+  - 가져온 것: 문서 10,757(PDF 60 GB), Zotero 소스(컬렉션 567·항목 11,089), OCR JSON과 Passage 381k
+  - 검색 `GET /api/v1/search`: 표본 10개 질의의 1위와 상위 10이 데스크톱과 같다
+  - OCR 단계: wrapper `172.16.112.150:8080`, client `pmserver-paleoserver`, 최대 2개. 새 PDF는 수십 초 뒤 검색된다
+  - 데스크톱 DB 사본은 `/data/pmserver/data/import/papermeister-20261129.db`에 있다. Info·References·도판 가져오기(S6–S8)의 원천이다
+  - 다음: S4 최소 웹 화면. 스니펫의 레이아웃 HTML을 걷어 보여 줘야 한다
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)

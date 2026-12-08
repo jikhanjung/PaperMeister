@@ -80,6 +80,28 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 - 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
 - PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
 
+## 처리와 검색 (S3)
+
+- **OCR 단계**(`pipeline/ocr_stage.py`): 워커가 ocrserver wrapper에 PDF를 내고, 30초마다 확인해 거둔다.
+  - 결과 JSON은 `data/ocr_json/ab/cd/<sha256>.json`에 wrapper가 준 그대로 둔다. Passage는 `papermeister.ocr_text`로 데스크톱과 같게 나눈다.
+  - 쪽 커버리지가 절반 미만이거나 텍스트가 없으면 틀린 답이다. 세 번 틀리면 `gave_up`이다.
+    wrapper가 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 200 MB 넘는 PDF와 암호 걸린 PDF는 곧바로 `failed`다.
+  - 우선순위: 웹 업로드 > 동기화 > 가져오기. 이미 있는 미처리 문서를 웹으로 올리면 맨 앞으로 간다.
+- 작업 표는 `StageRun`(문서 × 단계)이다. 관리자 화면에서 상태와 오류를 본다.
+- 환경 변수(`.env.django`):
+
+| 변수 | 기본 | 뜻 |
+|---|---|---|
+| `PMSERVER_OCR_WRAPPER_URL` | (비어 있음 → OCR 꺼짐) | 예: `http://172.16.112.150:8080` |
+| `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
+| `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
+
+- **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
+  - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
+  - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 구절로 다시 찾는다.
+  - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
+- FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
+
 ## 데스크톱 라이브러리 가져오기
 
 NAS 사본(`scripts/mirror_library.py`)을 한 사용자의 것으로 들여온다(`library/importer.py`).
@@ -97,8 +119,9 @@ cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/l
 - **들어오는 것**:
   - 데스크톱의 Zotero 라이브러리가 그 사용자의 Zotero 소스가 된다. 키와 external id가 pmsync와 같아서, 나중의 Zotero 동기화가 같은 행에 얹힌다.
   - PDF는 blob과 Document로 들어온다.
-  - OCR JSON은 `<data>/ocr_json/ab/cd/<sha256>.json`에 둔다.
-- Passage·Info·References·도판은 DB 사본에 남는다. 각 단계(S3·S6·S7·S8)가 생길 때 그 사본에서 가져온다.
+  - OCR JSON은 `<data>/ocr_json/ab/cd/<sha256>.json`에 두고, 거기서 Passage를 만든다(OCR 단계 done, source `import`).
+    OCR JSON이 없는 문서는 OCR 단계에 가져오기 우선순위로 넣는다.
+- Info·References·도판은 DB 사본에 남는다. 각 단계(S3·S6·S7·S8)가 생길 때 그 사본에서 가져온다.
 - 다시 돌려도 된다. 있는 PDF는 다시 읽지 않고, 있는 JSON은 다시 복사하지 않는다.
 - 데스크톱 해시가 실제 바이트와 다른 PDF는 실제 해시로 저장하고 보고한다. 사본에 없는 파일은 나중 동기화로 넘긴다.
 
