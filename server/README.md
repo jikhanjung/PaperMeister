@@ -2,7 +2,7 @@
 
 PaperMeister의 서버 버전이다. Django + SQLite 서버(API, 최소 웹 화면, 파이프라인 워커)와 동기화 클라이언트(PaperMeister Sync)로 이루어진다.
 
-- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). S1~S5(업로드·동기화·OCR·검색·웹 화면·백업)까지 운영 중이다(paleoserver `/PaperMeister/`).
+- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). S1~S6(업로드·동기화·OCR·검색·웹 화면·백업·Info)까지 운영 중이다(paleoserver `/PaperMeister/`).
 - 코어 로직은 저장소 루트의 `papermeister/`를 데스크톱과 나눠 쓴다. 복사하지 않는다.
 - 역할 분담(12-08 결정): **운영도 이미지 빌드도 paleoserver에서** 한다. 개발 기계는 코드와 버전을 push한다.
 - 운영 규약: `.guides/web/README.md`(비공개 공통 가이드, 심볼릭 링크로 참조만 한다).
@@ -87,6 +87,13 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - 쪽 커버리지가 절반 미만이거나 텍스트가 없으면 틀린 답이다. 세 번 틀리면 `gave_up`이다.
     wrapper가 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 200 MB 넘는 PDF와 암호 걸린 PDF는 곧바로 `failed`다.
   - 우선순위: 웹 업로드 > 동기화 > 가져오기. 이미 있는 미처리 문서를 웹으로 올리면 맨 앞으로 간다.
+- **Info 단계**(S6, `pipeline/info_stage.py`): OCR이 끝나면 같은 우선순위로 들어간다.
+  - 첫 쪽들을 Qwen(ocrserver `/llm/v1/chat/completions`)에 묻는다. 프롬프트·파싱은 데스크톱과 같다(`papermeister.biblio.extract_biblio_from_pages`).
+  - 결과는 `InfoExtraction`에 쌓고 덮어쓰지 않는다. 가장 새 것이 표시 서지의 2순위다.
+    그 DOI는 본문에 찍혀 있을 때만 표시 서지에 쓴다(`papermeister.doi_guard`, 데스크톱 devlog 120).
+  - 호출이 동기라서 한 패스에 40초 예산을 두고, 문서 사이마다 heartbeat를 쓴다.
+  - Qwen이 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 타임아웃은 Qwen이 ping에 답할 때만 시도로 센다.
+    JSON이 아닌 답은 시도로 세고, 세 번이면 `gave_up`이다. 첫 쪽에 글자가 없으면 `failed`다.
 - 작업 표는 `StageRun`(문서 × 단계)이다. 관리자 화면에서 상태와 오류를 본다.
 - 환경 변수(`.env.django`):
 
@@ -95,6 +102,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_OCR_WRAPPER_URL` | (비어 있음 → OCR 꺼짐) | 예: `http://172.16.112.150:8080` |
 | `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
+| `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
@@ -138,7 +146,9 @@ cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/l
   - PDF는 blob과 Document로 들어온다.
   - OCR JSON은 `<data>/ocr_json/ab/cd/<sha256>.json`에 두고, 거기서 Passage를 만든다(OCR 단계 done, source `import`).
     OCR JSON이 없는 문서는 OCR 단계에 가져오기 우선순위로 넣는다.
-- Info·References·도판은 DB 사본에 남는다. 각 단계(S3·S6·S7·S8)가 생길 때 그 사본에서 가져온다.
+- 데스크톱 Info(PaperBiblio)는 `InfoExtraction`(origin `import`)이 된다. 데스크톱 파일 해시로 잇는다. 해시가 낡은 파일의 Info는 다른 판본을 읽은 것일 수 있어 가져오지 않고, 서버가 다시 뽑는다.
+  OCR이 있는데 Info가 없는 문서는 Info 단계에 가져오기 우선순위로 넣는다. 이미 가져온 라이브러리에는 `--only info --execute`로 이 단계만 돌린다.
+- References·도판은 DB 사본에 남는다. 각 단계(S7·S8)가 생길 때 그 사본에서 가져온다.
 - 다시 돌려도 된다. 있는 PDF는 다시 읽지 않고, 있는 JSON은 다시 복사하지 않는다.
 - 데스크톱 해시가 실제 바이트와 다른 PDF는 실제 해시로 저장하고 보고한다. 사본에 없는 파일은 나중 동기화로 넘긴다.
 

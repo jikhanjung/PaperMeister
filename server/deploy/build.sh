@@ -186,5 +186,5 @@ echo "=== Done: $IMAGE:$TAG ==="
 echo "  revision  $REVISION"
 echo "  image id  $IMAGE_ID"
 if [[ $TAG = "$VERSION" ]]; then
-    echo "  Deploy: IMAGE_TAG=$VERSION in /srv/pmserver/.env, then (there) docker compose up -d"
+    echo "  Deploy: /srv/pmserver/bin/deploy.sh $VERSION   (pre-deploy copy, IMAGE_TAG, smoke)"
 fi
