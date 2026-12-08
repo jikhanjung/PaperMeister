@@ -22,6 +22,7 @@ SERVER_CORE = [
     'papermeister.ocr',
     'papermeister.biblio',
     'papermeister.ocr_text',
+    'papermeister.search_rank',
 ]
 
 PROBE = """

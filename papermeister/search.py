@@ -1,19 +1,9 @@
-import re
-
 import peewee
 
 from .models import Folder, Paper, PaperFile, Passage, db
+from .search_rank import query_terms, title_tier
 
-
-def query_terms(query):
-    """Lowercased word tokens from a query, stripped of FTS5 syntax.
-
-    Used for the document-level title boost (below) and for UI highlighting.
-    Keeps tokens ≥2 chars or any non-ASCII run (so CJK queries survive).
-    """
-    toks = re.findall(r'\w+', (query or '').lower(), re.UNICODE)
-    stop = {'and', 'or', 'not', 'near'}
-    return [t for t in toks if t not in stop and (len(t) >= 2 or not t.isascii())]
+__all__ = ['query_terms', 'search']   # query_terms: the UI highlights with it
 
 
 def search(query, limit=50, max_passages=200_000):
@@ -116,20 +106,9 @@ def search(query, limit=50, max_passages=200_000):
     # classic "trilobite" problem).
     terms = query_terms(query)
 
-    def _title_tier(paper):
-        if not terms:
-            return 2
-        title = (paper.title or '').lower()
-        hits = sum(1 for t in terms if t in title)
-        if hits == len(terms):
-            return 0
-        if hits:
-            return 1
-        return 2
-
     return sorted(
         seen_papers.values(),
-        key=lambda x: (_title_tier(x['paper']), x['rank']),
+        key=lambda x: (title_tier(x['paper'].title, terms), x['rank']),
     )
 
 
