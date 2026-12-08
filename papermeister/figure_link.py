@@ -96,6 +96,16 @@ LINK_SKIPPED = 'link_skipped'
 NOT_A_FIGURE = f'{LINK_SKIPPED}:not_a_figure'
 
 
+def pages_from_ocr(data: dict) -> list[str] | None:
+    """The page texts the figure stages read from an OCR cache JSON, in page
+    order (a missing page is skipped, not blanked — the digest and the rows'
+    page numbers depend on it); None when no page has the layout markup the
+    rules need (a legacy markdown cache)."""
+    from . import ocr_layout
+    pages = [(p.get('markdown') or '') for p in sorted(data.get('pages') or [], key=lambda p: p.get('page', 0))]
+    return pages if any(ocr_layout.is_structured(t) for t in pages) else None
+
+
 def ocr_digest(pages: list[str]) -> str:
     """The identity of the OCR text the model reads — the cache, page by page."""
     h = hashlib.sha256()

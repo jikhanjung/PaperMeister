@@ -81,15 +81,13 @@ def server_hint() -> str:
 def _pages_of(pf: PaperFile) -> list[str] | None:
     import json
 
-    from . import ocr_layout
     from .text_extract import ocr_json_filename
     path = os.path.join(OCR_JSON_DIR, ocr_json_filename(pf))
     if not os.path.isfile(path):
         return None
     with open(path, encoding='utf-8') as f:
         data = json.load(f)
-    pages = [(p.get('markdown') or '') for p in sorted(data.get('pages') or [], key=lambda p: p.get('page', 0))]
-    return pages if any(ocr_layout.is_structured(t) for t in pages) else None
+    return figure_link.pages_from_ocr(data)
 
 
 def process_file(pf: PaperFile, client: FigureClient, notify: Notify, progress: Progress | None = None,
