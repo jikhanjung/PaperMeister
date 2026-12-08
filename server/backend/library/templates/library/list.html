@@ -28,6 +28,7 @@
   td.y { white-space: nowrap; color: var(--muted); font-size: .85rem; }
   .detail { position: relative; }
   .detail iframe { border: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
+  .detail iframe[hidden] { display: none; }
   .detail .none { padding: 2rem 1.5rem; }
   @media (max-width: 1100px) { .panes { grid-template-columns: 13rem 1fr 1fr; } }
   @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .detail { height: 80vh; } }

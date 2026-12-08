@@ -134,8 +134,8 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 
 | 경로 | 화면 |
 |---|---|
-| `/library?scope=mine[&collection=|&source=]` | 내 항목(내 서지)과 소스·컬렉션 트리. 하위 컬렉션까지 포함한다 |
-| `/library?scope=all` | 목록에 오른 모든 문서(표시 서지) |
+| `/library?scope=mine[&collection=|&source=][&d=sha256]` | 데스크톱처럼 3단이다: 왼쪽 소스·컬렉션 트리(맨 위에 전체 문서), 가운데 내 항목(내 서지, 하위 컬렉션 포함), 오른쪽 고른 문서(`/d/…?embed=1`을 iframe으로). 문서를 바꿔도 보던 탭이 유지되고, 고른 문서는 URL `d=`에 남는다 |
+| `/library?scope=all` | 목록에 오른 모든 문서(표시 서지). 같은 3단 화면이다 |
 | `/search?q=&scope=&collection=` | 검색. 스니펫은 레이아웃 태그를 걷고 일치를 표시한다. 쪽 번호를 누르면 Text 탭의 그 쪽으로 간다 |
 | `/d/<sha256>?tab=metadata|pdf|text|refs|figs[&at=…]` | 문서. Text는 100쪽씩 나눠 보여 준다. References는 인용한 것(서버에 있으면 링크)과 서버에서 이 문서를 인용한 문서다. Figures는 도판(PDF에서 잘라 냄)과 그 위의 패널 상자, 옆의 캡션·항목이다(40개씩). 상자와 항목에 커서를 올리면 서로 강조된다 |
 | `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
