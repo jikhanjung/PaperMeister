@@ -35,6 +35,19 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', *_env_list('DJANGO_ALLOWED_HOSTS')]
 CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 
+# Mounted under a sub-path of a shared nginx block (paleoserver: /PaperMeister on
+# port 80, beside the sibling lab apps). nginx strips the prefix; Django only puts
+# it back when it builds a URL ({% url %}, redirects, STATIC_URL). Empty = root.
+FORCE_SCRIPT_NAME = os.environ.get('PMSERVER_SCRIPT_NAME', '').rstrip('/') or None
+
+# The sibling apps on that host share its cookie jar, and phyloserver (at /) uses
+# Django's default cookie names — own names and paths keep either app from
+# overwriting the other's session or CSRF token.
+SESSION_COOKIE_NAME = 'pmserver_sessionid'
+CSRF_COOKIE_NAME = 'pmserver_csrftoken'
+SESSION_COOKIE_PATH = (FORCE_SCRIPT_NAME or '') + '/'
+CSRF_COOKIE_PATH = SESSION_COOKIE_PATH
+
 if _env_bool('DJANGO_BEHIND_TLS_PROXY'):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SESSION_COOKIE_SECURE = True
@@ -129,7 +142,11 @@ USE_TZ = True
 
 # Collected into the image at build time and served by WhiteNoise, so the
 # production host's proxy only has to pass requests through.
-STATIC_URL = 'static/'
+# Absolute, with the sub-path: a relative 'static/' only gains FORCE_SCRIPT_NAME
+# if the script prefix is set when it is first read, and gunicorn's WSGI setup
+# doesn't set it, so WhiteNoise read '/static/' and every page linked there.
+# WhiteNoise itself takes FORCE_SCRIPT_NAME back off to match the stripped path.
+STATIC_URL = (FORCE_SCRIPT_NAME or '') + '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
