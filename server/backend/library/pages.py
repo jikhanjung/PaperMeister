@@ -17,6 +17,7 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from pipeline.models import StageRun, WorkerHeartbeat
@@ -174,6 +175,9 @@ def document(request, sha256: str):
     return render(request, 'library/document.html', ctx)
 
 
+# The PDF tab shows this in an <iframe> on our own page: same origin may frame it
+# (everything else keeps DENY).
+@xframe_options_sameorigin
 @login_required
 @require_GET
 def document_pdf(request, sha256: str):

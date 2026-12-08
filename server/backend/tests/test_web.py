@@ -100,6 +100,8 @@ def test_metadata_pdf_and_who_may_see_what(data_dir, web, api):
     r = as_(alice).get(f'/d/{doc.sha256}/pdf')
     assert r.status_code == 200 and b''.join(r.streaming_content) == data
     assert r['Content-Disposition'].startswith('inline; filename="A Cambrian paper.pdf"')
+    assert r['X-Frame-Options'] == 'SAMEORIGIN'                         # the PDF tab's iframe
+    assert as_(alice).get(f'/d/{doc.sha256}')['X-Frame-Options'] == 'DENY'
     orphan = make_pdf(1, 'orphan')
     api('alice').put(f'/api/v1/blobs/{sha256(orphan)}', orphan)             # no item points at it
     assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 404
