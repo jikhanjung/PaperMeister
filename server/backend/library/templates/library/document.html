@@ -15,6 +15,7 @@
   .text .pm-caption { font-size: .9rem; color: #cbd5e1; margin: .3rem 0 1rem; }
   .text .pm-figure { margin: .8rem 0 .3rem; } .text .pm-figure img { max-width: 100%; height: auto; background: #fff; }
   .text .pm-missing-figure { color: var(--muted); font-style: italic; }
+  .windows { line-height: 1.9; }
   .text table { font-size: .88rem; margin: .6rem 0; } .text td, .text th { border: 1px solid var(--line); }
 {% endblock %}
 {% block main %}
@@ -68,6 +69,7 @@
 {% else %}
   {% if text_html %}
     {% if not structured %}<p class="muted small">이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다.</p>{% endif %}
+    {% if windows %}<p class="small windows">쪽: {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
     <div class="text">{{ text_html|safe }}</div>
   {% else %}
     <p class="muted">아직 OCR 결과가 없습니다 ({{ doc.ocr_state }}).</p>

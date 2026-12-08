@@ -65,7 +65,7 @@ def test_search_shows_clean_marked_snippets(data_dir, web, api):
     page = as_(alice).get('/search', {'q': 'agnostus'}).content.decode()
     assert doc.sha256 in page and '<mark>Agnostus</mark>' in page
     assert 'data-bbox' not in page and '<script>' not in page
-    assert '?tab=text#pm-page-0' in page
+    assert '?tab=text&at=1#pm-page-0' in page
 
 
 def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):
@@ -76,7 +76,7 @@ def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):
     assert 'alert(1)' not in page and '<script' not in page
     assert 'http://evil' not in page and 'onerror' not in page
     fig = f'/d/{doc.sha256}/fig/0/100/450/900/800'
-    assert f'src="{fig}"' in page
+    assert f'<img loading="lazy" src="{fig}"' in page
     r = as_(alice).get(fig)
     assert r.status_code == 200 and r['Content-Type'] == 'image/png'
     png = b''.join(r.streaming_content)
@@ -142,3 +142,16 @@ def test_the_status_page_is_for_admins_and_pauses_and_retries(data_dir, web, api
 
 def test_robots(client, db):
     assert 'Disallow: /' in client.get('/robots.txt').content.decode()
+
+
+def test_a_long_document_is_shown_a_hundred_pages_at_a_time(data_dir, web, api):
+    as_, alice, _ = web
+    raw = {'pages': [{'page': i, 'markdown': f'<div data-bbox="1 1 999 999" data-label="Text"><p>page body {i}</p></div>'}
+                     for i in range(250)]}
+    doc, _ = put_doc(api, 'alice', 'long', raw)
+    first = as_(alice).get(f'/d/{doc.sha256}?tab=text').content.decode()
+    assert 'page body 0<' in first and 'page body 99<' in first and 'page body 100<' not in first
+    assert '?tab=text&at=201">201–250</a>' in first
+    third = as_(alice).get(f'/d/{doc.sha256}?tab=text&at=230').content.decode()
+    assert 'page body 229<' in third and 'page body 199<' not in third
+    assert 'name="pm-page-229"' in third                  # anchors are the whole document's

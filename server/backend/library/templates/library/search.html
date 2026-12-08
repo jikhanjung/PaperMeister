@@ -21,7 +21,7 @@
     <div class="t"><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:180 }}</a></div>
     <div class="sub">{{ r.document.authors|truncatechars:120 }}{% if r.document.year %} · {{ r.document.year }}{% endif %}{% if r.document.journal %} · {{ r.document.journal|truncatechars:60 }}{% endif %}</div>
     {% for s in r.snippets %}
-      <div class="snip"><a href="{% url 'web-document' r.document.sha256 %}?tab=text#pm-page-{{ s.page|add:-1 }}">p.{{ s.page }}</a>{{ s.html|safe }}</div>
+      <div class="snip"><a href="{% url 'web-document' r.document.sha256 %}?tab=text&at={{ s.page }}#pm-page-{{ s.page|add:-1 }}">p.{{ s.page }}</a>{{ s.html|safe }}</div>
     {% empty %}<div class="snip muted">제목·저자에서 찾음</div>{% endfor %}
   </div>
   {% empty %}<p>찾은 문서가 없습니다.</p>{% endfor %}

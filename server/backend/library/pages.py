@@ -29,7 +29,14 @@ from .documents import add_upload, document_for
 from .models import Collection, Document, Item, ItemFile, Source, Stage
 from .queries import ALL, MINE, my_item_files, visible_documents
 from .search import search, subtree_ids
-from .text_view import document_html, figure_crop, snippet_html
+from .text_view import (
+    PAGES_PER_VIEW,
+    document_html,
+    figure_crop,
+    page_texts,
+    snippet_html,
+    view_start,
+)
 
 PAGE_SIZE = 50
 TABS = ('metadata', 'pdf', 'text')
@@ -146,7 +153,13 @@ def document(request, sha256: str):
         raw = load_json(doc)
         if raw is not None:
             prefix = reverse('web-figure', args=[doc.sha256, 0, 0, 0, 0, 1]).rsplit('/0/0/0/0/1', 1)[0] + '/'
-            ctx['text_html'], ctx['structured'] = document_html(doc, raw, prefix)
+            total = len(page_texts(raw))
+            at = request.GET.get('at', '1')
+            start = view_start(total, int(at) if at.isdigit() else 1)
+            ctx['text_html'], ctx['structured'] = document_html(doc, raw, prefix, start)
+            if total > PAGES_PER_VIEW:
+                ctx['windows'] = [{'first': w + 1, 'last': min(w + PAGES_PER_VIEW, total), 'on': w == start}
+                                  for w in range(0, total, PAGES_PER_VIEW)]
     return render(request, 'library/document.html', ctx)
 
 

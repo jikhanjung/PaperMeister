@@ -23,6 +23,8 @@ from . import blobs
 
 #: Width the Text column lays figures out for, in CSS pixels.
 TEXT_WIDTH = 760
+#: Pages shown at once: a 3,000-page encyclopedia is 15 MB of HTML in one piece.
+PAGES_PER_VIEW = 100
 CROP_DPI = 150
 
 TAGS = {'a', 'b', 'blockquote', 'br', 'caption', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -53,11 +55,20 @@ def sanitize(markup: str, figure_prefix: str) -> str:
                      url_schemes=set(), link_rel=None)
 
 
-def document_html(doc, raw: dict, figure_prefix: str) -> tuple[str, bool]:
-    """(clean HTML of the whole document, whether it is the structured kind).
-    `figure_prefix` + 'page/x0/y0/x1/y1' is the crop URL of a figure."""
-    pages = page_texts(raw)
-    structured = any(ocr_layout.is_structured(t) for t in pages if t)
+def view_start(total_pages: int, at_page: int) -> int:
+    """0-based first page of the PAGES_PER_VIEW window holding 1-based `at_page`."""
+    at = min(max(at_page, 1), max(total_pages, 1))
+    return (at - 1) // PAGES_PER_VIEW * PAGES_PER_VIEW
+
+
+def document_html(doc, raw: dict, figure_prefix: str, start: int = 0) -> tuple[str, bool]:
+    """(clean HTML of pages start … start+PAGES_PER_VIEW, whether it is the structured
+    kind). `figure_prefix` + 'page/x0/y0/x1/y1' is the crop URL of a figure.
+    Page numbers and anchors stay those of the whole document."""
+    all_pages = page_texts(raw)
+    structured = any(ocr_layout.is_structured(t) for t in all_pages if t)
+    # Pages outside the window are blanked, not dropped, so indices (anchors, crops) hold.
+    pages = [t if start <= i < start + PAGES_PER_VIEW else '' for i, t in enumerate(all_pages)]
     if structured:
         pdf = blobs.blob_path(doc.sha256)
         sizes: dict[int, tuple[float, float]] = {}
@@ -83,7 +94,8 @@ def document_html(doc, raw: dict, figure_prefix: str) -> tuple[str, bool]:
                              f'<div class="pm-page-mark">page {index + 1}</div>\n'
                              + markdown.markdown(text, extensions=['tables']))
         body = '\n'.join(parts)
-    return sanitize(body, figure_prefix), structured
+    # Figures load as they scroll into view, not all at once.
+    return sanitize(body, figure_prefix).replace('<img ', '<img loading="lazy" '), structured
 
 
 def crop_path(sha256: str, page: int, bbox: tuple[int, int, int, int]) -> Path:
