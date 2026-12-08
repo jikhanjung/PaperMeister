@@ -5,6 +5,13 @@
   .tree { font-size: .9rem; } .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
   .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a.on { background: #12304f; }
+  /* Collections with sub-collections fold: the triangle toggles, the name opens the collection. */
+  .tree summary { list-style: none; position: relative; }
+  .tree summary::-webkit-details-marker { display: none; }
+  .tree summary::before { content: '▸'; position: absolute; left: 0; width: 1em; text-align: center;
+    color: var(--muted); cursor: pointer; padding: .1rem 0; font-size: .8rem; left: var(--d, 0); }
+  .tree details[open] > summary::before { content: '▾'; }
+  .tree a.c { margin-left: 1.1em; }
   td.t a { color: var(--text); } td.t .sub { color: var(--muted); font-size: .85rem; }
   @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
 {% endblock %}
@@ -16,8 +23,11 @@
     {% for s in tree %}
       <div class="src">{{ s.source.get_kind_display }} · <a style="display:inline" href="?scope=mine&source={{ s.source.pk }}" class="{% if source_id == s.source.pk %}on{% endif %}">{{ s.source.name }}</a></div>
       {% for c in s.collections %}
-        <a href="?scope=mine&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth|add:1 }}em"
-           class="{% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}">{{ c.collection.name }}</a>
+        {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
+        <a href="?scope=mine&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
+           class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}">{{ c.collection.name }}</a>
+        {% if c.branch %}</summary>{% endif %}
+        {% for _ in c.closes %}</details>{% endfor %}
       {% endfor %}
     {% endfor %}
   </aside>

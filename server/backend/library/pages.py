@@ -51,21 +51,32 @@ def _visible(request, sha256: str) -> Document:
     return doc
 
 
-def _tree(user) -> list[dict]:
-    """My sources, each with its live collections as an indented list (depth-first, by name)."""
+def _tree(user, selected: Collection | None = None) -> list[dict]:
+    """My sources, each with its live collections depth-first, by name. Each entry says
+    whether it has children (a foldable <details>), whether it starts open (on the way
+    to the selected collection) and how many <details> close after it."""
+    open_ids: set = set()
+    c = selected
+    while c is not None:
+        open_ids.add(c.pk)
+        c = c.parent
     out = []
     for source in Source.objects.filter(user=user).order_by('kind', 'name'):
         colls = list(Collection.objects.filter(source=source, removed_at__isnull=True).order_by('name'))
         children: dict = {}
         for c in colls:
             children.setdefault(c.parent_id, []).append(c)
-        flat = []
+        flat: list = []
 
         def walk(parent_id, depth, children=children, flat=flat):
             for c in children.get(parent_id, []):
-                flat.append({'collection': c, 'depth': depth})
+                flat.append({'collection': c, 'depth': depth, 'branch': c.pk in children,
+                             'open': c.pk in open_ids})
                 walk(c.pk, depth + 1)
         walk(None, 0)
+        for i, e in enumerate(flat):
+            following = flat[i + 1]['depth'] if i + 1 < len(flat) else 0
+            e['closes'] = range(e['depth'] + e['branch'] - following)
         out.append({'source': source, 'collections': flat})
     return out
 
@@ -90,7 +101,7 @@ def library(request):
     collection = _my_collection(request) if scope == MINE else None
     source_id = request.GET.get('source', '')
     ctx = {'scope': scope, 'section': scope, 'collection': collection,
-           'tree': _tree(request.user) if scope == MINE else []}
+           'tree': _tree(request.user, collection) if scope == MINE else []}
 
     if scope == MINE:
         # My items — with my bibliography — rather than documents (P01 "표시 서지").

@@ -155,3 +155,15 @@ def test_a_long_document_is_shown_a_hundred_pages_at_a_time(data_dir, web, api):
     third = as_(alice).get(f'/d/{doc.sha256}?tab=text&at=230').content.decode()
     assert 'page body 229<' in third and 'page body 199<' not in third
     assert 'name="pm-page-229"' in third                  # anchors are the whole document's
+
+
+def test_collections_with_sub_collections_fold(data_dir, web, api):
+    as_, alice, _ = web
+    put_doc(api, 'alice', 'f1', collection='Trilobites')
+    trilo = Collection.objects.get(name='Trilobites')
+    Collection.objects.create(source=trilo.source, parent=trilo, key='agn', name='Agnostida')
+    page = as_(alice).get('/library').content.decode()
+    assert '<details><summary style="--d: 0em">' in page and page.count('</details>') == 1
+    agn = Collection.objects.get(name='Agnostida')
+    opened = as_(alice).get(f'/library?collection={agn.pk}').content.decode()
+    assert '<details open>' in opened                     # the way to the chosen one stays open
