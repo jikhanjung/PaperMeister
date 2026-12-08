@@ -19,3 +19,46 @@ class WorkerHeartbeat(models.Model):
 
     def __str__(self) -> str:
         return f'{self.name} {self.state} @ {self.beat_at:%Y-%m-%d %H:%M:%S}'
+
+
+class StageRun(models.Model):
+    """One stage of one document's processing — the worker's job table.
+
+    pending → submitted (an external job, `external_id`, checked at `next_check_at`)
+    → done | failed | gave_up. A service that is down is waited for, not counted;
+    `attempts` counts wrong answers only, and three make it gave_up (so a document
+    that can't be processed doesn't hold the head of the queue forever).
+    """
+
+    OCR = 'ocr'
+    STAGES = [(OCR, 'OCR')]
+
+    PENDING = 'pending'
+    SUBMITTED = 'submitted'
+    DONE = 'done'
+    FAILED = 'failed'        # will not succeed as it is (too large, encrypted, empty)
+    GAVE_UP = 'gave_up'      # wrong answers MAX_ATTEMPTS times
+    STATES = [(s, s) for s in (PENDING, SUBMITTED, DONE, FAILED, GAVE_UP)]
+
+    # Lower runs first: what a person just uploaded, then what a sync brought, then imports.
+    UPLOAD, SYNC, IMPORT = 0, 10, 20
+    MAX_ATTEMPTS = 3
+
+    document = models.ForeignKey('library.Document', on_delete=models.CASCADE, related_name='stage_runs')
+    stage = models.CharField(max_length=16, choices=STAGES)
+    state = models.CharField(max_length=16, choices=STATES, default=PENDING)
+    priority = models.IntegerField(default=SYNC)
+    attempts = models.IntegerField(default=0)
+    external_id = models.CharField(max_length=128, blank=True)
+    next_check_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True)
+    source = models.CharField(max_length=32, blank=True)    # 'wrapper', 'import', …: where the result came from
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['document', 'stage'], name='one_run_per_stage')]
+        indexes = [models.Index(fields=['stage', 'state', 'priority', 'id'])]
+
+    def __str__(self) -> str:
+        return f'{self.stage} {self.state} doc {self.document_id}'

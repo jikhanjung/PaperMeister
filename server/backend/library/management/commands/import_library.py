@@ -48,6 +48,8 @@ class Command(BaseCommand):
             for line in rows[:20]:
                 say(f'  {line}')
         say(f'OCR JSON: copied {r.ocr_copied}, already here {r.ocr_present}, none in the copy {r.ocr_missing}')
+        say(f'passages: from OCR JSON for {r.ocr_imported} documents ({r.passages} passages), '
+            f'queued for OCR {r.ocr_queued}')
         s = r.summary
         say(f'snapshot: collections +{s["collections"]["added"]}, items +{s["items"]["added"]} '
             f'~{s["items"]["updated"]} -{s["items"]["removed"]}, files +{s["files"]["added"]}, '

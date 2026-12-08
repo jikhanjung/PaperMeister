@@ -13,13 +13,16 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from pipeline.models import StageRun
+from pipeline.ocr_stage import enqueue
 from pmserver.version import __version__
 
 from .blobs import CHUNK, BlobError, is_sha256, store
 from .display import format_creators
 from .documents import add_upload, document_for
-from .models import Collection, Document, Item, ItemFile, Source
+from .models import Collection, Document, Item, ItemFile, Source, Stage
 from .queries import ALL, MINE, SCOPES, my_item_files, visible_documents
+from .search import search
 from .snapshot import SnapshotError, attach_waiting_files, missing_files
 from .snapshot import apply as apply_snapshot
 
@@ -149,7 +152,9 @@ class UploadView(APIView):
             stored = store(upload)
         except BlobError as exc:
             return blob_refused(exc)
-        doc, created = document_for(stored, request.user)
+        doc, created = document_for(stored, request.user, priority=StageRun.UPLOAD)
+        if doc.ocr_state != Stage.DONE:
+            enqueue(doc, StageRun.UPLOAD)     # an old document a person wants now: to the front
         item = add_upload(request.user, doc, upload.name or 'upload.pdf', collection)
         doc.refresh_from_db()
         return Response({'sha256': doc.sha256, 'created': created, 'item_key': item.key,
@@ -192,6 +197,30 @@ class DocumentDetailView(APIView):
             return Response({'error': 'not_found'}, status=404)
         doc.my_files = list(my_item_files(request.user, doc))
         return Response(DocumentSerializer(doc).data)
+
+
+class SearchView(APIView):
+    """GET ?q=…[&scope=all|mine][&collection=<id>][&limit=50] — documents, best first,
+    with up to five snippets each (matches between ** **)."""
+
+    def get(self, request):
+        p = request.query_params
+        scope = p.get('scope', ALL)
+        if scope not in SCOPES:
+            return Response({'error': 'bad_scope', 'detail': f'scope is one of {", ".join(SCOPES)}'}, status=400)
+        try:
+            limit = max(1, min(int(p.get('limit', 50)), 500))
+        except ValueError:
+            return Response({'error': 'bad_limit'}, status=400)
+        collection = None
+        if p.get('collection'):
+            collection = Collection.objects.filter(pk=p.get('collection') if p.get('collection').isdigit() else 0,
+                                                   source__user=request.user).first()
+            if collection is None:
+                return Response({'error': 'not_found', 'detail': 'no such collection of yours'}, status=404)
+        results = search(request.user, p.get('q', ''), scope=scope, collection=collection, limit=limit)
+        return Response({'query': p.get('q', ''), 'count': len(results), 'results': [
+            {'document': DocumentSerializer(r['document']).data, 'matches': r['matches']} for r in results]})
 
 
 # ── sources and sync (S2) ────────────────────────────────────────────────────
@@ -307,5 +336,5 @@ class CollectionListView(APIView):
             return Response({'error': 'not_found', 'detail': 'source=<one of my source ids>'}, status=404)
         rows = (Collection.objects.filter(source=source, removed_at=None)
                 .select_related('parent').order_by('name'))
-        return Response([{'key': c.key, 'name': c.name, 'parent': c.parent.key if c.parent else None,
+        return Response([{'id': c.pk, 'key': c.key, 'name': c.name, 'parent': c.parent.key if c.parent else None,
                           'items': c.items.live().count()} for c in rows])

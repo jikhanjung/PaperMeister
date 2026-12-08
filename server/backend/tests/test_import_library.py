@@ -9,8 +9,12 @@ from django.core.management import call_command
 
 from library import blobs
 from library.models import Collection, Document, Item, ItemFile, Source
+from pipeline.models import StageRun
 
 from .conftest import make_pdf
+
+OCR_A1 = {'total_pages': 1, 'done_pages': 1,
+          'pages': [{'page': 0, 'markdown': 'Trilobites of the Cambrian ' * 4 + '\n\n' + 'Second paragraph ' * 5}]}
 
 SCHEMA = '''
 CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT, source_type TEXT, path TEXT);
@@ -45,7 +49,7 @@ def library(tmp_path):
     put('T1', 'gone.pdf', pdfs['T1'])
     put('R1', 'Renamed here.pdf', pdfs['R1'])
     (root / 'ocr_json').mkdir()
-    (root / 'ocr_json' / f'Smith 2001.pdf.{sha(pdfs["A1"])[:8]}.json').write_text(json.dumps([{'page': 1}]))
+    (root / 'ocr_json' / f'Smith 2001.pdf.{sha(pdfs["A1"])[:8]}.json').write_text(json.dumps(OCR_A1))
     (root / 'ocr_json' / f'old.pdf.{"0" * 8}.json').write_text('[]')    # the stale hash's
 
     db_path = tmp_path / 'papermeister.db'
@@ -122,10 +126,17 @@ def test_the_import_brings_the_library_in_as_the_users_zotero_source(data_dir, u
 
     # The stale desktop hash: stored under the bytes' hash, and reported.
     assert "hash differs from the desktop's: 1" in out
-    # OCR JSON under the bytes' sha256.
-    assert json.loads(blobs.ocr_json_path(sha(pdfs['A1'])).read_text()) == [{'page': 1}]
-    assert 'OCR JSON: copied 2' in out        # A1's, and R1's under its stale (desktop) hash name
-    assert blobs.ocr_json_path(sha(pdfs['R1'])).read_text() == '[]'
+    # OCR JSON under the bytes' sha256 — not for the stale hash (its OCR may be of other bytes).
+    assert json.loads(blobs.ocr_json_path(sha(pdfs['A1'])).read_text()) == OCR_A1
+    assert 'OCR JSON: copied 1' in out
+    assert not blobs.ocr_json_path(sha(pdfs['R1'])).exists()
+    # Passages from the JSON: OCR done; the rest queued for the OCR stage at import priority.
+    a1 = Document.objects.get(sha256=sha(pdfs['A1']))
+    assert list(a1.passages.values_list('page', flat=True)) == [1, 1] and a1.ocr_state == 'done'
+    assert StageRun.objects.get(document=a1, stage='ocr').source == 'import'
+    queued = StageRun.objects.filter(stage='ocr', state='pending')
+    assert queued.count() == 3 and set(queued.values_list('priority', flat=True)) == {StageRun.IMPORT}
+    assert 'passages: from OCR JSON for 1 documents (2 passages), queued for OCR 3' in out
     assert Document.objects.get(sha256=sha(pdfs['A1'])).title == 'A paper'
     assert Item.objects.get(source=src, key='P1').date == '2001-05'
 
@@ -135,8 +146,9 @@ def test_a_second_run_reads_nothing_again(data_dir, users, library):
     run(db_path, root, '--execute')
     out = run(db_path, root, '--execute')
     assert 'to read 1' in out          # only the stale-hash PDF: its desktop hash names no Document
-    assert 'OCR JSON: copied 0, already here 2, none in the copy 2' in out
+    assert 'OCR JSON: copied 0, already here 1, none in the copy 3' in out
     assert 'items +0 ~0 -0' in out
+    assert 'passages: from OCR JSON for 0 documents (0 passages), queued for OCR 3' in out
 
 
 def test_an_unknown_user_is_refused(data_dir, users, library):

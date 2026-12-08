@@ -47,8 +47,8 @@ def api(client):
         def __init__(self, user_id):
             self.headers = {'X-PM-User': user_id} if user_id else {}
 
-        def get(self, path, **kw):
-            return client.get(path, headers=self.headers, **kw)
+        def get(self, path, data=None, **kw):
+            return client.get(path, data, headers=self.headers, **kw)
 
         def post(self, path, data=None, **kw):
             return client.post(path, data, headers=self.headers, **kw)

@@ -80,6 +80,28 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 - 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
 - PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
 
+## 데스크톱 라이브러리 가져오기
+
+NAS 사본(`scripts/mirror_library.py`)을 한 사용자의 것으로 들여온다(`library/importer.py`).
+1. DB를 서버 데이터 영역으로 복사한다. 공유 폴더에서 바로 열지 않는다.
+   `SNAPSHOT.json`의 `db_sha256`과 같은지 확인하고, `SNAPSHOT.json`·`MANIFEST.tsv`도 함께 둔다.
+2. 사본을 읽기 전용으로 마운트해 돌린다. `--execute` 없이 돌리면 세기만 한다.
+
+```bash
+cp /nfs/temp-share/PaperMeister/library/papermeister.db /data/pmserver/data/import/papermeister-<날짜>.db
+cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/library:/library:ro web \
+  python manage.py import_library --db /app/data/import/papermeister-<날짜>.db --library /library \
+  --user jikhanjung --execute
+```
+
+- **들어오는 것**:
+  - 데스크톱의 Zotero 라이브러리가 그 사용자의 Zotero 소스가 된다. 키와 external id가 pmsync와 같아서, 나중의 Zotero 동기화가 같은 행에 얹힌다.
+  - PDF는 blob과 Document로 들어온다.
+  - OCR JSON은 `<data>/ocr_json/ab/cd/<sha256>.json`에 둔다.
+- Passage·Info·References·도판은 DB 사본에 남는다. 각 단계(S3·S6·S7·S8)가 생길 때 그 사본에서 가져온다.
+- 다시 돌려도 된다. 있는 PDF는 다시 읽지 않고, 있는 JSON은 다시 복사하지 않는다.
+- 데스크톱 해시가 실제 바이트와 다른 PDF는 실제 해시로 저장하고 보고한다. 사본에 없는 파일은 나중 동기화로 넘긴다.
+
 ## 운영 계약 (paleoserver가 알아야 할 것)
 
 | 항목 | 내용 |

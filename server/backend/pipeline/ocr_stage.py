@@ -1,0 +1,230 @@
+"""The OCR stage: a document's PDF → the ocrserver wrapper → OCR JSON + Passages.
+
+Submitting and collecting are separate (devlog 20261207_P01, "워커"): a pass first
+checks the submitted jobs that are due, then submits pending ones while fewer than
+`PMSERVER_OCR_MAX_JOBS` are out. A restarted worker carries on from `external_id`.
+
+- The wrapper down or unreachable is waited for, not counted as an attempt.
+- A wrong answer (job failed, too few pages, no text) counts; three make gave_up.
+- What can't succeed as it is (larger than the wrapper takes, encrypted) is failed.
+
+Results are the desktop's: the JSON is kept as the wrapper gave it (the shape
+`papermeister.ocr.ocr_pdf` saves) at `<data>/ocr_json/ab/cd/<sha256>.json`, and the
+passages come from papermeister.ocr_text, as on the desktop.
+"""
+import json
+import logging
+import os
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import requests
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from library import blobs
+from library.models import Document, Passage, Stage
+from papermeister import ocr, ocr_text
+
+from .models import StageRun
+
+log = logging.getLogger('pmserver.ocr')
+
+#: The wrapper refuses larger files (docs/WRAPPER_API.md).
+WRAPPER_MAX_BYTES = 200 * 1024 * 1024
+POLL_EVERY = timedelta(seconds=30)
+DOWN_WAIT = timedelta(minutes=2)
+
+
+class OCRRejected(Exception):
+    """The result is not acceptable (counts as an attempt)."""
+
+
+# ── queueing ────────────────────────────────────────────────────────────────
+
+def enqueue(doc: Document, priority: int = StageRun.SYNC) -> StageRun:
+    """Make sure the document has an OCR run; a higher priority (lower number) wins."""
+    run, created = StageRun.objects.get_or_create(document=doc, stage=StageRun.OCR,
+                                                  defaults={'priority': priority})
+    if not created and run.state == StageRun.PENDING and priority < run.priority:
+        run.priority = priority
+        run.save(update_fields=['priority', 'updated_at'])
+    return run
+
+
+# ── results ─────────────────────────────────────────────────────────────────
+
+def write_json(doc: Document, raw: dict) -> Path:
+    target = blobs.ocr_json_path(doc.sha256)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, suffix='.part')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(raw, f, ensure_ascii=False)
+        os.replace(tmp, target)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return target
+
+
+def save_passages(doc: Document, raw: dict, *, source: str) -> int:
+    """Replace the document's passages with those of `raw`; mark OCR done.
+    Raises OCRRejected if there is no text at all."""
+    pages = ocr_text.pages_from_raw(raw)
+    rows = [Passage(document=doc, page=page, text=text)
+            for page, page_text in pages for text in ocr_text.split_into_passages(page_text)]
+    if not rows:
+        raise OCRRejected('ocr_empty (0 pages / no text)')
+    with transaction.atomic():
+        Passage.objects.filter(document=doc).delete()
+        Passage.objects.bulk_create(rows, batch_size=1000)
+        StageRun.objects.update_or_create(
+            document=doc, stage=StageRun.OCR,
+            defaults={'state': StageRun.DONE, 'error': '', 'source': source, 'external_id': '',
+                      'next_check_at': None})
+        Document.objects.filter(pk=doc.pk).update(ocr_state=Stage.DONE)
+    return len(rows)
+
+
+def load_json(doc: Document) -> dict | None:
+    path = blobs.ocr_json_path(doc.sha256)
+    if not path.exists():
+        return None
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+# ── the worker's pass ───────────────────────────────────────────────────────
+
+def configured() -> bool:
+    return bool(settings.PMSERVER_OCR_WRAPPER_URL)
+
+
+def run_pass(now: datetime | None = None) -> dict:
+    """Collect what's due, then submit. Returns counts, for the log."""
+    if not configured():
+        return {}
+    ocr.configure(wrapper_url=settings.PMSERVER_OCR_WRAPPER_URL, client_id=settings.PMSERVER_OCR_CLIENT_ID)
+    now = now or timezone.now()
+    counts = {'collected': 0, 'submitted': 0}
+    for run in StageRun.objects.filter(stage=StageRun.OCR, state=StageRun.SUBMITTED,
+                                       next_check_at__lte=now).select_related('document'):
+        if not check(run, now):
+            break                       # the wrapper is down: try again next pass
+        run.refresh_from_db(fields=['state'])
+        counts['collected'] += run.state != StageRun.SUBMITTED
+    out = StageRun.objects.filter(stage=StageRun.OCR, state=StageRun.SUBMITTED).count()
+    room = settings.PMSERVER_OCR_MAX_JOBS - out
+    if room > 0:
+        due = StageRun.objects.filter(Q(next_check_at__isnull=True) | Q(next_check_at__lte=now),
+                                      stage=StageRun.OCR, state=StageRun.PENDING)
+        for run in due.select_related('document').order_by('priority', 'id')[:room]:
+            if not submit(run, now):
+                break
+            counts['submitted'] += run.state == StageRun.SUBMITTED
+    return counts
+
+
+def _later(run: StageRun, now: datetime, wait: timedelta, error: str = '') -> None:
+    run.next_check_at = now + wait
+    if error:
+        run.error = error
+    run.save(update_fields=['next_check_at', 'error', 'updated_at'])
+
+
+def _wrong(run: StageRun, error: str) -> None:
+    """A wrong answer: count it; back to pending, or gave_up after MAX_ATTEMPTS."""
+    run.attempts += 1
+    run.error = error[:2000]
+    run.external_id = ''
+    run.next_check_at = None
+    run.state = StageRun.GAVE_UP if run.attempts >= StageRun.MAX_ATTEMPTS else StageRun.PENDING
+    run.save()
+    Document.objects.filter(pk=run.document_id).update(
+        ocr_state=Stage.FAILED if run.state == StageRun.GAVE_UP else Stage.PENDING)
+    log.warning('OCR %s for %s (attempt %d): %s', run.state, run.document.sha256[:12], run.attempts, error)
+
+
+def _fail(run: StageRun, error: str) -> None:
+    run.state, run.error, run.next_check_at = StageRun.FAILED, error, None
+    run.save()
+    Document.objects.filter(pk=run.document_id).update(ocr_state=Stage.FAILED)
+    log.warning('OCR failed for %s: %s', run.document.sha256[:12], error)
+
+
+def submit(run: StageRun, now: datetime) -> bool:
+    """Submit one; False if the wrapper is unreachable (stop submitting this pass)."""
+    doc = run.document
+    path = blobs.blob_path(doc.sha256)
+    if not path.exists():
+        _fail(run, 'no_blob (the PDF is not on the server)')
+        return True
+    if doc.size > WRAPPER_MAX_BYTES:
+        _fail(run, f'too_large ({doc.size / 1e6:.0f} MB; the wrapper takes up to {WRAPPER_MAX_BYTES / 1e6:.0f} MB)')
+        return True
+    if doc.encrypted:
+        _fail(run, 'encrypted_pdf (password-protected)')
+        return True
+    try:
+        job_id, _pages, _in_progress = ocr.wrapper_submit(str(path))
+    except requests.RequestException as exc:
+        if isinstance(exc, requests.HTTPError) and exc.response is not None and 400 <= exc.response.status_code < 500:
+            _wrong(run, f'submit refused: HTTP {exc.response.status_code} {exc.response.text[:300]}')
+            return True
+        _later(run, now, DOWN_WAIT, f'wrapper unreachable: {exc}')
+        log.info('OCR wrapper unreachable: %s', exc)
+        return False
+    run.state, run.external_id, run.next_check_at, run.error = StageRun.SUBMITTED, job_id, now + POLL_EVERY, ''
+    run.save()
+    Document.objects.filter(pk=doc.pk).update(ocr_state=Stage.RUNNING)
+    return True
+
+
+def check(run: StageRun, now: datetime) -> bool:
+    """Check one submitted job; False if the wrapper is unreachable."""
+    try:
+        job = ocr.wrapper_poll(run.external_id)
+    except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            # The wrapper forgot the job (restarted, cleaned up): submit again; not the document's fault.
+            run.state, run.external_id, run.next_check_at = StageRun.PENDING, '', None
+            run.save()
+            return True
+        _later(run, now, DOWN_WAIT, f'poll: {exc}')
+        return False
+    except (requests.RequestException, ValueError) as exc:
+        _later(run, now, DOWN_WAIT, f'poll: {exc}')
+        return False
+
+    status = job.get('status')
+    if status in ('queued', 'processing'):
+        _later(run, now, POLL_EVERY)
+        return True
+    if status == 'failed':
+        _wrong(run, f'wrapper job {run.external_id} failed')
+        return True
+    if status not in ('done', 'done_with_errors'):
+        _wrong(run, f'wrapper job {run.external_id}: unknown status {status!r}')
+        return True
+
+    raw_pages, total = ocr.wrapper_collect(job)
+    raw = {
+        'pdf': f'{run.document.sha256}.pdf',
+        'processed_at': datetime.now().isoformat(),
+        'total_pages': total,
+        'done_pages': len(raw_pages),
+        'pages': sorted(raw_pages.values(), key=lambda p: p['page']),
+    }
+    try:
+        existing = load_json(run.document) or {}
+        ocr_text.check_coverage(raw, had_pages=len(existing.get('pages') or []))
+        write_json(run.document, raw)
+        n = save_passages(run.document, raw, source='wrapper')
+    except (ocr_text.IncompleteOCR, OCRRejected) as exc:
+        _wrong(run, str(exc))
+        return True
+    log.info('OCR done for %s: %d pages, %d passages', run.document.sha256[:12], len(raw_pages), n)
+    return True

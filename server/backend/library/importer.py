@@ -4,15 +4,18 @@ The source is the library copy on the NAS (scripts/mirror_library.py): a snapsho
 the desktop DB, `pdf_cache/<attachment key>/<name>` and `ocr_json/<name>.<sha8>.json`.
 The DB is read from a local copy, opened immutable — never over the share.
 
-What comes in now (S2):
+What comes in now (S2, S3):
 - the desktop's Zotero library as the user's Zotero source, with the same keys a
   `pmsync` Zotero sync uses (collection, item and attachment keys) and the same
   external id — so a later sync from Zotero lands on these rows instead of
   duplicating them;
 - every PDF, stored as a blob, with its Document;
-- every OCR JSON, kept at `<data>/ocr_json/ab/cd/<sha256>.json`.
+- every OCR JSON, kept at `<data>/ocr_json/ab/cd/<sha256>.json` — unless the
+  desktop's hash of the PDF is stale (its OCR may be of other bytes: P01);
+- passages from those JSONs (the OCR stage done, source 'import'); a document
+  without one is queued for the OCR stage.
 
-Passages, Info, References and figures stay in the DB copy until their stage
+Info, References and figures stay in the DB copy until their stage
 exists on the server (S3, S6, S7, S8), each with its own import from that copy.
 
 Re-runnable: a PDF whose Document is already there is not read again, an OCR JSON
@@ -26,6 +29,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from pipeline import ocr_stage
+from pipeline.models import StageRun
 
 from . import blobs, snapshot
 from .documents import document_for
@@ -63,6 +69,9 @@ class Report:
     ocr_copied: int = 0
     ocr_present: int = 0
     ocr_missing: int = 0
+    ocr_imported: int = 0
+    passages: int = 0
+    ocr_queued: int = 0
     summary: dict = field(default_factory=dict)
 
 
@@ -169,7 +178,7 @@ def store_files(rows: list[FileRow], user, report: Report, *, workers: int = 4,
             elif isinstance(result, Exception):
                 report.not_in_copy.append(f'{f.item}/{f.key} {f.filename}: {result}')
             else:
-                doc, created = document_for(result, user)
+                doc, created = document_for(result, user, priority=StageRun.IMPORT)
                 f.sha256, f.md5, f.size = doc.sha256, doc.md5, doc.size
                 report.documents_created += created
                 report.stored += 1
@@ -210,7 +219,8 @@ def copy_ocr(rows: list[FileRow], root: Path, report: Report) -> None:
         if target.exists():
             report.ocr_present += 1
             continue
-        src = by_sha8.get(f.desktop_sha256[:8]) if f.desktop_sha256 else None
+        # A stale desktop hash: its OCR may be of other bytes — the stage runs again instead (P01).
+        src = by_sha8.get(f.sha256[:8]) if f.desktop_sha256 == f.sha256 else None
         if src is None:
             report.ocr_missing += 1
             continue
@@ -219,6 +229,33 @@ def copy_ocr(rows: list[FileRow], root: Path, report: Report) -> None:
         shutil.copyfile(src, tmp)
         tmp.replace(target)
         report.ocr_copied += 1
+
+
+def ocr_from_json(report: 'Report', tell: Callable[[str], None] = print) -> None:
+    """Every document without finished OCR: passages from its OCR JSON if the server
+    has one, otherwise queued for the OCR stage (at import priority)."""
+    todo = Document.objects.exclude(stage_runs__stage=StageRun.OCR, stage_runs__state=StageRun.DONE)
+    total = todo.count()
+    tell(f'passages: {total} documents without finished OCR')
+    for n, doc in enumerate(todo.iterator(chunk_size=200), start=1):
+        try:
+            raw = ocr_stage.load_json(doc)
+        except (OSError, ValueError) as exc:
+            raw = None
+            tell(f'  unreadable OCR JSON for {doc.sha256[:12]}: {exc}')
+        if raw is None:
+            ocr_stage.enqueue(doc, StageRun.IMPORT)
+            report.ocr_queued += 1
+        else:
+            try:
+                report.passages += ocr_stage.save_passages(doc, raw, source='import')
+                report.ocr_imported += 1
+            except ocr_stage.OCRRejected:
+                ocr_stage.enqueue(doc, StageRun.IMPORT)
+                report.ocr_queued += 1
+        if n % 500 == 0 or n == total:
+            tell(f'  {n}/{total}: imported {report.ocr_imported} ({report.passages} passages), '
+                 f'queued for OCR {report.ocr_queued}')
 
 
 def finish_snapshot(snap: dict) -> dict:
@@ -254,4 +291,5 @@ def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
     tell(f'applying the snapshot to source {source.pk} …')
     result = snapshot.apply(source, finish_snapshot(snap))
     report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
+    ocr_from_json(report, tell)
     return report

@@ -26,8 +26,9 @@ def inspect_pdf(path) -> tuple[int | None, bool]:
         return None, False
 
 
-def document_for(stored: Stored, user) -> tuple[Document, bool]:
-    """The Document for these bytes, made on first sight, with any synced files that
+def document_for(stored: Stored, user, priority: int | None = None) -> tuple[Document, bool]:
+    """The Document for these bytes, made on first sight (and queued for OCR at
+    `priority`, a StageRun priority; sync's by default), with any synced files that
     were waiting for them attached. Returns (document, created)."""
     doc = Document.objects.filter(sha256=stored.sha256).first()
     created = False
@@ -38,6 +39,10 @@ def document_for(stored: Stored, user) -> tuple[Document, bool]:
                 sha256=stored.sha256,
                 defaults={'md5': stored.md5, 'size': stored.size, 'page_count': pages,
                           'encrypted': encrypted, 'first_uploader': user})
+            if created:
+                from pipeline.models import StageRun
+                from pipeline.ocr_stage import enqueue
+                enqueue(doc, StageRun.SYNC if priority is None else priority)
     attach_waiting_files(doc)
     return doc, created
 

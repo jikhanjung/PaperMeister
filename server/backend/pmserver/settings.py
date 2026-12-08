@@ -64,6 +64,13 @@ PMSERVER_DATA_DIR = Path(os.environ.get('PMSERVER_DATA_DIR') or BASE_DIR / '.dev
 #: Largest PDF accepted, by upload or PUT. nginx's client_max_body_size matches (500M).
 PMSERVER_MAX_UPLOAD_BYTES = int(os.environ.get('PMSERVER_MAX_UPLOAD_MB', '500')) * 1024 * 1024
 
+# OCR stage (pipeline/ocr_stage.py): the ocrserver wrapper. Empty: the stage is off.
+PMSERVER_OCR_WRAPPER_URL = os.environ.get('PMSERVER_OCR_WRAPPER_URL', '').rstrip('/')
+# The wrapper keeps its caches and job lists per client: the server is not the desktop.
+PMSERVER_OCR_CLIENT_ID = os.environ.get('PMSERVER_OCR_CLIENT_ID', 'pmserver-paleoserver')
+# Jobs out at the wrapper at once — the server's share; the desktop uses the same GPUs.
+PMSERVER_OCR_MAX_JOBS = int(os.environ.get('PMSERVER_OCR_MAX_JOBS', '2'))
+
 #: The worker heartbeat older than this makes /healthz report `degraded`.
 WORKER_STALE_SECONDS = int(os.environ.get('PMSERVER_WORKER_STALE_SECONDS', '120'))
 

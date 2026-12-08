@@ -12,5 +12,6 @@ urlpatterns = [
     path('sources/<int:source_id>/status', api.SourceStatusView.as_view(), name='api-source-status'),
     path('collections', api.CollectionListView.as_view(), name='api-collections'),
     path('documents', api.DocumentListView.as_view(), name='api-documents'),
+    path('search', api.SearchView.as_view(), name='api-search'),
     path('documents/<str:sha256>', api.DocumentDetailView.as_view(), name='api-document'),
 ]

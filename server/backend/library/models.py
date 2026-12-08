@@ -157,3 +157,22 @@ class ItemCollection(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['item', 'collection'], name='item_in_collection_once')]
+
+
+class Passage(models.Model):
+    """A paragraph-level piece of a document's OCR text (papermeister.ocr_text).
+
+    passage_fts (FTS5, external content over this table) and document_fts (title,
+    authors) are made by migration 0003 and kept in step by triggers — never
+    write to the FTS tables directly.
+    """
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='passages')
+    page = models.IntegerField()
+    text = models.TextField()
+
+    class Meta:
+        indexes = [models.Index(fields=['document', 'page'])]
+
+    def __str__(self) -> str:
+        return f'{self.document_id} p{self.page}'
