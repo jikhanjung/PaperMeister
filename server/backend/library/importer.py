@@ -234,10 +234,15 @@ def copy_ocr(rows: list[FileRow], root: Path, report: Report) -> None:
 def ocr_from_json(report: 'Report', tell: Callable[[str], None] = print) -> None:
     """Every document without finished OCR: passages from its OCR JSON if the server
     has one, otherwise queued for the OCR stage (at import priority)."""
-    todo = Document.objects.exclude(stage_runs__stage=StageRun.OCR, stage_runs__state=StageRun.DONE)
-    total = todo.count()
+    # The ids first, not an open cursor: a read snapshot held across the writes below
+    # can't be upgraded once another process (the worker's heartbeat) has written —
+    # SQLite then fails at once with "database is locked" instead of waiting.
+    ids = list(Document.objects.exclude(stage_runs__stage=StageRun.OCR, stage_runs__state=StageRun.DONE)
+               .order_by('pk').values_list('pk', flat=True))
+    total = len(ids)
     tell(f'passages: {total} documents without finished OCR')
-    for n, doc in enumerate(todo.iterator(chunk_size=200), start=1):
+    for n, pk in enumerate(ids, start=1):
+        doc = Document.objects.get(pk=pk)
         try:
             raw = ocr_stage.load_json(doc)
         except (OSError, ValueError) as exc:
