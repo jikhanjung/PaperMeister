@@ -9,6 +9,7 @@ from papermeister import pdfdoc
 from .blobs import Stored
 from .display import refresh_display
 from .models import Collection, Document, Item, ItemCollection, ItemFile, Source
+from .snapshot import attach_waiting_files
 
 log = logging.getLogger(__name__)
 
@@ -26,16 +27,18 @@ def inspect_pdf(path) -> tuple[int | None, bool]:
 
 
 def document_for(stored: Stored, user) -> tuple[Document, bool]:
-    """The Document for these bytes, made on first sight. Returns (document, created)."""
+    """The Document for these bytes, made on first sight, with any synced files that
+    were waiting for them attached. Returns (document, created)."""
     doc = Document.objects.filter(sha256=stored.sha256).first()
-    if doc is not None:
-        return doc, False
-    pages, encrypted = inspect_pdf(stored.path)
-    with transaction.atomic():
-        doc, created = Document.objects.get_or_create(
-            sha256=stored.sha256,
-            defaults={'md5': stored.md5, 'size': stored.size, 'page_count': pages,
-                      'encrypted': encrypted, 'first_uploader': user})
+    created = False
+    if doc is None:
+        pages, encrypted = inspect_pdf(stored.path)
+        with transaction.atomic():
+            doc, created = Document.objects.get_or_create(
+                sha256=stored.sha256,
+                defaults={'md5': stored.md5, 'size': stored.size, 'page_count': pages,
+                          'encrypted': encrypted, 'first_uploader': user})
+    attach_waiting_files(doc)
     return doc, created
 
 

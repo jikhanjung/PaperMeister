@@ -87,6 +87,9 @@ class Collection(models.Model):
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.CASCADE, related_name='children')
     key = models.CharField(max_length=255)      # Zotero collection key, or a relative path
     name = models.CharField(max_length=255)
+    # Set when a snapshot no longer has it (gone from Zotero, folder deleted);
+    # cleared if it comes back. Rows are not deleted, like items.
+    removed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['source', 'key'], name='collection_key_per_source')]

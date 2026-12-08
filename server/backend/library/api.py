@@ -2,6 +2,10 @@
 
 Every path needs a user (library.auth); /healthz is outside the API.
 """
+import gzip
+import io
+import json
+
 from django.db.models import Prefetch
 from rest_framework import serializers
 from rest_framework.pagination import PageNumberPagination
@@ -14,8 +18,10 @@ from pmserver.version import __version__
 from .blobs import CHUNK, BlobError, is_sha256, store
 from .display import format_creators
 from .documents import add_upload, document_for
-from .models import Document, ItemFile
+from .models import Collection, Document, Item, ItemFile, Source
 from .queries import ALL, MINE, SCOPES, my_item_files, visible_documents
+from .snapshot import SnapshotError, attach_waiting_files, missing_files
+from .snapshot import apply as apply_snapshot
 
 #: Refusals by kind; the body says which: {"error": code, "detail": ...}.
 BLOB_STATUS = {'too_large': 413, 'not_pdf': 415, 'empty': 400, 'hash_mismatch': 400}
@@ -112,6 +118,8 @@ class BlobView(APIView):
             # Already here. Drain what was sent, a chunk at a time (a merged volume
             # is hundreds of MB); a client that looked it up first sends nothing.
             drain(request.stream)
+            # A snapshot may have named these bytes by md5 only, after they arrived.
+            attach_waiting_files(Document.objects.get(sha256=sha256))
             return Response({'sha256': sha256, 'created': False}, status=200)
         stream = request.stream
         if stream is None:
@@ -184,3 +192,120 @@ class DocumentDetailView(APIView):
             return Response({'error': 'not_found'}, status=404)
         doc.my_files = list(my_item_files(request.user, doc))
         return Response(DocumentSerializer(doc).data)
+
+
+# ── sources and sync (S2) ────────────────────────────────────────────────────
+
+#: Sync protocol versions this server takes; the client sends X-PMSync-Version.
+SYNC_PROTOCOLS = (1,)
+#: A whole library's snapshot is a few MB gzipped (11k items); these bound a bad one.
+SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
+SNAPSHOT_MAX_JSON = 512 * 1024 * 1024
+
+
+def source_json(s: Source) -> dict:
+    return {'id': s.id, 'kind': s.kind, 'name': s.name, 'external_id': s.external_id,
+            'source_version': s.source_version, 'last_snapshot_at': s.last_snapshot_at}
+
+
+def my_source(request, source_id: int) -> Source | None:
+    return Source.objects.filter(pk=source_id, user=request.user).first()
+
+
+class SourceListView(APIView):
+    """GET my sources; POST {"kind": "zotero"|"directory", "name", "external_id"} to
+    register one. Registering the same (kind, external_id) again returns it (200)."""
+
+    parser_classes = [JSONParser]
+
+    def get(self, request):
+        return Response([source_json(s) for s in request.user.sources.order_by('id')])
+
+    def post(self, request):
+        kind = request.data.get('kind')
+        name = (request.data.get('name') or '').strip()[:255]
+        external_id = (request.data.get('external_id') or '').strip()[:255]
+        if kind not in (Source.ZOTERO, Source.DIRECTORY):
+            return Response({'error': 'bad_kind', 'detail': 'kind is zotero or directory'}, status=400)
+        if not name or not external_id:
+            return Response({'error': 'bad_request', 'detail': 'name and external_id are required'}, status=400)
+        source, created = Source.objects.get_or_create(
+            user=request.user, kind=kind, external_id=external_id, defaults={'name': name})
+        if not created and source.name != name:
+            source.name = name
+            source.save(update_fields=['name'])
+        return Response(source_json(source), status=201 if created else 200)
+
+
+class SnapshotView(APIView):
+    """PUT the source's whole snapshot (JSON, gzip allowed). One transaction; the
+    answer is a summary plus the files whose bytes the server still lacks."""
+
+    parser_classes = []
+
+    def put(self, request, source_id: int):
+        version = request.headers.get('X-PMSync-Version', '')
+        if not version.isdigit() or int(version) not in SYNC_PROTOCOLS:
+            return Response({'error': 'sync_version',
+                             'detail': f'this server takes sync protocol {", ".join(map(str, SYNC_PROTOCOLS))}; '
+                                       'update PaperMeister Sync',
+                             'accepted': list(SYNC_PROTOCOLS)}, status=426)
+        source = my_source(request, source_id)
+        if source is None:
+            return Response({'error': 'not_found'}, status=404)
+        if source.kind == Source.UPLOAD:
+            return Response({'error': 'bad_source', 'detail': 'uploads are not synced'}, status=400)
+        try:
+            payload = read_json_body(request)
+            summary = apply_snapshot(source, payload)
+        except SnapshotError as exc:
+            return Response({'error': exc.code, 'detail': str(exc), **exc.extra}, status=exc.status)
+        return Response(summary)
+
+
+def read_json_body(request):
+    stream = request.stream
+    raw = stream.read(SNAPSHOT_MAX_BYTES + 1) if stream is not None else b''
+    if len(raw) > SNAPSHOT_MAX_BYTES:
+        raise SnapshotError('too_large', f'snapshot over {SNAPSHOT_MAX_BYTES} bytes', status=413)
+    if request.headers.get('Content-Encoding', '').lower() == 'gzip':
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                raw = gz.read(SNAPSHOT_MAX_JSON + 1)
+        except OSError as exc:
+            raise SnapshotError('bad_snapshot', f'not gzip: {exc}') from exc
+        if len(raw) > SNAPSHOT_MAX_JSON:
+            raise SnapshotError('too_large', 'snapshot too large once unpacked', status=413)
+    try:
+        return json.loads(raw or b'null')
+    except ValueError as exc:
+        raise SnapshotError('bad_snapshot', f'not JSON: {exc}') from exc
+
+
+class SourceStatusView(APIView):
+    """Counts for one of my sources. Stage progress joins in S3."""
+
+    def get(self, request, source_id: int):
+        source = my_source(request, source_id)
+        if source is None:
+            return Response({'error': 'not_found'}, status=404)
+        items = Item.objects.filter(source=source).live()
+        files = ItemFile.objects.filter(item__in=items)
+        return Response({**source_json(source),
+                         'items': items.count(),
+                         'collections': Collection.objects.filter(source=source, removed_at=None).count(),
+                         'files': files.count(), 'files_on_server': files.exclude(document=None).count(),
+                         'missing': missing_files(source)})
+
+
+class CollectionListView(APIView):
+    """GET ?source=<id>: my collection tree, flat (each with its parent's key)."""
+
+    def get(self, request):
+        source_id = request.query_params.get('source', '')
+        if not source_id.isdigit() or (source := my_source(request, int(source_id))) is None:
+            return Response({'error': 'not_found', 'detail': 'source=<one of my source ids>'}, status=404)
+        rows = (Collection.objects.filter(source=source, removed_at=None)
+                .select_related('parent').order_by('name'))
+        return Response([{'key': c.key, 'name': c.name, 'parent': c.parent.key if c.parent else None,
+                          'items': c.items.live().count()} for c in rows])

@@ -1,0 +1,232 @@
+"""PUT /sources/{id}/snapshot — the server half of S2's finish line."""
+import gzip
+import hashlib
+import json
+
+import pytest
+
+from library.models import Collection, Document, Item, ItemFile
+
+from .conftest import make_pdf, sha256
+
+pytestmark = pytest.mark.django_db
+
+SYNC = {'X-PMSync-Version': '1'}
+
+
+@pytest.fixture
+def sync(client):
+    class Sync:
+        def __init__(self, user_id):
+            self.h = {'X-PM-User': user_id}
+
+        def source(self, kind='directory', name='Papers', external_id='host:/papers'):
+            resp = client.post('/api/v1/sources', {'kind': kind, 'name': name, 'external_id': external_id},
+                               content_type='application/json', headers=self.h)
+            assert resp.status_code in (200, 201), resp.content
+            return resp.json()['id']
+
+        def snapshot(self, source_id, snap, *, status=200, headers=None, gz=False):
+            body = json.dumps(snap).encode()
+            h = {**self.h, **SYNC, **(headers or {})}
+            if gz:
+                body = gzip.compress(body)
+                h['Content-Encoding'] = 'gzip'
+            resp = client.put(f'/api/v1/sources/{source_id}/snapshot', body,
+                              content_type='application/json', headers=h)
+            assert resp.status_code == status, resp.content
+            return resp.json()
+
+        def put_blob(self, pdf):
+            return client.put(f'/api/v1/blobs/{sha256(pdf)}', pdf, content_type='application/pdf', headers=self.h)
+
+        def get(self, path):
+            return client.get(path, headers=self.h).json()
+
+    return Sync
+
+
+def folder_item(path, pdf, *, collection=None, md5_only=False):
+    f = {'key': path, 'filename': path.rsplit('/', 1)[-1], 'size': len(pdf)}
+    if md5_only:
+        f['md5'] = hashlib.md5(pdf).hexdigest()   # noqa: S324 — Zotero's attachment hash
+    else:
+        f['sha256'] = sha256(pdf)
+    return {'key': path, 'title': '', 'collections': [collection] if collection else [], 'files': [f]}
+
+
+def test_first_sync_lists_missing_files_then_a_second_sync_uploads_nothing(sync, users, data_dir):
+    a, b = make_pdf(1, 'a'), make_pdf(2, 'b')
+    s = sync('alice')
+    src = s.source()
+    snap = {'source_version': 'dir:1', 'collections': [{'key': 'Trilobites', 'name': 'Trilobites'}],
+            'items': [folder_item('Trilobites/a.pdf', a, collection='Trilobites'), folder_item('b.pdf', b)]}
+    first = s.snapshot(src, snap)
+    assert first['items']['added'] == 2 and first['collections']['added'] == 1
+    assert {m['sha256'] for m in first['missing']} == {sha256(a), sha256(b)}
+
+    for pdf in (a, b):
+        assert s.put_blob(pdf).status_code == 201
+    assert ItemFile.objects.filter(document=None).count() == 0      # the uploads attached
+
+    second = s.snapshot(src, snap)
+    assert second['missing'] == []
+    assert second['items'] == {'added': 0, 'updated': 0, 'removed': 0, 'revived': 0, 'unchanged': 2}
+    assert s.get('/api/v1/documents?scope=mine')['count'] == 2
+
+
+def test_moving_or_renaming_a_file_keeps_its_document(sync, users, data_dir):
+    pdf = make_pdf(1, 'moved')
+    s = sync('alice')
+    src = s.source()
+    s.snapshot(src, {'items': [folder_item('old/name.pdf', pdf)]})
+    s.put_blob(pdf)
+    doc_id = Document.objects.get().pk
+
+    out = s.snapshot(src, {'items': [folder_item('new/Renamed.pdf', pdf)]})
+    assert out['missing'] == [] and out['files']['linked'] == 1
+    assert out['items']['added'] == 1 and out['items']['removed'] == 1
+    assert Document.objects.get().pk == doc_id and Document.objects.count() == 1
+    assert ItemFile.objects.get(item__removed_at=None).document_id == doc_id
+
+
+def test_a_collection_removed_at_the_source_disappears(sync, users, data_dir):
+    pdf = make_pdf(1, 'c')
+    s = sync('alice')
+    src = s.source(kind='zotero', name='My Zotero', external_id='users/1')
+    colls = [{'key': 'AAAA1111', 'name': 'Cambrian'}, {'key': 'BBBB2222', 'name': 'Sub', 'parent': 'AAAA1111'}]
+    item = folder_item('ITEM0001', pdf, collection='BBBB2222')
+    s.snapshot(src, {'collections': colls, 'items': [item]})
+    assert [c['name'] for c in s.get(f'/api/v1/collections?source={src}')] == ['Cambrian', 'Sub']
+    assert Collection.objects.get(key='BBBB2222').parent.key == 'AAAA1111'
+
+    item['collections'] = []
+    out = s.snapshot(src, {'collections': colls[:1], 'items': [item]})
+    assert out['collections']['removed'] == 1
+    assert [c['name'] for c in s.get(f'/api/v1/collections?source={src}')] == ['Cambrian']
+
+    out = s.snapshot(src, {'collections': colls, 'items': [item]})        # and back
+    assert out['collections']['revived'] == 1
+
+
+def test_a_file_known_by_md5_links_to_a_document_the_server_has(sync, users, data_dir):
+    pdf = make_pdf(1, 'md5')
+    sync('bob').put_blob(pdf)                                      # someone already brought it
+    s = sync('alice')
+    out = s.snapshot(s.source(kind='zotero', external_id='users/2'), {'items': [folder_item('K1', pdf, md5_only=True)]})
+    assert out['missing'] == [] and out['files']['linked'] == 1
+    assert ItemFile.objects.get().sha256 == sha256(pdf)
+
+
+def test_a_file_known_by_md5_attaches_when_its_bytes_arrive(sync, users, data_dir):
+    pdf = make_pdf(1, 'md5-later')
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/3')
+    out = s.snapshot(src, {'items': [folder_item('K2', pdf, md5_only=True)]})
+    assert [m['md5'] for m in out['missing']] == [hashlib.md5(pdf).hexdigest()]  # noqa: S324
+    s.put_blob(pdf)
+    assert ItemFile.objects.get().document is not None
+    assert s.snapshot(src, {'items': [folder_item('K2', pdf, md5_only=True)]})['missing'] == []
+
+
+def test_zotero_bibliography_shows_in_the_all_list(sync, users, data_dir):
+    pdf = make_pdf(1, 'biblio')
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/4')
+    item = folder_item('K3', pdf) | {'title': 'Trilobites of Korea', 'year': 2020, 'journal': 'J. Paleo',
+                                     'creators': [{'lastName': 'Kim', 'firstName': 'J.'}]}
+    s.snapshot(src, {'items': [item]})
+    s.put_blob(pdf)
+    row = s.get('/api/v1/documents?scope=all')['results'][0]
+    assert (row['title'], row['authors'], row['year'], row['display_source']) == \
+        ('Trilobites of Korea', 'Kim, J.', '2020', 'item')
+
+    item['title'] = 'Cambrian trilobites of Korea'
+    s.snapshot(src, {'items': [item]})
+    assert s.get('/api/v1/documents?scope=all')['results'][0]['title'] == 'Cambrian trilobites of Korea'
+
+
+def test_trashed_items_leave_mine(sync, users, data_dir):
+    pdf = make_pdf(1, 'trash')
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/5')
+    item = folder_item('K4', pdf)
+    s.snapshot(src, {'items': [item]})
+    s.put_blob(pdf)
+    out = s.snapshot(src, {'items': [item | {'trashed': True}]})
+    assert out['items']['removed'] == 1
+    assert s.get('/api/v1/documents?scope=mine')['count'] == 0
+
+
+def test_removing_most_of_a_source_needs_allow_mass_removal(sync, users, data_dir):
+    s = sync('alice')
+    src = s.source()
+    pdfs = [make_pdf(1, f'm{i}') for i in range(8)]
+    s.snapshot(src, {'items': [folder_item(f'p{i}.pdf', p) for i, p in enumerate(pdfs)]})
+
+    refused = s.snapshot(src, {'items': [folder_item('p0.pdf', pdfs[0])]}, status=409)
+    assert refused['error'] == 'mass_removal' and (refused['removing'], refused['live']) == (7, 8)
+    assert Item.objects.live().count() == 8                       # nothing changed
+
+    out = s.snapshot(src, {'items': [folder_item('p0.pdf', pdfs[0])], 'allow_mass_removal': True})
+    assert out['items']['removed'] == 7
+
+
+def test_a_few_removals_from_a_small_source_pass(sync, users, data_dir):
+    s = sync('alice')
+    src = s.source()
+    pdfs = [make_pdf(1, f's{i}') for i in range(4)]
+    s.snapshot(src, {'items': [folder_item(f'p{i}.pdf', p) for i, p in enumerate(pdfs)]})
+    assert s.snapshot(src, {'items': []})['items']['removed'] == 4
+
+
+def test_gzip_body(sync, users, data_dir):
+    s = sync('alice')
+    out = s.snapshot(s.source(), {'items': [folder_item('g.pdf', make_pdf(1, 'gz'))]}, gz=True)
+    assert out['items']['added'] == 1
+
+
+@pytest.mark.parametrize('snap', [
+    [],
+    {'items': [{'title': 'no key'}]},
+    {'items': [{'key': 'a'}, {'key': 'a'}]},
+    {'collections': [{'key': 'c', 'parent': 'nowhere'}]},
+    {'items': [{'key': 'a', 'collections': ['nowhere']}]},
+    {'items': [{'key': 'a', 'files': [{'key': 'f', 'sha256': 'xyz'}]}]},
+    {'items': [{'key': 'a', 'files': [{'key': 'f', 'size': -1}]}]},
+])
+def test_a_malformed_snapshot_is_refused_whole(sync, users, data_dir, snap):
+    s = sync('alice')
+    assert s.snapshot(s.source(), snap, status=400)['error'] == 'bad_snapshot'
+    assert Item.objects.count() == 0
+
+
+def test_an_old_or_missing_sync_version_is_told_what_to_get(sync, users, data_dir, client):
+    s = sync('alice')
+    src = s.source()
+    resp = client.put(f'/api/v1/sources/{src}/snapshot', b'{}', content_type='application/json',
+                      headers={'X-PM-User': 'alice'})
+    assert resp.status_code == 426 and resp.json()['accepted'] == [1]
+
+
+def test_only_my_own_non_upload_sources_take_snapshots(sync, users, data_dir):
+    src = sync('alice').source()
+    sync('bob').snapshot(src, {}, status=404)
+    upload_src = sync('alice').get('/api/v1/me')['sources'][0]
+    assert upload_src['kind'] == 'upload'
+    sync('alice').snapshot(upload_src['id'], {}, status=400)
+
+
+def test_registering_a_source_twice_returns_the_same_one(sync, users):
+    s = sync('alice')
+    assert s.source(name='A') == s.source(name='B')
+    assert [x['name'] for x in s.get('/api/v1/sources') if x['kind'] == 'directory'] == ['B']
+
+
+def test_source_status_counts(sync, users, data_dir):
+    s = sync('alice')
+    src = s.source()
+    a = make_pdf(1, 'st')
+    s.snapshot(src, {'collections': [{'key': 'x', 'name': 'x'}], 'items': [folder_item('x/a.pdf', a, collection='x')]})
+    st = s.get(f'/api/v1/sources/{src}/status')
+    assert (st['items'], st['collections'], st['files'], st['files_on_server'], len(st['missing'])) == (1, 1, 1, 0, 1)
