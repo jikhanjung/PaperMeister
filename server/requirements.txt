@@ -1,7 +1,7 @@
 # PaperMeister Server — runtime dependencies (the Docker image installs requirements.lock).
 # No PyQt6 and no peewee: the server imports only the Qt-free, ORM-free parts of
 # papermeister/ (devlog 20261207_P01, "코어 나눠 쓰기"). Lock with `make lock`.
-Django>=5.2,<5.3          # LTS
+Django>=6.1.4,<6.2          # LTS
 djangorestframework>=3.16
 gunicorn>=23
 whitenoise>=6.9
