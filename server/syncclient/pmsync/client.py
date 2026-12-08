@@ -11,9 +11,9 @@ from . import PROTOCOL, __version__
 class ServerError(RuntimeError):
     def __init__(self, status: int, body):
         self.status, self.body = status, body
-        detail = body.get('detail') if isinstance(body, dict) else str(body)[:300]
-        code = body.get('error') if isinstance(body, dict) else ''
-        super().__init__(f'{status} {code}: {detail}'.strip())
+        detail = (body.get('detail') or '') if isinstance(body, dict) else str(body)[:300]
+        code = (body.get('error') or '') if isinstance(body, dict) else ''
+        super().__init__(f'{status}{" " + code if code else ""}: {detail}')
 
     @property
     def code(self) -> str:

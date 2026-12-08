@@ -91,5 +91,12 @@ def test_dry_run_changes_nothing(pmsync, papers, capsys):
 def test_an_unknown_id_cannot_log_in(live_server, transactional_db, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('PMSYNC_CONFIG_DIR', str(tmp_path / 'cfg'))
     assert main(['login', '--server', live_server.url, '--user', 'nobody']) == 1
-    assert '401' in capsys.readouterr().err
+    assert 'server: 401: unknown user ID' in capsys.readouterr().err
     assert not (tmp_path / 'cfg' / 'preferences.json').exists()
+
+
+def test_an_unreachable_server_is_one_line_not_a_traceback(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('PMSYNC_CONFIG_DIR', str(tmp_path / 'cfg'))
+    assert main(['login', '--server', 'http://no-such-host.invalid', '--user', 'alice']) == 1
+    err = capsys.readouterr().err
+    assert err.startswith('cannot reach the server: ConnectionError') and 'Traceback' not in err

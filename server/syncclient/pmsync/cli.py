@@ -12,6 +12,8 @@ import logging
 import sys
 from pathlib import Path
 
+import requests
+
 from . import __version__, config
 from .client import Server, ServerError
 from .hashcache import HashCache
@@ -85,7 +87,7 @@ def cmd_sync(args, prefs):
                     print('  (re-run with --allow-mass-removal if that is really meant)', file=sys.stderr)
                 status = 1
                 continue
-            except (FileNotFoundError, ValueError) as exc:
+            except (FileNotFoundError, ValueError, requests.RequestException) as exc:
                 print(f'{src.name}: {exc}', file=sys.stderr)
                 status = 1
                 continue
@@ -154,3 +156,14 @@ def main(argv=None) -> int:
     except ServerError as exc:
         print(f'server: {exc}', file=sys.stderr)
         return 1
+    except requests.RequestException as exc:
+        # No server at that address, a name that doesn't resolve, a timeout: one line, not a traceback.
+        print(f'cannot reach the server: {type(exc).__name__}: {_reason(exc)}', file=sys.stderr)
+        return 1
+
+
+def _reason(exc: Exception) -> str:
+    inner = exc
+    while inner.__context__ is not None and inner.__context__ is not inner:
+        inner = inner.__context__
+    return str(inner)[:200]
