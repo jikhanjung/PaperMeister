@@ -12,5 +12,6 @@ urlpatterns = [
     path('sign-in', web.sign_in, name='sign-in'),
     path('sign-out', web.sign_out, name='sign-out'),
     path('api/v1/', include('library.urls')),
+    path('', include('library.web_urls')),
     path('admin/', admin.site.urls),
 ]

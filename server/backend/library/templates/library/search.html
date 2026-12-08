@@ -1,0 +1,29 @@
+{% extends "library/base.html" %}
+{% block title %}검색: {{ q }}{% endblock %}
+{% block style %}
+  .r { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  .r .t { font-size: 1.02rem; } .r .t a { color: var(--text); }
+  .r .sub { color: var(--muted); font-size: .85rem; }
+  .r .snip { font-size: .9rem; margin: .25rem 0 0 .5rem; color: #cbd5e1; }
+  .r .snip a { color: var(--muted); font-size: .8rem; margin-right: .4rem; }
+  .scope a { margin-right: .8rem; }
+{% endblock %}
+{% block main %}
+<div class="scope small">
+  <a href="?q={{ q|urlencode }}&scope=mine" {% if scope == 'mine' and not collection %}style="font-weight:600"{% endif %}>내 라이브러리</a>
+  <a href="?q={{ q|urlencode }}&scope=all" {% if scope == 'all' %}style="font-weight:600"{% endif %}>전체</a>
+  {% if collection %}<span>컬렉션 <b>{{ collection.name }}</b> 안에서</span>{% endif %}
+</div>
+{% if q %}
+  <p class="muted small">{{ results|length }}건{% if results|length == 100 %}(앞 100건){% endif %} · {{ took|floatformat:2 }}초</p>
+  {% for r in results %}
+  <div class="r">
+    <div class="t"><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:180 }}</a></div>
+    <div class="sub">{{ r.document.authors|truncatechars:120 }}{% if r.document.year %} · {{ r.document.year }}{% endif %}{% if r.document.journal %} · {{ r.document.journal|truncatechars:60 }}{% endif %}</div>
+    {% for s in r.snippets %}
+      <div class="snip"><a href="{% url 'web-document' r.document.sha256 %}?tab=text#pm-page-{{ s.page|add:-1 }}">p.{{ s.page }}</a>{{ s.html|safe }}</div>
+    {% empty %}<div class="snip muted">제목·저자에서 찾음</div>{% endfor %}
+  </div>
+  {% empty %}<p>찾은 문서가 없습니다.</p>{% endfor %}
+{% else %}<p class="muted">위 검색 칸에 낱말을 넣으세요. 구절은 "따옴표"로 묶습니다.</p>{% endif %}
+{% endblock %}

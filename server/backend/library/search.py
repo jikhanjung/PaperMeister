@@ -17,13 +17,19 @@ from .queries import visible_documents
 SNIPPETS_PER_DOCUMENT = 5
 
 
-def collection_documents(collection: Collection) -> set[int]:
-    """Documents of the live items in this collection and every one under it."""
+def subtree_ids(collection: Collection) -> set[int]:
+    """This collection and every live one under it."""
     ids, frontier = {collection.pk}, [collection.pk]
     while frontier:
         frontier = list(Collection.objects.filter(parent_id__in=frontier, removed_at__isnull=True)
                         .values_list('pk', flat=True))
         ids.update(frontier)
+    return ids
+
+
+def collection_documents(collection: Collection) -> set[int]:
+    """Documents of the live items in this collection and every one under it."""
+    ids = subtree_ids(collection)
     return set(ItemFile.objects.filter(item__collections__in=ids, item__trashed=False,
                                        item__removed_at__isnull=True, document__isnull=False)
                .values_list('document_id', flat=True))

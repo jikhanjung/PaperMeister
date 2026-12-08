@@ -39,8 +39,9 @@
   {% else %}
   <p><a href="{% url 'sign-in' %}">Sign in · 들어가기</a></p>
   {% endif %}
-  <p>문서 목록과 검색 화면은 다음 단계에 들어옵니다. 지금은 API(<code>/api/v1/</code>)로 올리고 볼 수 있습니다.<br>
-     Lists and search come in a later stage; for now the API takes uploads and lists documents.</p>
+  {% if user.is_authenticated %}<p><a href="{% url 'web-library' %}">내 라이브러리 열기 →</a> · <a href="{% url 'web-search' %}">검색</a> · <a href="{% url 'web-upload' %}">올리기</a></p>{% endif %}
+  <p>논문 PDF를 올리거나 PaperMeister Sync로 동기화하면 OCR을 거쳐 본문까지 검색됩니다.<br>
+     Upload PDFs or sync them with PaperMeister Sync; once OCR is done their full text is searchable.</p>
   <p><a href="{% url 'healthz' %}">healthz</a> · <a href="/">← paleolab</a></p>
 </main>
 </body>

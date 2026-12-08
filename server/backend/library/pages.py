@@ -1,0 +1,257 @@
+"""The web screens (S4, devlog 20261207_P01 "웹 화면"): list, search, document
+(Metadata · PDF · Text), upload, and the processing status for admins.
+
+Server-rendered Django templates, no JavaScript framework. What a page may show
+follows the API: every listed document for anyone signed in, one's own sources
+and collections only to oneself, orphan documents only to admins.
+"""
+import time
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db.models import Count, Prefetch
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from pipeline.models import StageRun, WorkerHeartbeat
+from pipeline.ocr_stage import enqueue, load_json
+
+from . import blobs
+from .blobs import BlobError, store
+from .display import format_creators
+from .documents import add_upload, document_for
+from .models import Collection, Document, Item, ItemFile, Source, Stage
+from .queries import ALL, MINE, my_item_files, visible_documents
+from .search import search, subtree_ids
+from .text_view import document_html, figure_crop, snippet_html
+
+PAGE_SIZE = 50
+TABS = ('metadata', 'pdf', 'text')
+PAUSE_NAME = 'pipeline.stop'      # the worker's pause file (pipeline_worker.PAUSE_NAME)
+
+
+def _visible(request, sha256: str) -> Document:
+    base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+    doc = base.filter(sha256=sha256.lower()).first()
+    if doc is None:
+        raise Http404('no such document')
+    return doc
+
+
+def _tree(user) -> list[dict]:
+    """My sources, each with its live collections as an indented list (depth-first, by name)."""
+    out = []
+    for source in Source.objects.filter(user=user).order_by('kind', 'name'):
+        colls = list(Collection.objects.filter(source=source, removed_at__isnull=True).order_by('name'))
+        children: dict = {}
+        for c in colls:
+            children.setdefault(c.parent_id, []).append(c)
+        flat = []
+
+        def walk(parent_id, depth, children=children, flat=flat):
+            for c in children.get(parent_id, []):
+                flat.append({'collection': c, 'depth': depth})
+                walk(c.pk, depth + 1)
+        walk(None, 0)
+        out.append({'source': source, 'collections': flat})
+    return out
+
+
+def _my_collection(request) -> Collection | None:
+    cid = request.GET.get('collection', '')
+    if not cid:
+        return None
+    c = Collection.objects.filter(pk=cid if cid.isdigit() else 0, source__user=request.user).first()
+    if c is None:
+        raise Http404('no such collection of yours')
+    return c
+
+
+# ── list ────────────────────────────────────────────────────────────────────
+
+@login_required
+@require_GET
+def library(request):
+    scope = request.GET.get('scope', MINE)
+    scope = scope if scope in (ALL, MINE) else MINE
+    collection = _my_collection(request) if scope == MINE else None
+    source_id = request.GET.get('source', '')
+    ctx = {'scope': scope, 'section': scope, 'collection': collection,
+           'tree': _tree(request.user) if scope == MINE else []}
+
+    if scope == MINE:
+        # My items — with my bibliography — rather than documents (P01 "표시 서지").
+        items = Item.objects.live().filter(source__user=request.user)
+        if collection is not None:
+            items = items.filter(collections__in=subtree_ids(collection)).distinct()
+        elif source_id.isdigit():
+            items = items.filter(source_id=int(source_id))
+            ctx['source_id'] = int(source_id)
+        items = items.order_by('title', 'pk').prefetch_related(
+            Prefetch('files', queryset=ItemFile.objects.select_related('document').order_by('key')))
+        page = Paginator(items, PAGE_SIZE).get_page(request.GET.get('page'))
+        ctx['rows'] = [{'item': it, 'creators': format_creators(it.creators_json),
+                        'docs': [f.document for f in it.files.all() if f.document]} for it in page]
+    else:
+        page = Paginator(visible_documents(request.user, ALL).order_by('title', 'pk'), PAGE_SIZE) \
+            .get_page(request.GET.get('page'))
+        ctx['documents'] = page
+    ctx['page'] = page
+    return render(request, 'library/list.html', ctx)
+
+
+# ── search ──────────────────────────────────────────────────────────────────
+
+@login_required
+@require_GET
+def search_page(request):
+    q = request.GET.get('q', '').strip()
+    scope = request.GET.get('scope', MINE)
+    scope = scope if scope in (ALL, MINE) else MINE
+    collection = _my_collection(request)
+    results, took = [], None
+    if q:
+        started = time.monotonic()
+        results = search(request.user, q, scope=scope, collection=collection, limit=100)
+        took = time.monotonic() - started
+        for r in results:
+            r['snippets'] = [{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']]
+    return render(request, 'library/search.html', {'q': q, 'scope': scope, 'section': scope, 'collection': collection,
+                                                   'results': results, 'took': took})
+
+
+# ── one document ────────────────────────────────────────────────────────────
+
+@login_required
+@require_GET
+def document(request, sha256: str):
+    doc = _visible(request, sha256)
+    tab = request.GET.get('tab', 'metadata')
+    tab = tab if tab in TABS else 'metadata'
+    ctx = {'doc': doc, 'tab': tab}
+    if tab == 'metadata':
+        mine = list(my_item_files(request.user, doc).prefetch_related('item__collections'))
+        ctx['my_items'] = [{'file': f, 'item': f.item, 'creators': format_creators(f.item.creators_json),
+                            'collections': [c.name for c in f.item.collections.all()]} for f in mine]
+        ctx['holders'] = (ItemFile.objects.filter(document=doc, item__trashed=False, item__removed_at__isnull=True)
+                          .values('item__source__user').distinct().count())
+        ctx['runs'] = list(StageRun.objects.filter(document=doc).order_by('stage'))
+    elif tab == 'text':
+        raw = load_json(doc)
+        if raw is not None:
+            prefix = reverse('web-figure', args=[doc.sha256, 0, 0, 0, 0, 1]).rsplit('/0/0/0/0/1', 1)[0] + '/'
+            ctx['text_html'], ctx['structured'] = document_html(doc, raw, prefix)
+    return render(request, 'library/document.html', ctx)
+
+
+@login_required
+@require_GET
+def document_pdf(request, sha256: str):
+    doc = _visible(request, sha256)
+    path = blobs.blob_path(doc.sha256)
+    if not path.exists():
+        raise Http404('the PDF is not on the server')
+    name = ''.join(c for c in (doc.title or doc.sha256)[:120] if c.isalnum() or c in ' -_.,()') or doc.sha256
+    response = FileResponse(open(path, 'rb'), content_type='application/pdf')   # noqa: SIM115 — FileResponse closes it
+    response['Content-Disposition'] = f'inline; filename="{name.strip()}.pdf"'
+    return response
+
+
+@login_required
+@require_GET
+def document_figure(request, sha256: str, page: int, x0: int, y0: int, x1: int, y1: int):
+    doc = _visible(request, sha256)
+    try:
+        path = figure_crop(doc.sha256, page, (x0, y0, x1, y1))
+    except (ValueError, IndexError, OSError) as exc:
+        raise Http404(str(exc)) from None
+    except Exception:  # noqa: BLE001 — PDFium refuses the page: no picture rather than an error page
+        raise Http404('cannot render this page') from None
+    response = FileResponse(open(path, 'rb'), content_type='image/png')   # noqa: SIM115
+    response['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
+# ── upload ──────────────────────────────────────────────────────────────────
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def upload(request):
+    error = ''
+    if request.method == 'POST':
+        f = request.FILES.get('file')
+        collection = (request.POST.get('collection') or '').strip()[:255]
+        if f is None:
+            error = 'PDF 파일을 고르세요.'
+        else:
+            try:
+                stored = store(f)
+            except BlobError as exc:
+                error = {'not_pdf': 'PDF가 아닙니다.', 'too_large': '파일이 너무 큽니다.',
+                         'empty': '빈 파일입니다.'}.get(exc.code, str(exc))
+            else:
+                doc, _ = document_for(stored, request.user, priority=StageRun.UPLOAD)
+                if doc.ocr_state != Stage.DONE:
+                    enqueue(doc, StageRun.UPLOAD)
+                add_upload(request.user, doc, f.name or 'upload.pdf', collection)
+                return redirect('web-document', sha256=doc.sha256)
+    return render(request, 'library/upload.html', {'error': error, 'section': 'upload',
+                                                   'max_mb': settings.PMSERVER_MAX_UPLOAD_BYTES // (1024 * 1024)},
+                  status=400 if error else 200)
+
+
+# ── processing status (admins) ──────────────────────────────────────────────
+
+def _pause_file() -> Path:
+    return Path(settings.PMSERVER_DATA_DIR) / PAUSE_NAME
+
+
+@staff_member_required(login_url='sign-in')
+@require_GET
+def status(request):
+    by_stage: dict = {}
+    for row in StageRun.objects.values('stage', 'state').annotate(n=Count('id')):
+        by_stage.setdefault(row['stage'], {})[row['state']] = row['n']
+    states = [s for s, _ in StageRun.STATES]
+    counts = [(stage, [c.get(s, 0) for s in states]) for stage, c in sorted(by_stage.items())]
+    beat = WorkerHeartbeat.objects.filter(name=WorkerHeartbeat.PIPELINE).first()
+    return render(request, 'library/status.html', {
+        'counts': counts, 'states': states, 'section': 'status',
+        'beat': beat, 'beat_age': (timezone.now() - beat.beat_at).total_seconds() if beat else None,
+        'paused': _pause_file().exists(),
+        'trouble': StageRun.objects.filter(state__in=[StageRun.FAILED, StageRun.GAVE_UP])
+                   .select_related('document').order_by('-updated_at')[:100],
+        'running': StageRun.objects.filter(state=StageRun.SUBMITTED).select_related('document').order_by('updated_at'),
+        'documents': Document.objects.count(),
+    })
+
+
+@staff_member_required(login_url='sign-in')
+@require_POST
+def status_pause(request):
+    flag = _pause_file()
+    if request.POST.get('pause') == '1':
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+    else:
+        flag.unlink(missing_ok=True)
+    return redirect('web-status')
+
+
+@staff_member_required(login_url='sign-in')
+@require_POST
+def status_retry(request, run_id: int):
+    StageRun.objects.filter(pk=run_id, state__in=[StageRun.FAILED, StageRun.GAVE_UP]).update(
+        state=StageRun.PENDING, attempts=0, error='', next_check_at=None, external_id='')
+    return redirect('web-status')
+
+
+@require_GET
+def robots(request):
+    return HttpResponse('User-agent: *\nDisallow: /\n', content_type='text/plain')

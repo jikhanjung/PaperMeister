@@ -1,0 +1,58 @@
+{% extends "library/base.html" %}
+{% block title %}{% if scope == 'all' %}전체{% else %}내 라이브러리{% endif %}{% endblock %}
+{% block style %}
+  .layout { display: grid; grid-template-columns: 17rem 1fr; gap: 1.25rem; }
+  .tree { font-size: .9rem; } .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
+  .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tree a.on { background: #12304f; }
+  td.t a { color: var(--text); } td.t .sub { color: var(--muted); font-size: .85rem; }
+  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+{% endblock %}
+{% block main %}
+<div class="{% if scope == 'mine' %}layout{% endif %}">
+  {% if scope == 'mine' %}
+  <aside class="tree">
+    <a href="?scope=mine" class="{% if not collection and not source_id %}on{% endif %}">전부</a>
+    {% for s in tree %}
+      <div class="src">{{ s.source.get_kind_display }} · <a style="display:inline" href="?scope=mine&source={{ s.source.pk }}" class="{% if source_id == s.source.pk %}on{% endif %}">{{ s.source.name }}</a></div>
+      {% for c in s.collections %}
+        <a href="?scope=mine&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth|add:1 }}em"
+           class="{% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}">{{ c.collection.name }}</a>
+      {% endfor %}
+    {% endfor %}
+  </aside>
+  {% endif %}
+  <section>
+    <h2 style="margin:.2rem 0 .8rem">{% if scope == 'all' %}전체 문서{% elif collection %}{{ collection.name }}{% else %}내 라이브러리{% endif %}
+      <span class="muted small">{{ page.paginator.count }}</span></h2>
+    <table>
+      <thead><tr><th>제목</th><th>연도</th><th>저널</th><th>처리</th></tr></thead>
+      <tbody>
+      {% if scope == 'all' %}
+        {% for doc in documents %}
+        <tr><td class="t"><a href="{% url 'web-document' doc.sha256 %}">{{ doc.title|default:doc.sha256|truncatechars:160 }}</a>
+              <div class="sub">{{ doc.authors|truncatechars:120 }}</div></td>
+            <td>{{ doc.year }}</td><td class="small">{{ doc.journal|truncatechars:60 }}</td>
+            <td>{% include "library/_stages.html" %}</td></tr>
+        {% endfor %}
+      {% else %}
+        {% for r in rows %}
+        <tr><td class="t">
+              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}">{{ r.item.title|default:r.item.key|truncatechars:160 }}</a>
+              {% else %}{{ r.item.title|default:r.item.key|truncatechars:160 }} <span class="badge">PDF 없음</span>{% endif %}
+              {% for d in r.docs|slice:"1:" %} <a class="small" href="{% url 'web-document' d.sha256 %}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}
+              <div class="sub">{{ r.creators|truncatechars:120 }}</div></td>
+            <td>{{ r.item.year }}</td><td class="small">{{ r.item.journal|truncatechars:60 }}</td>
+            <td>{% for doc in r.docs|slice:":1" %}{% include "library/_stages.html" %}{% endfor %}</td></tr>
+        {% endfor %}
+      {% endif %}
+      </tbody>
+    </table>
+    <div class="pager">
+      {% if page.has_previous %}<a href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.previous_page_number }}">← 이전</a>{% endif %}
+      <span class="muted">{{ page.number }} / {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?{% if scope %}scope={{ scope }}&{% endif %}{% if collection %}collection={{ collection.pk }}&{% endif %}{% if source_id %}source={{ source_id }}&{% endif %}page={{ page.next_page_number }}">다음 →</a>{% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

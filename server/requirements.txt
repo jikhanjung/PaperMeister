@@ -7,6 +7,10 @@ Django>=5.2.20,<5.3       # 5.2 LTS; Dependabot ignores majors
 djangorestframework>=3.18.3
 gunicorn>=27.0.1
 whitenoise>=6.12.0
+# the web screens (S4): OCR layout HTML is model output — sanitised with an allow-list;
+# the older OCR results are markdown
+nh3>=0.3.0
+Markdown>=3.8
 # used by the shared papermeister/ core
 requests>=2.34.2
 platformdirs>=4.14.9   # papermeister/paths.py

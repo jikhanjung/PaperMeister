@@ -1,0 +1,144 @@
+"""The web screens (library/pages.py)."""
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from library.models import Collection, Document
+from pipeline import ocr_stage
+from pipeline.models import StageRun
+
+from .conftest import make_pdf, sha256
+
+STRUCTURED = ('<div data-bbox="100 80 900 120" data-label="Section-Header"><h1>Systematic palaeontology</h1></div>'
+              '<div data-bbox="100 150 900 400" data-label="Text"><p>Agnostus pisiformis is common.</p>'
+              '<script>alert(1)</script><img src="http://evil/x.png" onerror="x()"></div>'
+              '<div data-bbox="100 450 900 800" data-label="Figure"><img alt="Plate 1"/></div>'
+              '<div data-bbox="100 810 900 850" data-label="Caption"><p>Figure 1. Agnostids.</p></div>')
+
+
+@pytest.fixture
+def web(client, users):
+    alice, bob = users
+
+    def as_(user):
+        client.force_login(user)
+        return client
+    return as_, alice, bob
+
+
+def put_doc(api, user, tag, raw=None, title='', collection=''):
+    data = make_pdf(1, tag)
+    api(user).post('/api/v1/uploads', {'file': SimpleUploadedFile(f'{tag}.pdf', data, 'application/pdf'),
+                                       'collection': collection})
+    doc = Document.objects.get(sha256=sha256(data))
+    if raw is not None:
+        ocr_stage.write_json(doc, raw)
+        ocr_stage.save_passages(doc, raw, source='test')
+    if title:
+        Document.objects.filter(pk=doc.pk).update(title=title)
+    return Document.objects.get(pk=doc.pk), data
+
+
+def test_every_screen_needs_sign_in(data_dir, client, db):
+    for path in ('/library', '/search?q=x', '/upload', '/d/' + 'a' * 64, '/status'):
+        r = client.get(path)
+        assert r.status_code == 302 and '/sign-in' in r['Location'], path
+
+
+def test_my_library_lists_my_items_and_narrows_by_collection(data_dir, web, api):
+    as_, alice, bob = web
+    a, _ = put_doc(api, 'alice', 'a', collection='Trilobites')
+    put_doc(api, 'alice', 'b')
+    c, _ = put_doc(api, 'bob', 'c')
+    page = as_(alice).get('/library').content.decode()
+    assert 'Trilobites' in page and page.count('href="/d/') == 2 and c.sha256 not in page
+    coll = Collection.objects.get(name='Trilobites').pk
+    narrowed = as_(alice).get(f'/library?scope=mine&collection={coll}').content.decode()
+    assert narrowed.count('href="/d/') == 1 and a.sha256 in narrowed
+    everyone = as_(alice).get('/library?scope=all').content.decode()
+    assert c.sha256 in everyone and everyone.count('href="/d/') == 3
+    assert as_(bob).get(f'/library?scope=mine&collection={coll}').status_code == 404
+
+
+def test_search_shows_clean_marked_snippets(data_dir, web, api):
+    as_, alice, _ = web
+    doc, _ = put_doc(api, 'alice', 's', {'pages': [{'page': 0, 'markdown': STRUCTURED}]})
+    page = as_(alice).get('/search', {'q': 'agnostus'}).content.decode()
+    assert doc.sha256 in page and '<mark>Agnostus</mark>' in page
+    assert 'data-bbox' not in page and '<script>' not in page
+    assert '?tab=text#pm-page-0' in page
+
+
+def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):
+    as_, alice, _ = web
+    doc, _ = put_doc(api, 'alice', 't', {'pages': [{'page': 0, 'markdown': STRUCTURED}]})
+    page = as_(alice).get(f'/d/{doc.sha256}?tab=text').content.decode()
+    assert '<h2 class="pm-section">Systematic palaeontology</h2>' in page
+    assert 'alert(1)' not in page and '<script' not in page
+    assert 'http://evil' not in page and 'onerror' not in page
+    fig = f'/d/{doc.sha256}/fig/0/100/450/900/800'
+    assert f'src="{fig}"' in page
+    r = as_(alice).get(fig)
+    assert r.status_code == 200 and r['Content-Type'] == 'image/png'
+    png = b''.join(r.streaming_content)
+    assert png.startswith(b'\x89PNG')
+    assert as_(alice).get(f'/d/{doc.sha256}/fig/0/900/450/100/800').status_code == 404   # bad box
+
+
+def test_the_text_tab_renders_older_markdown_ocr(data_dir, web, api):
+    as_, alice, _ = web
+    doc, _ = put_doc(api, 'alice', 'm', {'pages': [{'page': 0, 'markdown': '# Title\n\nSome *older* OCR text here.'}]})
+    page = as_(alice).get(f'/d/{doc.sha256}?tab=text').content.decode()
+    assert '<em>older</em>' in page and '예전 형식' in page
+
+
+def test_metadata_pdf_and_who_may_see_what(data_dir, web, api):
+    as_, alice, bob = web
+    doc, data = put_doc(api, 'bob', 'p', title='A Cambrian paper')
+    meta = as_(alice).get(f'/d/{doc.sha256}').content.decode()      # bob's, in "all": visible
+    assert 'A Cambrian paper' in meta and '내 항목' not in meta
+    assert '내 항목' in as_(bob).get(f'/d/{doc.sha256}').content.decode()
+    r = as_(alice).get(f'/d/{doc.sha256}/pdf')
+    assert r.status_code == 200 and b''.join(r.streaming_content) == data
+    assert r['Content-Disposition'].startswith('inline; filename="A Cambrian paper.pdf"')
+    orphan = make_pdf(1, 'orphan')
+    api('alice').put(f'/api/v1/blobs/{sha256(orphan)}', orphan)             # no item points at it
+    assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 404
+    alice.is_staff = True
+    alice.save()
+    assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 200
+
+
+def test_upload_page(data_dir, web):
+    as_, alice, _ = web
+    data = make_pdf(1, 'web-up')
+    r = as_(alice).post('/upload', {'file': SimpleUploadedFile('Kim 2020.pdf', data, 'application/pdf'),
+                                    'collection': 'New'})
+    assert r.status_code == 302 and r['Location'].endswith(sha256(data))
+    run = StageRun.objects.get(document__sha256=sha256(data))
+    assert run.priority == StageRun.UPLOAD
+    bad = as_(alice).post('/upload', {'file': SimpleUploadedFile('x.pdf', b'hello', 'application/pdf')})
+    assert bad.status_code == 400 and 'PDF가 아닙니다' in bad.content.decode()
+
+
+def test_the_status_page_is_for_admins_and_pauses_and_retries(data_dir, web, api, settings):
+    as_, alice, bob = web
+    doc, _ = put_doc(api, 'alice', 'st')
+    StageRun.objects.filter(document=doc).update(state='gave_up', attempts=3, error='boom')
+    assert as_(bob).get('/status').status_code == 302
+    alice.is_staff = True
+    alice.save()
+    page = as_(alice).get('/status').content.decode()
+    assert 'boom' in page and 'heartbeat 없음' in page
+    as_(alice).post('/status/pause', {'pause': '1'})
+    assert (settings.PMSERVER_DATA_DIR / 'pipeline.stop').exists()
+    as_(alice).post('/status/pause', {'pause': '0'})
+    assert not (settings.PMSERVER_DATA_DIR / 'pipeline.stop').exists()
+    run = StageRun.objects.get(document=doc)
+    as_(alice).post(f'/status/retry/{run.pk}')
+    run.refresh_from_db()
+    assert (run.state, run.attempts, run.error) == ('pending', 0, '')
+    assert as_(bob).post(f'/status/retry/{run.pk}').status_code == 302      # not an admin: sent to sign in
+
+
+def test_robots(client, db):
+    assert 'Disallow: /' in client.get('/robots.txt').content.decode()

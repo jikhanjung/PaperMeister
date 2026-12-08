@@ -1,0 +1,76 @@
+{% extends "library/base.html" %}
+{% block title %}{{ doc.title|default:doc.sha256|truncatechars:80 }}{% endblock %}
+{% block style %}
+  h1 { font-size: 1.3rem; margin: .2rem 0 .2rem; }
+  .tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0; }
+  .tabs a { padding: .4rem .9rem; color: var(--muted); border: 1px solid transparent; border-bottom: 0; border-radius: .35rem .35rem 0 0; }
+  .tabs a.on { color: var(--text); border-color: var(--line); background: var(--panel); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .9rem 1rem; margin-bottom: 1rem; }
+  .card h3 { margin: 0 0 .6rem; font-size: .95rem; color: var(--muted); font-weight: 500; }
+  iframe.pdf { width: 100%; height: calc(100vh - 12rem); border: 1px solid var(--line); border-radius: .35rem; background: #fff; }
+  .text { max-width: 820px; font-family: Georgia, 'Noto Serif KR', serif; font-size: 1.02rem; line-height: 1.65; }
+  .text .pm-page-mark { font-family: system-ui, sans-serif; color: var(--muted); font-size: .78rem; border-top: 1px dashed var(--line);
+                        margin: 1.6rem 0 .6rem; padding-top: .2rem; }
+  .text h2.pm-section, .text h1, .text h2, .text h3 { font-family: system-ui, sans-serif; font-size: 1.1rem; margin: 1.2rem 0 .4rem; }
+  .text .pm-caption { font-size: .9rem; color: #cbd5e1; margin: .3rem 0 1rem; }
+  .text .pm-figure { margin: .8rem 0 .3rem; } .text .pm-figure img { max-width: 100%; height: auto; background: #fff; }
+  .text .pm-missing-figure { color: var(--muted); font-style: italic; }
+  .text table { font-size: .88rem; margin: .6rem 0; } .text td, .text th { border: 1px solid var(--line); }
+{% endblock %}
+{% block main %}
+<h1>{{ doc.title|default:doc.sha256 }}</h1>
+<div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
+<div class="tabs">
+  <a href="?tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
+  <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
+  <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
+</div>
+
+{% if tab == 'metadata' %}
+  <div class="card"><h3>서지 (전체 보기에 쓰는 것 · {{ doc.display_source|default:"—" }})</h3>
+    <dl class="kv">
+      <dt>제목</dt><dd>{{ doc.title|default:"—" }}</dd>
+      <dt>저자</dt><dd>{{ doc.authors|default:"—" }}</dd>
+      <dt>연도</dt><dd>{{ doc.year|default:"—" }}</dd>
+      <dt>저널</dt><dd>{{ doc.journal|default:"—" }}</dd>
+      <dt>DOI</dt><dd>{% if doc.doi %}<a href="https://doi.org/{{ doc.doi }}" rel="noreferrer">{{ doc.doi }}</a>{% else %}—{% endif %}</dd>
+    </dl></div>
+  {% for m in my_items %}
+  <div class="card"><h3>내 항목 · {{ m.item.source.name }}</h3>
+    <dl class="kv">
+      <dt>제목</dt><dd>{{ m.item.title|default:"—" }}</dd>
+      <dt>저자</dt><dd>{{ m.creators|default:"—" }}</dd>
+      <dt>연도 · 저널</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>
+      <dt>컬렉션</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
+      <dt>파일</dt><dd>{{ m.file.filename }}</dd>
+      <dt>상태</dt><dd>{% if m.item.trashed %}<span class="bad">휴지통</span>{% elif m.item.removed_at %}<span class="bad">소스에서 사라짐</span>{% else %}<span class="ok">살아 있음</span>{% endif %}</dd>
+    </dl></div>
+  {% endfor %}
+  <div class="card"><h3>처리</h3>
+    <table>
+      <tr><th>단계</th><th>상태</th><th>결과 출처</th><th>시도</th><th>오류</th><th>바뀐 때</th></tr>
+      {% for r in runs %}<tr><td>{{ r.get_stage_display }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span></td>
+        <td>{{ r.source|default:"—" }}</td><td>{{ r.attempts }}</td><td class="small">{{ r.error|default:"" }}</td>
+        <td class="small">{{ r.updated_at|date:"Y-m-d H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="6" class="muted">아직 없음</td></tr>{% endfor %}
+    </table>
+    <p class="muted small" style="margin:.6rem 0 0">Info · References · Figures는 다음 단계(S6–S8)에서 들어옵니다.</p></div>
+  <div class="card"><h3>파일</h3>
+    <dl class="kv">
+      <dt>sha256</dt><dd class="small">{{ doc.sha256 }}</dd>
+      <dt>크기 · 쪽</dt><dd>{{ doc.size|filesizeformat }} · {{ doc.page_count|default:"?" }}쪽{% if doc.encrypted %} · <span class="bad">암호</span>{% endif %}</dd>
+      <dt>가진 사람</dt><dd>{{ holders }}명</dd>
+      <dt>들어온 때</dt><dd>{{ doc.created_at|date:"Y-m-d H:i" }}</dd>
+    </dl></div>
+{% elif tab == 'pdf' %}
+  <p class="small"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">새 창으로 열기</a></p>
+  <iframe class="pdf" src="{% url 'web-pdf' doc.sha256 %}" title="PDF"></iframe>
+{% else %}
+  {% if text_html %}
+    {% if not structured %}<p class="muted small">이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다.</p>{% endif %}
+    <div class="text">{{ text_html|safe }}</div>
+  {% else %}
+    <p class="muted">아직 OCR 결과가 없습니다 ({{ doc.ocr_state }}).</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

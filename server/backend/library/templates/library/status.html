@@ -1,0 +1,33 @@
+{% extends "library/base.html" %}
+{% block title %}처리 현황{% endblock %}
+{% block main %}
+<h2>처리 현황</h2>
+<div style="display:flex;gap:2rem;flex-wrap:wrap;align-items:flex-start">
+  <div>
+    <h3 class="muted" style="font-weight:500">워커</h3>
+    {% if beat %}
+      <p><span class="{% if beat.state == 'running' and beat_age < 120 %}ok{% elif beat.state == 'paused' %}warn{% else %}bad{% endif %}">{{ beat.state }}</span>
+        · {{ beat_age|floatformat:0 }}초 전 · {{ beat.version }}</p>
+    {% else %}<p class="bad">heartbeat 없음</p>{% endif %}
+    <form method="post" action="{% url 'web-status-pause' %}">{% csrf_token %}
+      {% if paused %}<input type="hidden" name="pause" value="0"><button type="submit">다시 돌리기</button> <span class="warn">멈춤 중</span>
+      {% else %}<input type="hidden" name="pause" value="1"><button type="submit">멈추기</button>{% endif %}
+    </form>
+  </div>
+  <div>
+    <h3 class="muted" style="font-weight:500">단계별 (문서 {{ documents }})</h3>
+    <table><tr><th>단계</th>{% for s in states %}<th>{{ s }}</th>{% endfor %}</tr>
+      {% for stage, row in counts %}<tr><td>{{ stage }}</td>{% for n in row %}<td>{{ n }}</td>{% endfor %}</tr>{% endfor %}
+    </table>
+  </div>
+</div>
+<h3 class="muted" style="font-weight:500;margin-top:2rem">처리 중 ({{ running|length }})</h3>
+<table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:90 }}</a></td>
+  <td>{{ r.stage }}</td><td class="small">{{ r.external_id }}</td><td class="small">{{ r.updated_at|date:"m-d H:i" }}</td></tr>
+  {% empty %}<tr><td class="muted">없음</td></tr>{% endfor %}</table>
+<h3 class="muted" style="font-weight:500;margin-top:2rem">실패 · 포기 (최근 100)</h3>
+<table>{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|truncatechars:80 }}</a></td>
+  <td>{{ r.stage }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span> {{ r.attempts }}회</td><td class="small">{{ r.error|truncatechars:160 }}</td>
+  <td><form method="post" action="{% url 'web-status-retry' r.pk %}">{% csrf_token %}<button type="submit">다시</button></form></td></tr>
+  {% empty %}<tr><td class="muted">없음</td></tr>{% endfor %}</table>
+{% endblock %}
