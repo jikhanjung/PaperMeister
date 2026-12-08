@@ -2,7 +2,7 @@
 # No PyQt6 and no peewee: the server imports only the Qt-free, ORM-free parts of
 # papermeister/ (devlog 20261207_P01, "코어 나눠 쓰기"). Lock with `make lock`.
 Django>=5.2,<5.3          # LTS
-djangorestframework>=3.16
+djangorestframework>=3.18.3
 gunicorn>=23
 whitenoise>=6.9
 # used by the shared papermeister/ core
