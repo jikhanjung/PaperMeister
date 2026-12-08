@@ -33,6 +33,9 @@ class SourceConfig:
     library_id: str = ''          # zotero: user library id
     api_key: str = ''             # zotero
     zotero_dir: str = ''          # zotero: local data folder (storage/), optional
+    #: zotero: only these collections (keys or names) and everything under them;
+    #: empty = the whole library.
+    collections: list[str] = field(default_factory=list)
     server_id: int | None = None  # the server's id for this source, once registered
 
 

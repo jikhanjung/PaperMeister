@@ -2,7 +2,7 @@
 
   login --server URL --user ID         check the ID with the server and remember both
   add-folder PATH --name NAME          a folder as a source
-  add-zotero --library ID --key KEY --name NAME [--zotero-dir DIR]
+  add-zotero --library ID --key KEY --name NAME [--zotero-dir DIR] [--collection KEY_OR_NAME ...]
   sources                              list what is configured
   sync [--source NAME] [--dry-run] [--allow-mass-removal] [--workers N]
   status [--source NAME]               the server's counts for each source
@@ -49,14 +49,17 @@ def cmd_add_folder(args, prefs):
 
 def cmd_add_zotero(args, prefs):
     _add(prefs, config.SourceConfig(name=args.name, kind='zotero', library_id=args.library, api_key=args.key,
-                                    zotero_dir=str(Path(args.zotero_dir).expanduser()) if args.zotero_dir else ''))
+                                    zotero_dir=str(Path(args.zotero_dir).expanduser()) if args.zotero_dir else '',
+                                    collections=args.collection or []))
 
 
 def cmd_sources(args, prefs):
     if not prefs.sources:
         print('no sources')
     for s in prefs.sources:
-        where = s.path if s.kind == 'directory' else f'library {s.library_id}' + (f', {s.zotero_dir}' if s.zotero_dir else '')
+        where = s.path if s.kind == 'directory' else (
+            f'library {s.library_id}' + (f', {s.zotero_dir}' if s.zotero_dir else '')
+            + (f', collections {", ".join(s.collections)}' if s.collections else ''))
         print(f'{s.name}\t{s.kind}\t{where}\tserver id {s.server_id or "-"}')
 
 
@@ -82,7 +85,7 @@ def cmd_sync(args, prefs):
                     print('  (re-run with --allow-mass-removal if that is really meant)', file=sys.stderr)
                 status = 1
                 continue
-            except FileNotFoundError as exc:
+            except (FileNotFoundError, ValueError) as exc:
                 print(f'{src.name}: {exc}', file=sys.stderr)
                 status = 1
                 continue
@@ -132,6 +135,8 @@ def main(argv=None) -> int:
     s.add_argument('--key', required=True, help='Zotero API key')
     s.add_argument('--name', default='Zotero')
     s.add_argument('--zotero-dir', help='local Zotero data folder (with storage/), to skip downloads')
+    s.add_argument('--collection', action='append',
+                   help='only this collection (key or name) and those under it; repeat for more. Default: all')
     sub.add_parser('sources')
     s = sub.add_parser('sync')
     s.add_argument('--source')

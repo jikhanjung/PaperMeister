@@ -55,19 +55,18 @@ def ensure_registered(server: Server, cfg: SourceConfig) -> int:
 
 
 def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run: bool = False,
-                allow_mass_removal: bool = False, workers: int = 3, fetch=None) -> Report:
-    """`fetch(item_key, file_key) -> Path | None` gets bytes the scan has no local
-    copy of (Zotero's Web API); a directory source never needs it."""
+                allow_mass_removal: bool = False, workers: int = 3, **scan_kw) -> Report:
     report = Report(source=cfg.name, dry_run=dry_run)
-    scan = scan_source(cfg, cache)
+    scan = scan_source(cfg, cache, **scan_kw)
     report.items, report.skipped = len(scan.snapshot['items']), scan.skipped
 
     if dry_run:
-        files = [f for it in scan.snapshot['items'] for f in it['files']]
+        files = [f for it in scan.snapshot['items'] if not it.get('trashed') for f in it['files']]
         have = server.lookup(sha256=[f['sha256'] for f in files if f.get('sha256')],
                              md5=[f['md5'] for f in files if f.get('md5') and not f.get('sha256')])
         known = set(have['sha256']) | set(have['md5'])
-        report.would_upload = sum(1 for f in files if f.get('sha256') not in known and f.get('md5') not in known)
+        report.would_upload = sum(1 for f in files
+                                  if (f.get('sha256') or f.get('md5')) not in known)
         return report
 
     source_id = cfg.server_id or ensure_registered(server, cfg)
@@ -75,36 +74,45 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
     try:
         result = server.snapshot(source_id, snap)
     except ServerError as exc:
-        if exc.status == 404:       # registered under another ID or removed: register again
-            source_id = ensure_registered(server, cfg)
-            result = server.snapshot(source_id, snap)
-        else:
+        if exc.status != 404:
             raise
+        source_id = ensure_registered(server, cfg)     # registered under another ID, or removed
+        result = server.snapshot(source_id, snap)
     report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
 
-    jobs = []
-    seen = set()
+    # One job per distinct file content: the same bytes under two items go up once.
+    jobs, seen = [], set()
     for m in result['missing']:
-        path = scan.local.get((m['item'], m['key']))
-        if path is None and fetch is not None:
-            path = fetch(m['item'], m['key'])
-        if path is None:
+        ident = m['sha256'] or m['md5'] or f'{m["item"]}/{m["key"]}'
+        if ident in seen:
+            continue
+        seen.add(ident)
+        local = scan.local.get((m['item'], m['key']))
+        if local is None and scan.fetch is None:
             report.not_local.append(f'{m["item"]}/{m["filename"] or m["key"]}')
             continue
-        sha = m['sha256'] or cache.get(path)[0]
-        if sha not in seen:       # the same bytes under two items go up once
-            seen.add(sha)
-            jobs.append((sha, path))
+        jobs.append((m, local))
+
+    def upload(m: dict, local: Path | None) -> int:
+        path, fetched = local, False
+        if path is None:
+            path, fetched = scan.fetch(m['item'], m['key']), True
+        try:
+            sha = m['sha256'] or cache.get(path)[0]
+            server.put_blob(sha, path)
+            return path.stat().st_size
+        finally:
+            if fetched:
+                path.unlink(missing_ok=True)
 
     with ThreadPoolExecutor(max_workers=max(1, min(workers, 4))) as pool:
-        futures = {pool.submit(server.put_blob, sha, path): (sha, path) for sha, path in jobs}
+        futures = {pool.submit(upload, m, local): m for m, local in jobs}
         for fut in as_completed(futures):
-            sha, path = futures[fut]
+            m = futures[fut]
             try:
-                fut.result()
+                report.upload_bytes += fut.result()
                 report.uploaded += 1
-                report.upload_bytes += path.stat().st_size
-            except (ServerError, OSError) as exc:     # requests errors are OSErrors
-                report.failed.append(f'{path.name}: {exc}')
-                log.warning('upload failed: %s: %s', path, exc)
+            except Exception as exc:  # noqa: BLE001 — one bad file must not stop the rest; the next sync retries it
+                report.failed.append(f'{m["filename"] or m["key"]}: {exc}')
+                log.warning('upload failed: %s: %s', m['filename'] or m['key'], exc)
     return report
