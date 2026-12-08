@@ -154,7 +154,9 @@
 - S3 전에 확인: paleoserver → ocrserver(wrapper·Qwen·도판 서버) 연결, paleoserver에서 NAS 라이브러리 사본이 보이는지, 디스크
 - **S1을 만들었다**(12-08, [125](./devlog/20261208_125_Server_S1_Documents_Uploads_ID_Auth.md)): `library` 앱 — Document/Source/Collection/Item/ItemFile/ItemCollection, `X-PM-User`·`/sign-in` ID 인증, blob 저장(스트리밍·해시 확인·rename), API `me`·`blobs/lookup`·`PUT blobs/{sha256}`·`uploads`·`documents`(all/mine), `manage.py adduser`. 테스트 39/39.
   서버 venv는 `~/venv/pmserver`(`server/requirements-dev.lock`). 운영에 등록된 사용자 ID는 아직 없다
-- 다음은 S2(snapshot API + CLI 동기화 클라이언트)
+- **S2 진행 중**(12-08, [126](./devlog/20261208_126_Server_S2_Snapshots_And_pmsync.md)): 서버 snapshot API(한 트랜잭션·대량 삭제 409·missing 목록)와 **PaperMeister Sync CLI**(`server/syncclient/pmsync`, 폴더·Zotero 소스, 해시 캐시, `--collection`)는 끝났다. 서버 0.3.0 운영 중. 테스트 74/74.
+  - 남은 것: PyQt6 창, 그리고 실제 Zotero로 몇 개 컬렉션을 끝까지(연구실 PC에서, 사용자 확인 뒤)
+  - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
