@@ -5,6 +5,7 @@ missing again, so it goes then.
 """
 import logging
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,17 +57,34 @@ def ensure_registered(server: Server, cfg: SourceConfig) -> int:
 
 def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run: bool = False,
                 allow_mass_removal: bool = False, workers: int = 3, progress=None, **scan_kw) -> Report:
-    """`progress(stage, **info)`, if given, hears: 'scanned' (items), 'snapshot'
-    (summary, missing), 'uploading' (total), 'uploaded' / 'failed' (done, total,
-    name) — from worker threads for the last two; the window uses it."""
+    """`progress(stage, **info)`, if given, hears, in order:
+    'scanning' (kind, where); 'hashing' (n, name, size) for each file read through;
+    'scanned' (items, files, hashed, cached, skipped); 'registered' (id) for a new source;
+    'snapshot' (summary, missing); 'uploading' (total, bytes, duplicates, not_local);
+    'fetching' (name) for a Zotero download; 'uploaded' / 'failed' (done, total, name,
+    size, sent, elapsed[, error]); 'finished' (elapsed). The upload ones come from
+    worker threads."""
     def tell(stage, **info):
         if progress is not None:
             progress(stage, **info)
 
+    started = time.monotonic()
     report = Report(source=cfg.name, dry_run=dry_run)
-    scan = scan_source(cfg, cache, **scan_kw)
+    tell('scanning', kind=cfg.kind, where=cfg.path if cfg.kind == 'directory' else f'library {cfg.library_id}')
+    hits0, misses0, hashed = cache.hits, cache.misses, [0]
+
+    def on_hash(path, size):
+        hashed[0] += 1
+        tell('hashing', n=hashed[0], name=path.name, size=size)
+
+    cache.on_hash = on_hash
+    try:
+        scan = scan_source(cfg, cache, **scan_kw)
+    finally:
+        cache.on_hash = None
     report.items, report.skipped = len(scan.snapshot['items']), scan.skipped
-    tell('scanned', items=report.items)
+    tell('scanned', items=report.items, files=sum(len(it['files']) for it in scan.snapshot['items']),
+         hashed=cache.misses - misses0, cached=cache.hits - hits0, skipped=len(scan.skipped))
 
     if dry_run:
         files = [f for it in scan.snapshot['items'] if not it.get('trashed') for f in it['files']]
@@ -77,7 +95,10 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
                                   if (f.get('sha256') or f.get('md5')) not in known)
         return report
 
-    source_id = cfg.server_id or ensure_registered(server, cfg)
+    source_id = cfg.server_id
+    if not source_id:
+        source_id = ensure_registered(server, cfg)
+        tell('registered', id=source_id)
     snap = dict(scan.snapshot, allow_mass_removal=allow_mass_removal)
     try:
         result = server.snapshot(source_id, snap)
@@ -105,6 +126,7 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
     def upload(m: dict, local: Path | None) -> int:
         path, fetched = local, False
         if path is None:
+            tell('fetching', name=m['filename'] or m['key'])
             path, fetched = scan.fetch(m['item'], m['key']), True
         try:
             sha = m['sha256'] or cache.get(path)[0]
@@ -114,18 +136,24 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
             if fetched:
                 path.unlink(missing_ok=True)
 
-    tell('uploading', total=len(jobs))
+    tell('uploading', total=len(jobs), bytes=sum(m.get('size') or 0 for m, _ in jobs),
+         duplicates=len(result['missing']) - len(jobs) - len(report.not_local), not_local=len(report.not_local))
+    up_started = time.monotonic()
     with ThreadPoolExecutor(max_workers=max(1, min(workers, 4))) as pool:
         futures = {pool.submit(upload, m, local): m for m, local in jobs}
         for done, fut in enumerate(as_completed(futures), start=1):
             m = futures[fut]
             name = m['filename'] or m['key']
             try:
-                report.upload_bytes += fut.result()
+                size = fut.result()
+                report.upload_bytes += size
                 report.uploaded += 1
-                tell('uploaded', done=done, total=len(jobs), name=name)
+                tell('uploaded', done=done, total=len(jobs), name=name, size=size,
+                     sent=report.upload_bytes, elapsed=time.monotonic() - up_started)
             except Exception as exc:  # noqa: BLE001 — one bad file must not stop the rest; the next sync retries it
                 report.failed.append(f'{name}: {exc}')
                 log.warning('upload failed: %s: %s', name, exc)
-                tell('failed', done=done, total=len(jobs), name=name, error=str(exc))
+                tell('failed', done=done, total=len(jobs), name=name, size=m.get('size') or 0,
+                     sent=report.upload_bytes, elapsed=time.monotonic() - up_started, error=str(exc))
+    tell('finished', elapsed=time.monotonic() - started)
     return report

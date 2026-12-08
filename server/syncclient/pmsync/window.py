@@ -80,7 +80,7 @@ class SyncWorker(QObject):
                 self.line.emit(f'— {src.name}')
                 try:
                     r = self.sync_fn(self.server, src, cache, allow_mass_removal=src.name in self.allow,
-                                     progress=lambda stage, n=src.name, **i: self._progress(n, stage, i))
+                                     progress=lambda stage, _source=src.name, **i: self._progress(_source, stage, i))
                 except ServerError as exc:
                     if exc.code == 'mass_removal':
                         self.refused.emit(src.name, exc.body.get('removing', 0), exc.body.get('live', 0))
@@ -91,6 +91,10 @@ class SyncWorker(QObject):
                     continue
                 except (OSError, ValueError, requests.RequestException) as exc:
                     self.line.emit(f'  실패: {exc}')
+                    ok = False
+                    continue
+                except Exception as exc:  # noqa: BLE001 — PyQt aborts the whole app on an exception escaping a slot
+                    self.line.emit(f'  예상하지 못한 오류: {type(exc).__name__}: {exc}')
                     ok = False
                     continue
                 it = r.summary['items']
@@ -106,14 +110,72 @@ class SyncWorker(QObject):
             self.done.emit(ok)
 
     def _progress(self, name, stage, info):
-        if stage == 'scanned':
-            self.status.emit(f'{name}: 읽음 {info["items"]}')
-        elif stage == 'snapshot':
-            self.status.emit(f'{name}: 서버에 없는 파일 {info["missing"]}')
-        elif stage in ('uploaded', 'failed'):
-            self.status.emit(f'{name}: 올림 {info["done"]} / 남음 {info["total"] - info["done"]}')
-            if stage == 'failed':
-                self.line.emit(f'  실패: {info["name"]}: {info.get("error", "")}')
+        try:
+            line, status = progress_text(name, stage, info)
+        except Exception:  # noqa: BLE001 — a progress line must never stop a sync
+            return
+        if line:
+            self.line.emit(line)
+        if status:
+            self.status.emit(status)
+
+
+def mb(n: float) -> str:
+    return f'{n / 1e6:,.1f} MB'
+
+
+def clock(seconds: float) -> str:
+    seconds = int(seconds)
+    return f'{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}' if seconds >= 3600 \
+        else f'{seconds // 60}:{seconds % 60:02d}'
+
+
+HASH_EVERY = 25         # a first sync reads hundreds of files: a log line per 25, every one in the status
+
+
+def progress_text(name: str, stage: str, i: dict) -> tuple[str, str]:
+    """(log line, status line) for one progress event of sync_source; either may be ''."""
+    if stage == 'scanning':
+        return f'  읽는 중: {i["where"]}', f'{name}: 읽는 중'
+    if stage == 'hashing':
+        line = f'  해시 계산 {i["n"]}개째: {i["name"]}' if i['n'] == 1 or i['n'] % HASH_EVERY == 0 else ''
+        return line, f'{name}: 해시 계산 {i["n"]} — {i["name"]} ({mb(i["size"])})'
+    if stage == 'scanned':
+        line = f'  읽음: 항목 {i["items"]}, 파일 {i["files"]} (새로 해시 {i["hashed"]}, 캐시 {i["cached"]})'
+        if i['skipped']:
+            line += f', 건너뜀 {i["skipped"]}'
+        return line, f'{name}: 서버에 보내는 중'
+    if stage == 'registered':
+        return f'  서버에 새 소스로 등록 (id {i["id"]})', ''
+    if stage == 'snapshot':
+        c, it, f = i['summary']['collections'], i['summary']['items'], i['summary']['files']
+        return (f'  서버 반영: 컬렉션 +{c["added"]} ~{c["updated"]} -{c["removed"]}, '
+                f'항목 +{it["added"]} ~{it["updated"]} -{it["removed"]} (그대로 {it["unchanged"]}), '
+                f'파일 +{f["added"]} -{f["removed"]}, 이미 서버에 있어 연결 {f["linked"]}, '
+                f'서버에 없는 파일 {i["missing"]}'), ''
+    if stage == 'uploading':
+        if not i['total']:
+            return '  올릴 파일 없음', ''
+        line = f'  올리기 시작: {i["total"]}개, {mb(i["bytes"])}'
+        if i['duplicates']:
+            line += f' (같은 파일이 여러 항목에 있어 한 번만: {i["duplicates"]})'
+        if i['not_local']:
+            line += f', 여기에 없어 못 올림 {i["not_local"]}'
+        return line, f'{name}: 올리는 중 0 / {i["total"]}'
+    if stage == 'fetching':
+        return f'  Zotero에서 받는 중: {i["name"]}', ''
+    if stage in ('uploaded', 'failed'):
+        rate = i['sent'] / i['elapsed'] if i['elapsed'] > 0 else 0
+        left = i['total'] - i['done']
+        status = f'{name}: 올림 {i["done"]} / {i["total"]} · {mb(i["sent"])} · {rate / 1e6:.1f} MB/s'
+        if left and i['done']:
+            status += f' · 남은 시간 약 {clock(i["elapsed"] / i["done"] * left)}'
+        if stage == 'failed':
+            return f'  [{i["done"]}/{i["total"]}] 실패: {i["name"]}: {i["error"]}', status
+        return f'  [{i["done"]}/{i["total"]}] {i["name"]} ({mb(i["size"])})', status
+    if stage == 'finished':
+        return f'  걸린 시간 {clock(i["elapsed"])}', ''
+    return '', ''
 
 
 class ZoteroDialog(QDialog):

@@ -105,7 +105,7 @@ def test_a_sync_runs_off_the_gui_thread_and_logs(env):
 
     def fake_sync(server, src, cache, *, allow_mass_removal, progress):
         progress('scanned', items=2)
-        progress('uploaded', done=1, total=1, name='a.pdf')
+        progress('uploaded', done=1, total=1, name='a.pdf', size=1_000_000, sent=1_000_000, elapsed=0.5)
         src.server_id = 7
         calls.append((src.name, allow_mass_removal))
         return report(src.name)
@@ -149,3 +149,64 @@ def test_a_mass_removal_is_asked_about_and_resent_only_if_allowed(env):
     wait(w)
     assert calls == [False]                     # declined: not resent
     assert '10개 중 9개' in w.log.toPlainText()
+
+
+
+class SyncingServer(FakeServer):
+    """Enough of the server for sync_source: register, take a snapshot, say both files are missing."""
+    def register_source(self, kind, name, external_id):
+        return {'id': 3}
+
+    def snapshot(self, source_id, snap):
+        missing = [{'item': it['key'], 'key': f['key'], 'filename': f['filename'], 'md5': f['md5'],
+                    'sha256': f['sha256'], 'size': f['size']} for it in snap['items'] for f in it['files']]
+        zero = {'added': 0, 'updated': 0, 'removed': 0, 'revived': 0}
+        return {'collections': dict(zero, added=1), 'items': dict(zero, added=2, unchanged=0),
+                'files': dict(zero, added=2, linked=0, missing=2), 'missing': missing}
+
+    def put_blob(self, sha256, path):
+        return {}
+
+
+def test_a_real_sync_logs_each_step(env):
+    SyncWindow, tmp_path = env
+    papers = tmp_path / 'papers'
+    (papers / 'sub').mkdir(parents=True)
+    (papers / 'a.pdf').write_bytes(b'%PDF-1.4 a' * 1000)
+    (papers / 'sub' / 'b.pdf').write_bytes(b'%PDF-1.4 b' * 2000)
+    w = SyncWindow(server_factory=SyncingServer)
+    w.server_edit.setText('http://x/PaperMeister')
+    w.user_edit.setText('alice')
+    assert w.check_login()
+    w.add_folder(str(papers), 'Papers')
+    w.start_sync()
+    wait(w)
+    log = w.log.toPlainText()
+    for expected in ('읽는 중:', '해시 계산 1개째', '읽음: 항목 2, 파일 2 (새로 해시 2, 캐시 0)',
+                     '서버에 새 소스로 등록 (id 3)', '서버에 없는 파일 2', '올리기 시작: 2개',
+                     '[1/2]', '[2/2]', '걸린 시간'):
+        assert expected in log, log
+    assert w.status_label.text() == '끝'
+
+
+def test_progress_text_status_line_has_rate_and_time_left():
+    from pmsync.window import progress_text
+    line, status = progress_text('P', 'uploaded', {'done': 1, 'total': 4, 'name': 'a.pdf', 'size': 2e6,
+                                                    'sent': 2e6, 'elapsed': 1.0})
+    assert line == '  [1/4] a.pdf (2.0 MB)'
+    assert '2.0 MB/s' in status and '남은 시간 약 0:03' in status
+
+
+def test_an_unexpected_error_is_logged_and_the_window_survives(env):
+    SyncWindow, tmp_path = env
+
+    def broken_sync(server, src, cache, *, allow_mass_removal, progress):
+        progress('uploaded', done=1)           # malformed event: ignored
+        raise KeyError('surprise')
+
+    w = logged_in(SyncWindow, sync_fn=broken_sync)
+    w.add_folder(str(tmp_path), 'Papers')
+    w.start_sync()
+    wait(w)
+    assert "예상하지 못한 오류: KeyError: 'surprise'" in w.log.toPlainText()
+    assert w.status_label.text() == '끝 — 로그를 보세요' and w.sync_btn.isEnabled()

@@ -26,6 +26,7 @@ class HashCache:
         self._db.execute('CREATE TABLE IF NOT EXISTS hashes (path TEXT PRIMARY KEY, size INTEGER, '
                          'mtime_ns INTEGER, sha256 TEXT, md5 TEXT)')
         self.hits = self.misses = 0
+        self.on_hash = None     # on_hash(path, size): told before a file is read through, for progress
 
     def get(self, path: Path) -> tuple[str, str, int]:
         """(sha256, md5, size) of the file, hashing it only if it changed."""
@@ -37,6 +38,8 @@ class HashCache:
         if row and row[0] == st.st_size and row[1] == st.st_mtime_ns:
             self.hits += 1
             return row[2], row[3], st.st_size
+        if self.on_hash is not None:
+            self.on_hash(Path(path), st.st_size)
         sha, md5 = hash_file(path)
         self.misses += 1
         with self._lock:
