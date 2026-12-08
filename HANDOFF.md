@@ -152,7 +152,9 @@
   paleolab 첫 화면에 Literature → PaperMeister 카드를 달았다. 업데이트 순서: `bump_version.sh` → push → `build.sh` → `/srv/pmserver/.env`의 `IMAGE_TAG` → `docker compose up -d`
   - phyloserver 저장소의 nginx 사본(`deploy/nginx/phyloserver.conf`)에 include 한 줄 반영이 남았다. 관리자 계정은 아직 없다
 - S3 전에 확인: paleoserver → ocrserver(wrapper·Qwen·도판 서버) 연결, paleoserver에서 NAS 라이브러리 사본이 보이는지, 디스크
-- 다음은 S1(문서·업로드·ID 인증)
+- **S1을 만들었다**(12-08, [125](./devlog/20261208_125_Server_S1_Documents_Uploads_ID_Auth.md)): `library` 앱 — Document/Source/Collection/Item/ItemFile/ItemCollection, `X-PM-User`·`/sign-in` ID 인증, blob 저장(스트리밍·해시 확인·rename), API `me`·`blobs/lookup`·`PUT blobs/{sha256}`·`uploads`·`documents`(all/mine), `manage.py adduser`. 테스트 39/39.
+  서버 venv는 `~/venv/pmserver`(`server/requirements-dev.lock`). 운영에 등록된 사용자 ID는 아직 없다
+- 다음은 S2(snapshot API + CLI 동기화 클라이언트)
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다

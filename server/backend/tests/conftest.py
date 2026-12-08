@@ -1,0 +1,59 @@
+import hashlib
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+
+
+def make_pdf(pages: int = 1, tag: str = '') -> bytes:
+    """A minimal valid PDF with `pages` blank pages; `tag` changes the bytes (and hash)."""
+    objs = ['<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [' + ' '.join(f'{3 + i} 0 R' for i in range(pages)) + f'] /Count {pages} >>']
+    objs += ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'] * pages
+    out = b'%PDF-1.4\n%' + tag.encode() + b'\n'
+    offsets = []
+    for n, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += f'{n} 0 obj\n{body}\nendobj\n'.encode()
+    xref = len(out)
+    out += f'xref\n0 {len(objs) + 1}\n0000000000 65535 f \n'.encode()
+    out += b''.join(f'{o:010d} 00000 n \n'.encode() for o in offsets)
+    out += f'trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode()
+    return out
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture
+def data_dir(settings, tmp_path):
+    settings.PMSERVER_DATA_DIR = tmp_path / 'data'
+    return settings.PMSERVER_DATA_DIR
+
+
+@pytest.fixture
+def users(db):
+    call_command('adduser', 'alice', verbosity=0)
+    call_command('adduser', 'bob', verbosity=0)
+    User = get_user_model()
+    return User.objects.get(username='alice'), User.objects.get(username='bob')
+
+
+@pytest.fixture
+def api(client):
+    """client.get/put/post as a user: api('alice').get(...)."""
+    class As:
+        def __init__(self, user_id):
+            self.headers = {'X-PM-User': user_id} if user_id else {}
+
+        def get(self, path, **kw):
+            return client.get(path, headers=self.headers, **kw)
+
+        def post(self, path, data=None, **kw):
+            return client.post(path, data, headers=self.headers, **kw)
+
+        def put(self, path, body: bytes, **kw):
+            return client.put(path, body, content_type='application/pdf', headers=self.headers, **kw)
+
+    return As

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — PaperMeister Server</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b1a2e; color: #e2e8f0;
+         display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  main { width: 20rem; padding: 2rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 1.25rem; }
+  label { display: block; color: #94a3b8; margin-bottom: .35rem; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: .55rem .7rem; border-radius: .4rem;
+                     border: 1px solid #334155; background: #0f2238; color: #e2e8f0; font-size: 1rem; }
+  button { margin-top: 1rem; width: 100%; padding: .55rem; border: 0; border-radius: .4rem;
+           background: #38bdf8; color: #0b1a2e; font-weight: 600; font-size: 1rem; cursor: pointer; }
+  .err { color: #fca5a5; margin: .5rem 0 0; }
+  p.note { color: #94a3b8; font-size: .85rem; line-height: 1.5; margin-top: 1.25rem; }
+  a { color: #38bdf8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PaperMeister Server</h1>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="id_user_id">ID</label>
+    <input type="text" name="user_id" id="id_user_id" value="{{ form.user_id.value|default:'' }}" autofocus required autocomplete="username">
+    {% for e in form.user_id.errors %}<p class="err">{{ e }}</p>{% endfor %}
+    <button type="submit">Sign in · 들어가기</button>
+  </form>
+  <p class="note">관리자가 등록한 ID로 들어옵니다. 연구소 내부망 전용입니다.</p>
+  <p class="note"><a href="{% url 'home' %}">← PaperMeister Server</a></p>
+</main>
+</body>
+</html>

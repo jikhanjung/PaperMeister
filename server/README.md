@@ -2,7 +2,7 @@
 
 PaperMeister의 서버 버전이다. Django + SQLite 서버(API, 최소 웹 화면, 파이프라인 워커)와 동기화 클라이언트(PaperMeister Sync)로 이루어진다.
 
-- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). 지금은 **S0(골격)**까지 만들었다.
+- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). 지금은 **S1(문서·업로드·ID 인증)**까지 만들었다.
 - 코어 로직은 저장소 루트의 `papermeister/`를 데스크톱과 나눠 쓴다. 복사하지 않는다.
 - 역할 분담(12-08 결정): **운영도 이미지 빌드도 paleoserver에서** 한다. 개발 기계는 코드와 버전을 push한다.
 - 운영 규약: `.guides/web/README.md`(비공개 공통 가이드, 심볼릭 링크로 참조만 한다).
@@ -24,6 +24,7 @@ pip install --require-hashes -r server/requirements-dev.lock
 cd server/backend
 python -m pytest                                   # 테스트 (in-memory DB)
 DJANGO_DEBUG=1 python manage.py migrate            # 개발 DB: server/backend/.dev/
+DJANGO_DEBUG=1 python manage.py adduser alice       # 사용자 ID 등록
 DJANGO_DEBUG=1 python manage.py runserver
 DJANGO_DEBUG=1 python manage.py pipeline_worker    # 다른 터미널에서
 ```
@@ -59,6 +60,25 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - DB 마운트 없이 띄우면 거부한다(exit 64).
   - 마운트가 있으면 그 주인 uid로 쓴다.
 - 끝나면 `/srv/pmserver/.env`의 `IMAGE_TAG`를 그 버전으로 바꾸고 거기서 `docker compose up -d`.
+
+## 사용자와 API (S1)
+
+- **인증은 사용자 ID 하나다**(12-08 결정). API는 모든 요청에 `X-PM-User: <ID>` 헤더, 웹은 `/sign-in`의 ID 폼으로 세션을 연다.
+  등록되지 않았거나 비활성인 ID는 401이다. `/healthz`만 ID 없이 열린다.
+- 등록은 관리자가 한다: `docker compose run --rm web python manage.py adduser <ID> [--name "이름"] [--admin]`.
+  `--admin`은 Django admin(`/admin/`)용 비밀번호를 `changepassword <ID>`로 따로 정해야 한다.
+
+| 경로 | 하는 일 |
+|---|---|
+| `GET /api/v1/me` | 나, 내 소스, 서버 버전 |
+| `POST /api/v1/blobs/lookup` | `{"sha256": [...], "md5": [...]}` → 서버에 있는 것 (`{"sha256": [...], "md5": {md5: sha256}}`), 합쳐 5,000개까지 |
+| `PUT /api/v1/blobs/{sha256}` | 본문이 PDF 바이트. 해시가 맞을 때만 받는다: 새로 201, 있으면 200, 틀리면 400 `hash_mismatch`. 소유는 만들지 않는다(S2 스냅샷이 만든다) |
+| `POST /api/v1/uploads` | multipart `file`(+ 선택 `collection`). 내 upload 소스에 항목이 생긴다. 같은 PDF를 다시 올리면 같은 항목 |
+| `GET /api/v1/documents?scope=all\|mine&page=&page_size=` | 목록(100개씩, 최대 500). `mine`은 각 문서에 `my_items`(내 서지)가 붙는다 |
+| `GET /api/v1/documents/{sha256}` | 표시 서지, 단계 상태, 내 항목. 아무도 안 가진 문서는 관리자에게만 |
+
+- 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
+- PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
 
 ## 운영 계약 (paleoserver가 알아야 할 것)
 

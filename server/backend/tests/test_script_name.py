@@ -38,7 +38,10 @@ print(json.dumps({
 
 
 def probe(script_name: str | None) -> dict:
-    env = {**os.environ, 'DJANGO_SETTINGS_MODULE': 'pmserver.settings_test'}
+    # The child needs this process's import path: the URLconf now pulls in the
+    # shared papermeister/ core (pytest's `pythonpath` doesn't reach a subprocess).
+    env = {**os.environ, 'DJANGO_SETTINGS_MODULE': 'pmserver.settings_test',
+           'PYTHONPATH': os.pathsep.join(p for p in sys.path if p)}
     env.pop('PMSERVER_SCRIPT_NAME', None)
     if script_name is not None:
         env['PMSERVER_SCRIPT_NAME'] = script_name

@@ -61,6 +61,9 @@ PMSERVER_ROLE = os.environ.get('PMSERVER_ROLE', 'web')
 #: PDFs, OCR JSON, crops, worker lock and pause file. A mount in production.
 PMSERVER_DATA_DIR = Path(os.environ.get('PMSERVER_DATA_DIR') or BASE_DIR / '.dev' / 'data')
 
+#: Largest PDF accepted, by upload or PUT. nginx's client_max_body_size matches (500M).
+PMSERVER_MAX_UPLOAD_BYTES = int(os.environ.get('PMSERVER_MAX_UPLOAD_MB', '500')) * 1024 * 1024
+
 #: The worker heartbeat older than this makes /healthz report `degraded`.
 WORKER_STALE_SECONDS = int(os.environ.get('PMSERVER_WORKER_STALE_SECONDS', '120'))
 
@@ -96,7 +99,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'rest_framework',
     'pipeline',
+    'library',
 ]
 
 MIDDLEWARE = [
@@ -135,6 +140,23 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
+
+# ── Sign-in and API ──────────────────────────────────────────────────────────
+
+LOGIN_URL = 'sign-in'
+
+REST_FRAMEWORK = {
+    # X-PM-User for clients, the session for the web (library.auth).
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'library.auth.UserIdAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+}
+
+# Multipart uploads spill to disk beside the blobs, so storing them stays on one filesystem.
+FILE_UPLOAD_TEMP_DIR = str(PMSERVER_DATA_DIR / 'tmp')
 
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Seoul'

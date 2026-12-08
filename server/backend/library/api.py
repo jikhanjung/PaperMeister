@@ -1,0 +1,186 @@
+"""API v1 — S1: who am I, blobs (lookup / PUT by hash), one-off uploads, documents.
+
+Every path needs a user (library.auth); /healthz is outside the API.
+"""
+from django.db.models import Prefetch
+from rest_framework import serializers
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from pmserver.version import __version__
+
+from .blobs import CHUNK, BlobError, is_sha256, store
+from .display import format_creators
+from .documents import add_upload, document_for
+from .models import Document, ItemFile
+from .queries import ALL, MINE, SCOPES, my_item_files, visible_documents
+
+#: Refusals by kind; the body says which: {"error": code, "detail": ...}.
+BLOB_STATUS = {'too_large': 413, 'not_pdf': 415, 'empty': 400, 'hash_mismatch': 400}
+
+LOOKUP_MAX = 5000
+
+
+def drain(stream) -> None:
+    while stream is not None and stream.read(CHUNK):
+        pass
+
+
+def blob_refused(exc: BlobError) -> Response:
+    return Response({'error': exc.code, 'detail': str(exc)}, status=BLOB_STATUS.get(exc.code, 400))
+
+
+# ── serializers ──────────────────────────────────────────────────────────────
+
+class MyItemSerializer(serializers.Serializer):
+    def to_representation(self, f: ItemFile):
+        item = f.item
+        return {
+            'source': {'id': item.source_id, 'kind': item.source.kind, 'name': item.source.name},
+            'item_key': item.key, 'file_key': f.key, 'filename': f.filename,
+            'title': item.title, 'authors': format_creators(item.creators_json),
+            'year': item.year, 'journal': item.journal, 'doi': item.doi,
+            'live': not item.trashed and item.removed_at is None,
+        }
+
+
+class DocumentSerializer(serializers.ModelSerializer):
+    stages = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Document
+        fields = ['sha256', 'md5', 'size', 'page_count', 'encrypted', 'created_at',
+                  'title', 'authors', 'year', 'journal', 'doi', 'display_source', 'stages']
+
+    def get_stages(self, doc):
+        return {'ocr': doc.ocr_state, 'info': doc.info_state, 'refs': doc.refs_state, 'figs': doc.figs_state}
+
+    def to_representation(self, doc):
+        data = super().to_representation(doc)
+        mine = getattr(doc, 'my_files', None)
+        if mine is not None:
+            data['my_items'] = MyItemSerializer(mine, many=True).data
+        return data
+
+
+# ── views ────────────────────────────────────────────────────────────────────
+
+class MeView(APIView):
+    def get(self, request):
+        user = request.user
+        return Response({
+            'id': user.username, 'name': user.get_full_name(), 'is_admin': user.is_staff,
+            'server_version': __version__,
+            'sources': [{'id': s.id, 'kind': s.kind, 'name': s.name, 'external_id': s.external_id,
+                         'last_snapshot_at': s.last_snapshot_at}
+                        for s in user.sources.order_by('id')],
+        })
+
+
+class BlobLookupView(APIView):
+    """{"sha256": [...], "md5": [...]} → which of them the server already has."""
+
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        shas = request.data.get('sha256') or []
+        md5s = request.data.get('md5') or []
+        if not isinstance(shas, list) or not isinstance(md5s, list) or len(shas) + len(md5s) > LOOKUP_MAX:
+            return Response({'error': 'bad_request', 'detail': f'lists of at most {LOOKUP_MAX} hashes'},
+                            status=400)
+        shas = [s.lower() for s in shas if isinstance(s, str)]
+        md5s = [s.lower() for s in md5s if isinstance(s, str)]
+        have_sha = set(Document.objects.filter(sha256__in=shas).values_list('sha256', flat=True))
+        by_md5 = dict(Document.objects.filter(md5__in=md5s).values_list('md5', 'sha256'))
+        return Response({'sha256': sorted(have_sha), 'md5': by_md5})
+
+
+class BlobView(APIView):
+    """PUT the PDF's bytes as the body. The server hashes them again and keeps them
+    only if they hash to the sha256 in the path: 201 new, 200 already here.
+    It records no ownership — that comes from a snapshot (S2) or an upload."""
+
+    parser_classes = []
+
+    def put(self, request, sha256: str):
+        sha256 = sha256.lower()
+        if not is_sha256(sha256):
+            return Response({'error': 'bad_hash', 'detail': 'not a sha256 hex digest'}, status=400)
+        if Document.objects.filter(sha256=sha256).exists():
+            # Already here. Drain what was sent, a chunk at a time (a merged volume
+            # is hundreds of MB); a client that looked it up first sends nothing.
+            drain(request.stream)
+            return Response({'sha256': sha256, 'created': False}, status=200)
+        stream = request.stream
+        if stream is None:
+            return Response({'error': 'empty', 'detail': 'no bytes received'}, status=400)
+        try:
+            stored = store(stream, expect_sha256=sha256)
+        except BlobError as exc:
+            return blob_refused(exc)
+        doc, created = document_for(stored, request.user)
+        return Response({'sha256': doc.sha256, 'created': created,
+                         'document': DocumentSerializer(doc).data},
+                        status=201 if created else 200)
+
+
+class UploadView(APIView):
+    """A one-off upload (multipart: `file`, optional `collection`). The PDF becomes an
+    item in the uploader's upload source."""
+
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        upload = request.FILES.get('file')
+        if upload is None:
+            return Response({'error': 'no_file', 'detail': 'send the PDF as the "file" field'}, status=400)
+        collection = (request.data.get('collection') or '').strip()[:255]
+        try:
+            stored = store(upload)
+        except BlobError as exc:
+            return blob_refused(exc)
+        doc, created = document_for(stored, request.user)
+        item = add_upload(request.user, doc, upload.name or 'upload.pdf', collection)
+        doc.refresh_from_db()
+        return Response({'sha256': doc.sha256, 'created': created, 'item_key': item.key,
+                         'document': DocumentSerializer(doc).data},
+                        status=201 if created else 200)
+
+
+class DocumentPagination(PageNumberPagination):
+    page_size = 100
+    page_size_query_param = 'page_size'
+    max_page_size = 500
+
+
+def _with_my_files(qs, user):
+    mine = (ItemFile.objects.filter(item__source__user=user, item__trashed=False, item__removed_at__isnull=True)
+            .select_related('item', 'item__source').order_by('item__created_at', 'id'))
+    return qs.prefetch_related(Prefetch('item_files', queryset=mine, to_attr='my_files'))
+
+
+class DocumentListView(APIView):
+    def get(self, request):
+        scope = request.query_params.get('scope', ALL)
+        if scope not in SCOPES:
+            return Response({'error': 'bad_scope', 'detail': f'scope is one of {", ".join(SCOPES)}'}, status=400)
+        qs = visible_documents(request.user, scope)
+        if scope == MINE:
+            qs = _with_my_files(qs, request.user)
+        paginator = DocumentPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response(DocumentSerializer(page, many=True).data)
+
+
+class DocumentDetailView(APIView):
+    def get(self, request, sha256: str):
+        # Same reach as the "all" list: a Document no live item points at is kept
+        # but shown only to the admin.
+        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        doc = base.filter(sha256=sha256.lower()).first()
+        if doc is None:
+            return Response({'error': 'not_found'}, status=404)
+        doc.my_files = list(my_item_files(request.user, doc))
+        return Response(DocumentSerializer(doc).data)
