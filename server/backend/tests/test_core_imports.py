@@ -21,6 +21,7 @@ SERVER_CORE = [
     'papermeister.figure_client',
     'papermeister.ocr',
     'papermeister.biblio',
+    'papermeister.ocr_text',
 ]
 
 PROBE = """

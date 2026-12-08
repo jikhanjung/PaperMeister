@@ -41,6 +41,7 @@ _HEADERS = None
 _BACKEND = None  # 'serverless', 'pod', or 'wrapper'
 _POD_URL = None
 _WRAPPER_URL = None
+_CLIENT_ID = None   # set by configure(); otherwise the install's id from preferences
 
 
 class PayloadTooLarge(Exception):
@@ -78,12 +79,31 @@ def is_serverless_mode() -> bool:
 
 def reset_config():
     """Clear cached config so next call re-reads from preferences."""
-    global _BASE_URL, _HEADERS, _BACKEND, _POD_URL, _WRAPPER_URL
+    global _BASE_URL, _HEADERS, _BACKEND, _POD_URL, _WRAPPER_URL, _CLIENT_ID
     _BASE_URL = None
     _HEADERS = None
     _BACKEND = None
     _POD_URL = None
     _WRAPPER_URL = None
+    _CLIENT_ID = None
+
+
+def configure(*, wrapper_url: str, client_id: str) -> None:
+    """Use the wrapper at `wrapper_url` as `client_id`, without reading preferences.
+
+    The server's pipeline calls this (it has no desktop preferences); the desktop
+    keeps reading its preferences on first use.
+    """
+    global _BACKEND, _WRAPPER_URL, _CLIENT_ID
+    reset_config()
+    _BACKEND, _WRAPPER_URL, _CLIENT_ID = 'wrapper', wrapper_url.rstrip('/'), client_id
+
+
+def _client_id() -> str:
+    if _CLIENT_ID:
+        return _CLIENT_ID
+    from .preferences import get_client_id
+    return get_client_id()
 
 
 def _ensure_config():
@@ -424,7 +444,6 @@ def wrapper_submit(pdf_path: str, *, force: bool = False) -> tuple[str, int, boo
     cached `done` jobs (older servers omit the field, treated as False).
     """
     _ensure_config()
-    from .preferences import get_client_id
 
     local_pages = 0
     try:
@@ -436,7 +455,7 @@ def wrapper_submit(pdf_path: str, *, force: bool = False) -> tuple[str, int, boo
     submit_url = f'{_WRAPPER_URL}/ocr'
     logger.info('Wrapper submit: POST %s (%s, %d pages local)',
                 submit_url, os.path.basename(pdf_path), local_pages)
-    form: dict = {'client_id': get_client_id()}
+    form: dict = {'client_id': _client_id()}
     if force:
         # Tell the server to ignore any existing OCR JSON for this hash and
         # re-run OCR from scratch (used when retrying a failed PDF).
@@ -517,8 +536,7 @@ def wrapper_get_stats(for_this_client: bool = True) -> dict:
     _ensure_config()
     params = {}
     if for_this_client:
-        from .preferences import get_client_id
-        params['client_id'] = get_client_id()
+        params['client_id'] = _client_id()
     try:
         resp = requests.get(f'{_WRAPPER_URL}/api/stats', params=params, timeout=5)
         resp.raise_for_status()
@@ -556,8 +574,7 @@ def wrapper_client_concurrency() -> int:
     if not stats:
         return _FALLBACK_CONCURRENCY
 
-    from .preferences import get_client_id
-    if stats.get('client_id') == get_client_id():
+    if stats.get('client_id') == _client_id():
         share = int(stats.get('recommended_concurrency') or 0)
         if share:
             return share
