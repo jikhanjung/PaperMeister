@@ -2,9 +2,10 @@
 # PaperMeister Server image. The build context is the repository root, because the
 # image carries the shared papermeister/ core next to the server:
 #
-#     docker build -f server/deploy/Dockerfile .
+#     docker build -f server/deploy/Dockerfile --target test .   # the server tests
+#     docker build -f server/deploy/Dockerfile .                 # the image
 #
-# server/deploy/build.sh does this plus tests, version bump, image smoke and push.
+# server/deploy/build.sh does both, then the image smoke (and push with --push).
 # What goes into the context is allow-listed in Dockerfile.dockerignore.
 
 FROM python:3.12-slim AS deps
@@ -18,6 +19,22 @@ RUN --mount=type=secret,id=cabundle \
  && if [ -s /run/secrets/cabundle ]; then export PIP_CERT=/run/secrets/cabundle; fi \
  && /opt/venv/bin/pip install --require-hashes -r /tmp/requirements.lock
 
+# ── test: the server tests as a build step, so the build host needs only docker.
+# Same base and locks as the image, plus pytest. Not part of the final image.
+FROM python:3.12-slim AS test
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app:/app/backend
+COPY server/requirements-dev.lock /tmp/requirements-dev.lock
+RUN --mount=type=secret,id=cabundle \
+    if [ -s /run/secrets/cabundle ]; then export PIP_CERT=/run/secrets/cabundle; fi \
+ && pip install --require-hashes -r /tmp/requirements-dev.lock
+COPY papermeister/ /app/papermeister/
+COPY server/backend/ /app/backend/
+WORKDIR /app/backend
+RUN python -m pytest -q -p no:cacheprovider \
+ && DJANGO_SETTINGS_MODULE=pmserver.settings_test python manage.py makemigrations --check --dry-run
+
+# ── the image
 FROM python:3.12-slim
 ARG VERSION=0.0.0
 ARG REVISION=unknown

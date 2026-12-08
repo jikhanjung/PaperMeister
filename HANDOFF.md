@@ -106,6 +106,7 @@
 
 ## 결정 대기
 
+- **`Dependabot lock refresh`가 12-07 19:05Z부터 `startup_failure`**("workflow file issue", 11-09까지는 success, 그 사이 파일 변경 없음) — 원인 미확인. 그래서 #50·#52·#53의 lock이 안 갱신되어 Security가 실패한다([122](./devlog/20261208_122_Server_S0_Skeleton.md) 끝)
 - **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — 없으면 Dependabot PR에 `dependabot-lock-refresh.yml`이 올린 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) GitGuardian 한 줄만 보인다.
   넣으면(fine-grained PAT, `contents: write`) PR별로 green을 확인하고 바로 병합할 수 있다. 안 넣으면 #43처럼 모아서 한 PR로 하거나, #45처럼 Actions에서 `action_required`로 멈춘 실행을 Approve and run 한다
 
@@ -141,9 +142,9 @@
 ## 남은 일
 
 ### 서버 버전 (P01 계획 12-07 · S0 12-08)
-- [계획](./devlog/20261207_P01_Server_Version_Plan.md). **12-08 사용자 결정**: 운영은 paleoserver, 이 저장소는 이미지 build·push까지만, 접근은 연구소 내부망만, 인증은 사용자 ID만
+- [계획](./devlog/20261207_P01_Server_Version_Plan.md). **12-08 사용자 결정**: 운영도 이미지 빌드도 paleoserver(체크아웃 + `build.sh`), 접근은 연구소 내부망만, 인증은 사용자 ID만
 - **S0 코드는 끝났다**([122](./devlog/20261208_122_Server_S0_Skeleton.md)): Django 5.2 골격, `/healthz`, `pipeline_worker`, Dockerfile·entrypoint(마운트 없으면 거부, 마운트 주인 uid로), `server/deploy/build.sh`, `server.yml` CI, 서버 lock(Makefile·pip-audit·Dependabot 연결). 테스트 11/11
-- **이미지는 아직 한 번도 빌드하지 않았다** — Docker Desktop이 꺼져 있고 WSL integration이 없다. 켠 뒤 `server/deploy/build.sh 0.1.0 --no-push`로 S0을 닫는다(push는 `docker login` 필요, 이미지 `honestjung/papermeister-server`)
+- **이미지는 아직 한 번도 빌드하지 않았다** — paleoserver에서 `git pull && server/deploy/build.sh`(버전 0.1.0, 테스트는 Docker 빌드 단계에서)로 S0을 닫는다. 이 기계엔 Docker가 없어도 된다
 - S3 전에 확인: paleoserver → ocrserver(wrapper·Qwen·도판 서버) 연결, paleoserver에서 NAS 라이브러리 사본이 보이는지, 디스크
 - 다음은 S1(문서·업로드·ID 인증)
 

@@ -44,7 +44,7 @@
    - root로 시작해 디렉터리를 만들고, 주인이 다른 파일만 고친 뒤(`find ! -uid … -exec chown`), `/app/hostdb` 주인 uid로 gosu한다. 형제 프로젝트의 방식을 따랐다.
    - 마운트가 root 소유면 거부하고 호스트에서 chown하라고 알린다. 형제 프로젝트는 이 경우 root로 남지만, 새 프로젝트에 그 길을 열어 둘 이유가 없다.
 
-### build.sh
+### build.sh (처음 판 — 아래 "같은 날 정정"에서 바뀌었다)
 
 - **작업 트리가 깨끗해야 시작한다.** 이미지가 어떤 커밋인지 알 수 있어야 하기 때문이다. `--allow-dirty`로 만든 것은 push하지 않는다.
 - 버전은 `pmserver/version.py` 한 곳에 있다. 커밋할 때는 그 파일만 커밋한다(`git commit -- <file>`).
@@ -71,15 +71,60 @@
   - 같이 드러난 import 부작용: `biblio.py`는 import할 때 로그 파일을 연다(FileHandler, delay 없음). 그래서 `logs/`가 미리 있어야 한다.
     `ocr.py`는 import할 때 그 디렉터리를 만든다. 이미지에서는 entrypoint가 `$PAPERMEISTER_DATA_DIR/logs`를 만든다. 진입점으로 옮기는 일은 S6에서 한다.
 
+## 같은 날 정정 — 빌드는 paleoserver에서 (사용자)
+
+이 기계에는 Docker가 떠 있지 않았다. 사용자는 "paleoserver 쪽에서 빌드하면 되지"라고 했다.
+공통 가이드는 운영 호스트 밖에서 빌드하는 것을 원칙으로 두지만, tier B 내부 도구는 같은 호스트에서 빌드해도 된다고 허용한다.
+그런데 위의 build.sh는 개발 기계를 전제로 짰다. 그대로 paleoserver에서 돌리면 두 가지 문제가 생긴다.
+
+- 호스트 python에 Django와 pytest가 있어야 테스트가 돈다.
+- 버전 커밋이 paleoserver 체크아웃에 생겨, 원본 저장소와 어긋난다.
+
+그래서 다음처럼 고쳤다.
+
+- **테스트를 Dockerfile의 `test` 단계로 옮겼다.** 이미지와 같은 베이스와 lock에 pytest만 더하고, `pytest`와 `makemigrations --check`를 돌린다.
+  build.sh는 `--target test`를 먼저 빌드한다. 최종 이미지에는 이 단계가 들어가지 않는다. 이제 빌드 호스트에는 git과 docker만 있으면 된다.
+  - 그러려면 코어 import 테스트가 저장소 배치에 기대면 안 된다. 이 테스트는 `parents[3]`로 저장소 루트를 찾고 있었는데,
+    이미지 안(`/app/backend/tests`)에서는 그것이 `/`가 된다. 이제 `find_spec('papermeister')`로 코어 위치를 찾는다.
+    `/app` 배치를 임시 디렉터리에 흉내 내 11/11과 `makemigrations --check`를 확인했다.
+- **build.sh는 커밋하지 않는다.** 버전은 HEAD의 `version.py`에서 읽는다. 버전은 개발 기계에서 `server/deploy/bump_version.sh X.Y.Z`로 올린다.
+  이 스크립트는 그 파일만 커밋한다. 임시 클론에서 확인했다: 다른 파일이 staged 상태여도 같이 커밋되지 않고, 같은 버전이면 아무것도 하지 않고, 잘못된 형식은 거부한다.
+  첫 버전은 0.1.0으로 올려 두었다.
+- **같은 버전을 다른 커밋으로 다시 빌드하면 거부한다.** 이미 있는 이미지의 revision 라벨과 HEAD를 비교한다.
+- **`--push`는 고르는 것이 되었다.** paleoserver는 자기가 만든 이미지를 그대로 쓴다.
+  `--allow-dirty`로 만든 것은 `X.Y.Z-dirty` 태그만 받는다. `:latest`가 되지 않고 push도 되지 않는다.
+- 기타
+  - `DOCKER="sudo docker"`처럼 여러 단어로 된 docker 명령을 받는다.
+  - root로 빌드하면 마운트 시험 디렉터리를 uid 1000에게 넘긴다. entrypoint가 root 소유 마운트를 거부하기 때문이다.
+
+## Dependabot PR 12개 — 내가 낸 설정 실수
+
+S0 커밋에서 `dependabot.yml`에 `/server` 항목을 더했다. 그러자 몇 분 만에 서버 의존성 PR 12개(#54~#65)가 열렸다. 원인은 둘이다.
+
+- **기존 `/` 항목이 이미 `server/requirements*.txt`를 본다.** Dependabot pip은 하위 디렉터리의 requirements 파일까지 줍는다.
+  그래서 PR이 `deps(deps)`와 `deps(server)`로 짝지어 두 번씩 나왔다.
+- **서버 하한을 lock보다 낮게 적었다**(`whitenoise>=6.9` 등). Dependabot은 하한을 최신으로 끌어올리는 PR을 낸다.
+  루트 `requirements.txt`는 하한을 lock과 같게 두는 관례인데, 서버에서 그것을 지키지 않았다. 그 결과 Django 5.2 LTS를 6.1로 올리자는 PR까지 나왔다.
+
+고친 것:
+
+- `/server` 항목을 뺐다.
+- 서버 하한을 lock 버전으로 올렸다. lock은 그대로이고 `lock-check`도 통과한다.
+- `/` 항목에 Django major 무시를 넣었다.
+- #54~#65는 이유를 달아 닫았다.
+
+그 전부터 열려 있던 #50·#52·#53은 건드리지 않았다.
+
+**따로 있던 문제**: `Dependabot lock refresh`가 **12-07 19:05Z부터 `startup_failure`**("workflow file issue")로 시작도 못 하고 있다.
+11-09까지는 success였고, 이 워크플로 파일은 그 사이 바뀌지 않았다. 내가 서버 lock 경로를 더한 것(12-08)보다 앞선 일이다.
+그래서 #52·#53의 lock이 갱신되지 않아 Security(lock-check)가 실패한다.
+
 ## 아직 안 된 것
 
-- **이미지를 아직 한 번도 빌드하지 않았다.** Docker Desktop이 꺼져 있었다(`dockerDesktopLinuxEngine` 파이프 없음).
-  게다가 WSL에 `docker` 명령이 없다(WSL integration이 꺼져 있다). 그래서 Dockerfile, entrypoint, build.sh의 smoke는 문법 검사만 했다. S0의 완료 기준인 "컨테이너에서 `/healthz`가 ok"는 아직 확인되지 않았다.
-  필요한 것: Docker Desktop 켜기 → Settings → Resources → WSL integration에서 이 배포판 켜기 → `docker login`(push할 때) →
-  `server/deploy/build.sh 0.1.0 --no-push`로 먼저 확인한다.
-- build.sh의 pytest는 `PYTHON`(기본 `python3`)으로 돈다. WSL 시스템 python에는 Django가 없으므로 서버 venv가 필요하다(`server/README.md` "개발").
+- **이미지를 아직 한 번도 빌드하지 않았다.** Dockerfile, entrypoint, build.sh는 문법 검사와 `/app` 배치 흉내만 했다.
+  S0의 완료 기준인 "컨테이너에서 `/healthz`가 ok"는 paleoserver의 첫 빌드에서 확인한다: `git pull && server/deploy/build.sh`.
 
 ## 다음
 
-- Docker가 켜지면 `build.sh 0.1.0 --no-push`로 S0을 닫는다.
+- paleoserver 첫 빌드로 S0을 닫는다.
 - S1: Document·Source·Collection·Item 모델, ID 인증(`X-PM-User`, 웹 ID 로그인, `manage.py adduser`), `blobs/` 저장, lookup·PUT blob·uploads·documents(all/mine).

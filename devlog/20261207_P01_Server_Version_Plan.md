@@ -1,6 +1,7 @@
 # P01 — PaperMeister 서버 버전: Django + SQLite + Docker, 그리고 동기화 클라이언트 (2026-12-07)
 
-> **12-08 결정 반영**(사용자): 운영은 **paleoserver**에서 하고, 이 저장소는 **이미지를 만들어 push하는 데까지**만 한다.
+> **12-08 결정 반영**(사용자): 운영은 **paleoserver**에서 하고, **이미지 빌드도 paleoserver에서** 한다(이 저장소를 체크아웃해서).
+> 이 기계에는 Docker가 없어도 된다. 버전은 여기서 올려 push한다.
 > 접근은 **연구소 내부망만**이다. 몇 명만 쓰므로 인증은 **사용자 ID만** 받는다(비밀번호·토큰 없음). 아래 본문은 이 결정에 맞춰 고쳤다.
 
 ## 왜
@@ -44,7 +45,8 @@ kopridesktop의 SQLite 하나에 있고, 다른 사람이 쓰려면 사본을 �
 5. **코어는 나눠 쓰고, 스키마는 Django가 갖는다.** 데스크톱의 판정 로직(`figures.py`, `ocr_layout.py`, 참고문헌 블록 찾기, 해결 점수 등)은
    그대로 import한다. peewee에 묶인 부분은 순수 함수와 어댑터로 나눈다. 데스크톱은 peewee 어댑터를, 서버는 Django 어댑터를 쓴다.
    한 DB에 ORM 둘은 두지 않는다.
-6. **운영은 공통 웹 가이드의 계약을 따른다**(`.guides/web/README.md`): 빌드는 개발 기계에서 하고, 운영 호스트는 pull과 교체만 한다.
+6. **운영은 공통 웹 가이드의 계약을 따른다**(`.guides/web/README.md`): 라이브 DB에 호스트에서 쓰지 않는다.
+   빌드는 원래 운영 호스트 밖에서 하는 것이 원칙이지만, tier B 내부 도구는 같은 호스트에서 빌드해도 된다고 가이드가 허용한다. 그래서 paleoserver에서 빌드한다(12-08).
    라이브 DB에 호스트에서 쓰지 않고, 백업은 검증한 뒤에 받아들이며, 표준 동사 다섯 개를 둔다. 가이드는 비공개라 여기 옮기지 않고 참조만 한다.
 
 ## 디렉터리
@@ -343,13 +345,14 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 
 ## 배포·운영
 
-**역할 분담(12-08 결정)**: 운영은 paleoserver에서 한다. 이 저장소가 하는 일은 **이미지를 만들고 push하는 데까지**다.
-paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배치)은 거기서 한다. 이 저장소는 그쪽이 쓸 수 있게
+**역할 분담(12-08 결정)**: 운영도 이미지 빌드도 paleoserver에서 한다. paleoserver가 이 저장소를 체크아웃해 `server/deploy/build.sh`로 이미지를 만든다.
+개발 기계(이 저장소)는 코드와 버전(`server/deploy/bump_version.sh`)을 push한다.
+paleoserver 쪽(compose, 리버스 프록시, 백업, `/srv` 배치)은 거기서 한다. 이 저장소는 그쪽이 쓸 수 있게
 이미지가 기대하는 것(환경 변수, 마운트, 포트, 역할, `/healthz`)을 `server/README.md`에 적고 compose 예시를 둔다.
 
 아래는 가이드(`.guides/web/`) 계약에 맞춰 이미지가 갖출 것과, paleoserver에 권하는 운영 방식이다.
 
-- **이미지**: Docker Hub `honestjung/papermeister-server:X.Y.Z` + `:latest`(형제 프로젝트와 같은 계정·관례).
+- **이미지**: `honestjung/papermeister-server:X.Y.Z` + `:latest`(형제 프로젝트와 같은 이름 관례). paleoserver에서 만들고 그대로 쓴다. Docker Hub push는 `--push`로 고른다.
   정적 파일은 빌드 때 모으고 WhiteNoise로 낸다. 그래서 프록시는 그냥 넘기기만 하면 된다.
   컨테이너는 root로 시작해 `/app/hostdb` 주인 uid로 내려간다(형제 프로젝트의 gosu 방식). 마운트 주인과 프로세스 uid가 저절로 맞는다.
 
@@ -373,12 +376,11 @@ paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배
   - 호스트를 떠나는 사본에서는 `django_session`을 지운다.
   - `blobs/`와 `ocr/`는 한 번 쓰고 고치지 않으므로 하드링크 스냅샷이 거의 공짜다.
 - **동사**: preflight / deploy / seed(없음, 선언만 한다) / smoke / rollback.
-- **빌드**(이 저장소, `server/deploy/build.sh`): kopridesktop(WSL)에서 test → 버전 올림 → build → image smoke → push 순서로 한다.
-  image smoke는 만든 이미지를 버리는 DB로 띄워 web `/healthz`가 ok이고 버전이 맞는지, worker 한 바퀴가 도는지, 코어가 Qt 없이 import되는지 본다.
-  실패하면 push하지 않는다.
-- 빌드 컨테이너 안의 pip가 기관 TLS 가로채기에 걸리면 WSL의 CA 묶음을 BuildKit secret으로 넘긴다(데스크톱 [093](./20260828_093_TLS_Interception_OS_Trust_Store.md)과 같은 원인).
-  12-08에 확인한 바로는 WSL에서 PyPI가 가로채이지 않았다. 그래도 넘길 길은 열어 둔다.
-- paleoserver의 `docker pull`도 같은 가로채기에 걸릴 수 있다. 첫 pull 때 확인한다.
+- **빌드**(paleoserver, `server/deploy/build.sh`): 깨끗한 체크아웃에서 test(Docker 빌드 단계) → build → image smoke 순서로 한다. 호스트에는 git과 docker만 있으면 된다.
+  image smoke는 만든 이미지를 버리는 DB로 띄워 web `/healthz`가 ok이고 버전이 맞는지, worker 한 바퀴가 도는지, 코어가 Qt 없이 import되는지, 마운트 가드가 도는지 본다.
+  운영 배치(`/srv/pmserver`)는 건드리지 않는다. 같은 버전을 다른 커밋으로 다시 빌드하려 하면 거부한다.
+- 빌드 컨테이너 안의 pip가 기관 TLS 가로채기에 걸리면 호스트의 CA 묶음을 BuildKit secret으로 넘긴다(데스크톱 [093](./20260828_093_TLS_Interception_OS_Trust_Store.md)과 같은 원인).
+  12-08에 kopridesktop WSL에서 확인한 바로는 PyPI가 가로채이지 않았다. 그래도 넘길 길은 열어 둔다.
 - 무인 실패 알림 채널은 paleoserver 쪽에서 정한다.
 
 ## 보안·저작권
@@ -402,7 +404,7 @@ paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배
 
 ### S0 — 골격
 - `server/` 배치, Django 5.2 LTS + DRF, 환경 변수 설정, `/healthz`, 서버 version.py.
-- Dockerfile(slim, 다단계), compose(web + worker — worker는 아직 빈 루프), entrypoint, `.dockerignore`, `build.sh`(test → build → image smoke).
+- Dockerfile(slim, 다단계, test 단계 포함), compose(web + worker — worker는 아직 빈 루프), entrypoint, `.dockerignore`, `build.sh`(test → build → image smoke).
 - CI: 서버 테스트 잡(Linux)을 더한다. 코어 import가 Qt를 끌어오지 않는지 테스트하고, ruff·mypy 범위에 `server/`를 넣는다.
 - 끝: 로컬 `docker compose up`에서 `/healthz`가 ok를 준다.
 
@@ -439,8 +441,8 @@ paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배
 - 끝: 브라우저만으로 올리고 → 처리를 확인하고 → 검색하고 → 본문을 읽을 수 있다.
 
 ### S5 — paleoserver에 올리기
-- 이 저장소: MVP 이미지를 push하고, `server/README.md`의 운영 계약(환경 변수, 마운트, 역할, 가져오기 명령)을 최신으로 맞춘다.
-- paleoserver(사용자): pull, compose, 프록시, 백업. 첫 가져오기는 운영 컨테이너 안에서 한다.
+- 이 저장소: MVP 버전을 올려 push하고, `server/README.md`의 운영 계약(환경 변수, 마운트, 역할, 가져오기 명령)을 최신으로 맞춘다.
+- paleoserver(사용자): pull → `build.sh`, compose, 프록시, 백업. 첫 가져오기는 운영 컨테이너 안에서 한다.
 - 끝: paleoserver에서 `/healthz`가 ok이고 버전이 맞으며, 내부망의 다른 PC에서 동기화 클라이언트로 한 소스를 동기화할 수 있다.
 
 **── 여기까지가 MVP다: 업로드, 동기화, OCR, 본문·서지 검색, 전체 / 내 것 보기 ──**
@@ -477,7 +479,7 @@ paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배
 
 | # | 무엇 | 결정 |
 |---|---|---|
-| 1 | 운영 호스트 | **paleoserver**. 이 저장소는 이미지를 만들고 push까지만 한다 |
+| 1 | 운영 호스트 | **paleoserver**. 이미지 빌드도 거기서 한다(같은 날 정정 — 처음엔 "여기서 build·push"였다) |
 | 2 | 접근 범위 | **연구소 내부망만**(tier B) |
 | 3 | 인증 | **사용자 ID만**. 몇 명만 제한적으로 쓴다 |
 

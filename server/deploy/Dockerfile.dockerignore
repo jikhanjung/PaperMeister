@@ -5,6 +5,7 @@
 !server/backend/
 !server/deploy/entrypoint.sh
 !server/requirements.lock
+!server/requirements-dev.lock
 **/__pycache__
 **/*.pyc
 server/backend/.dev/

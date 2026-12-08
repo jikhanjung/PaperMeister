@@ -1,111 +1,121 @@
 #!/usr/bin/env bash
-# build.sh — PaperMeister Server image: test → bump version → build → image smoke → push.
+# build.sh — PaperMeister Server image: test → build → image smoke → (push).
 #
-# Runs on the build host (kopridesktop, WSL). The production host (paleoserver) only
-# pulls the pushed image; nothing here touches it (devlog 20261207_P01, 12-08 decision).
+# Runs on paleoserver, from a clean checkout of this repository (decision 12-08: the
+# production host builds; the shared web guide tolerates a same-host build for a
+# tier-B internal tool). Needs only git and docker — the tests run inside a build
+# stage, not on the host. It never touches the live deployment (/srv/pmserver): the
+# smoke uses throwaway containers and temporary directories.
 #
-# Usage: server/deploy/build.sh X.Y.Z [--no-push] [--allow-dirty]
+# The version is whatever server/backend/pmserver/version.py says at HEAD. Bump it
+# on the development machine (server/deploy/bump_version.sh X.Y.Z), push, pull here.
 #
-#   --no-push      stop after the image smoke (local image only)
-#   --allow-dirty  build from a working tree with uncommitted changes
-#                  (the image then matches no commit — for trying things out only)
+# Usage: server/deploy/build.sh [--push] [--allow-dirty]
+#
+#   --push         also push $IMAGE:X.Y.Z and :latest (needs docker login)
+#   --allow-dirty  build uncommitted changes, tagged X.Y.Z-dirty only (never pushed,
+#                  never :latest) — for trying things out
 #
 # Environment:
-#   IMAGE      image name               (default honestjung/papermeister-server)
-#   DOCKER     docker CLI               (default docker — Docker Desktop with WSL integration)
-#   PYTHON     python with server/requirements-dev.lock installed (default python3)
+#   IMAGE      image name   (default honestjung/papermeister-server)
+#   DOCKER     docker CLI   (default docker; e.g. DOCKER="sudo docker")
 #   CA_BUNDLE  CA bundle handed to pip inside the build, for TLS interception
 #              (default /etc/ssl/certs/ca-certificates.crt when present)
 set -euo pipefail
 
-VERSION=""
-PUSH=1
+PUSH=0
 ALLOW_DIRTY=0
 for arg in "$@"; do
     case "$arg" in
-        --no-push) PUSH=0 ;;
+        --push) PUSH=1 ;;
         --allow-dirty) ALLOW_DIRTY=1 ;;
-        -*) echo "unknown option: $arg" >&2; exit 2 ;;
-        *) VERSION="$arg" ;;
+        *) echo "usage: $0 [--push] [--allow-dirty]" >&2; exit 2 ;;
     esac
 done
-if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "usage: $0 X.Y.Z [--no-push] [--allow-dirty]" >&2
-    exit 2
-fi
 
 IMAGE=${IMAGE:-honestjung/papermeister-server}
-DOCKER=${DOCKER:-docker}
-PYTHON=${PYTHON:-python3}
+read -r -a DOCKER <<< "${DOCKER:-docker}"
 CA_BUNDLE=${CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-VERSION_FILE=server/backend/pmserver/version.py
 cd "$ROOT"
 
-if [[ $ALLOW_DIRTY = 0 && -n $(git status --porcelain) ]]; then
-    echo "The working tree has uncommitted changes, so the image would match no commit." >&2
-    echo "Commit first, or pass --allow-dirty to try something out (then don't push it)." >&2
+VERSION=$(sed -n "s/^__version__ = '\([0-9]*\.[0-9]*\.[0-9]*\)'$/\1/p" server/backend/pmserver/version.py)
+if [[ -z $VERSION ]]; then
+    echo "server/backend/pmserver/version.py has no X.Y.Z version" >&2
     exit 1
-fi
-if ! "$DOCKER" info >/dev/null 2>&1; then
-    echo "Docker is not reachable through '$DOCKER'. Start Docker Desktop and turn on" >&2
-    echo "Settings → Resources → WSL integration for this distro." >&2
-    exit 1
-fi
-
-echo "=== [1/5] tests ==="
-(cd server/backend && "$PYTHON" -m pytest -q)
-
-echo
-echo "=== [2/5] version $VERSION ==="
-printf "__version__ = '%s'\n" "$VERSION" > "$VERSION_FILE"
-if git diff --quiet -- "$VERSION_FILE"; then
-    echo "(already $VERSION)"
-elif [[ $PUSH = 1 ]]; then
-    # Commit only the version file, whatever else is staged.
-    git commit -q -m "Bump server version to $VERSION" -- "$VERSION_FILE"
-    echo "committed: Bump server version to $VERSION"
-else
-    # A local try-out: the image gets the number, the repository does not.
-    trap 'git checkout -q -- "$VERSION_FILE"' EXIT
-    echo "(not committed — --no-push)"
 fi
 REVISION=$(git rev-parse HEAD)
-
-echo
-echo "=== [3/5] build $IMAGE:$VERSION ($REVISION) ==="
-SECRET=()
-if [[ -s $CA_BUNDLE ]]; then
-    SECRET=(--secret "id=cabundle,src=$CA_BUNDLE")
+TAG=$VERSION
+if [[ -n $(git status --porcelain) ]]; then
+    if [[ $ALLOW_DIRTY = 0 ]]; then
+        echo "The working tree has uncommitted changes, so the image would match no commit." >&2
+        echo "Commit (or stash) first, or pass --allow-dirty to try something out." >&2
+        exit 1
+    fi
+    TAG=$VERSION-dirty
+    REVISION=$REVISION-dirty
+    if [[ $PUSH = 1 ]]; then
+        echo "Refusing to push an image built from uncommitted changes." >&2
+        exit 1
+    fi
 fi
-DOCKER_BUILDKIT=1 "$DOCKER" build -f server/deploy/Dockerfile "${SECRET[@]}" \
-    --build-arg VERSION="$VERSION" --build-arg REVISION="$REVISION" \
-    -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+if ! "${DOCKER[@]}" info >/dev/null 2>&1; then
+    echo "Docker is not reachable through '${DOCKER[*]}' (in the docker group? try DOCKER=\"sudo docker\")." >&2
+    exit 1
+fi
+# One version, one commit: a second build of X.Y.Z from other code would make the
+# number meaningless. Bump the version instead.
+if [[ $TAG = "$VERSION" ]]; then
+    built_from=$("${DOCKER[@]}" image inspect --format \
+        '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION" 2>/dev/null || true)
+    if [[ -n $built_from && $built_from != "$REVISION" ]]; then
+        echo "$IMAGE:$VERSION was already built from $built_from; this is $REVISION." >&2
+        echo "Bump the version on the development machine (server/deploy/bump_version.sh)." >&2
+        exit 1
+    fi
+fi
+
+BUILD=("${DOCKER[@]}" build -f server/deploy/Dockerfile --progress=plain)
+if [[ -s $CA_BUNDLE ]]; then
+    BUILD+=(--secret "id=cabundle,src=$CA_BUNDLE")
+fi
+export DOCKER_BUILDKIT=1
+
+echo "=== [1/3] tests (build stage 'test') — $VERSION @ $REVISION ==="
+"${BUILD[@]}" --target test -t "$IMAGE:test" .
 
 echo
-echo "=== [4/5] image smoke ==="
+echo "=== [2/3] build $IMAGE:$TAG ==="
+TAGS=(-t "$IMAGE:$TAG")
+if [[ $TAG = "$VERSION" ]]; then
+    TAGS+=(-t "$IMAGE:latest")
+fi
+"${BUILD[@]}" --build-arg VERSION="$VERSION" --build-arg REVISION="$REVISION" "${TAGS[@]}" .
+
+echo
+echo "=== [3/3] image smoke ==="
 # A throwaway container with its DB and data under /tmp — no mounts, nothing kept.
-# Checks are run from inside it, so they don't depend on WSL ↔ Docker Desktop
-# port forwarding.
+# Checks run from inside it, so they don't depend on port publishing.
 NAME="pmserver-smoke-$$"
+MOUNTS=""
 cleanup() {
-    "$DOCKER" rm -f "$NAME" >/dev/null 2>&1 || true
-    if [[ $PUSH = 0 ]]; then git checkout -q -- "$VERSION_FILE"; fi
+    "${DOCKER[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+    if [[ -n $MOUNTS ]]; then rm -rf "$MOUNTS" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
-"$DOCKER" run -d --name "$NAME" \
+"${DOCKER[@]}" run -d --name "$NAME" \
     -e DJANGO_SECRET_KEY="smoke-$(date +%s%N)-$RANDOM$RANDOM$RANDOM" \
     -e DATABASE_PATH=/tmp/smoke/pmserver.sqlite3 \
     -e PMSERVER_DATA_DIR=/tmp/smoke/data \
-    "$IMAGE:$VERSION" web >/dev/null
+    "$IMAGE:$TAG" web >/dev/null
 for i in $(seq 1 60); do
-    if "$DOCKER" exec "$NAME" python -c \
+    if "${DOCKER[@]}" exec "$NAME" python -c \
         "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)" \
         >/dev/null 2>&1; then
         break
     fi
     if [[ $i = 60 ]]; then
-        "$DOCKER" logs "$NAME" 2>&1 | tail -40
+        "${DOCKER[@]}" logs "$NAME" 2>&1 | tail -40
         echo "web did not answer /healthz within 60 s" >&2
         exit 1
     fi
@@ -113,8 +123,8 @@ for i in $(seq 1 60); do
 done
 # As the service user (uid 1000 without a DB mount) — a root exec would leave
 # root-owned WAL files behind, which the real service could not write.
-"$DOCKER" exec -u 1000 "$NAME" python manage.py pipeline_worker --once
-"$DOCKER" exec -i -u 1000 "$NAME" python - "$VERSION" <<'PY'
+"${DOCKER[@]}" exec -u 1000 "$NAME" python manage.py pipeline_worker --once
+"${DOCKER[@]}" exec -i -u 1000 "$NAME" python - "$VERSION" <<'PY'
 import importlib
 import json
 import sys
@@ -133,48 +143,48 @@ assert not {'PyQt6', 'peewee'} & set(sys.modules), 'Qt or peewee pulled in'
 print('smoke ok:', json.dumps(body))
 PY
 
-# The entrypoint's two guards, as paleoserver will meet them:
+# The entrypoint's two guards, as the deployment will meet them:
 # without the DB mount it must refuse (64) rather than start on an empty DB …
 set +e
-"$DOCKER" run --rm -e DJANGO_SECRET_KEY=smoke "$IMAGE:$VERSION" web >/dev/null 2>&1
+"${DOCKER[@]}" run --rm -e DJANGO_SECRET_KEY=smoke "$IMAGE:$TAG" web >/dev/null 2>&1
 refused=$?
 set -e
 if [[ $refused != 64 ]]; then
-    echo "entrypoint started without /app/hostdb mounted (exit $refused, want 64)" >&2
+    echo "the entrypoint started without /app/hostdb mounted (exit $refused, want 64)" >&2
     exit 1
 fi
 # … and with the mounts it runs as their owner, so host and container agree on files.
 MOUNTS=$(mktemp -d)
 mkdir -p "$MOUNTS/db" "$MOUNTS/data"
-"$DOCKER" run --rm -e DJANGO_SECRET_KEY=smoke \
+want=$(id -u)
+if [[ $want = 0 ]]; then
+    # Building as root: the entrypoint refuses root-owned mounts, so hand these
+    # to the image's default service uid.
+    chown -R 1000:1000 "$MOUNTS"
+    want=1000
+fi
+"${DOCKER[@]}" run --rm -e DJANGO_SECRET_KEY=smoke \
     -v "$MOUNTS/db:/app/hostdb" -v "$MOUNTS/data:/app/data" \
-    "$IMAGE:$VERSION" python manage.py migrate --noinput -v0
+    "$IMAGE:$TAG" python manage.py migrate --noinput -v0
 owner=$(stat -c %u "$MOUNTS/db/pmserver.sqlite3")
-rm -rf "$MOUNTS" || true
-if [[ $owner != $(id -u) ]]; then
-    echo "the DB was written as uid $owner, not as the mount owner $(id -u)" >&2
+if [[ $owner != "$want" ]]; then
+    echo "the DB was written as uid $owner, not as the mount owner $want" >&2
     exit 1
 fi
 echo "entrypoint guards ok (no mount → refused; mounted → uid $owner)"
 
-if [[ $PUSH = 0 ]]; then
+if [[ $PUSH = 1 ]]; then
     echo
-    echo "=== Done (not pushed): $IMAGE:$VERSION ==="
-    exit 0
+    echo "=== push ==="
+    "${DOCKER[@]}" push "$IMAGE:$VERSION"
+    "${DOCKER[@]}" push "$IMAGE:latest"
 fi
-if [[ $ALLOW_DIRTY = 1 && -n $(git status --porcelain) ]]; then
-    echo "Refusing to push an image built from uncommitted changes." >&2
-    exit 1
-fi
+IMAGE_ID=$("${DOCKER[@]}" image inspect --format '{{.Id}}' "$IMAGE:$TAG")
 
 echo
-echo "=== [5/5] push ==="
-"$DOCKER" push "$IMAGE:$VERSION"
-"$DOCKER" push "$IMAGE:latest"
-DIGEST=$("$DOCKER" image inspect --format '{{join .RepoDigests "\n"}}' "$IMAGE:$VERSION" | head -1)
-
-echo
-echo "=== Done: $IMAGE:$VERSION ==="
+echo "=== Done: $IMAGE:$TAG ==="
 echo "  revision  $REVISION"
-echo "  digest    ${DIGEST:-?}"
-echo "  On paleoserver: set IMAGE_TAG=$VERSION in .env, then docker compose pull && docker compose up -d"
+echo "  image id  $IMAGE_ID"
+if [[ $TAG = "$VERSION" ]]; then
+    echo "  Deploy: IMAGE_TAG=$VERSION in /srv/pmserver/.env, then (there) docker compose up -d"
+fi

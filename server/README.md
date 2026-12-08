@@ -4,13 +4,13 @@ PaperMeister의 서버 버전이다. Django + SQLite 서버(API, 최소 웹 화�
 
 - 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). 지금은 **S0(골격)**까지 만들었다.
 - 코어 로직은 저장소 루트의 `papermeister/`를 데스크톱과 나눠 쓴다. 복사하지 않는다.
-- 역할 분담(12-08 결정): **이 저장소는 이미지를 만들어 push하는 데까지**만 한다. 운영은 paleoserver에서 한다.
+- 역할 분담(12-08 결정): **운영도 이미지 빌드도 paleoserver에서** 한다. 개발 기계는 코드와 버전을 push한다.
 - 운영 규약: `.guides/web/README.md`(비공개 공통 가이드, 심볼릭 링크로 참조만 한다).
 
 ```
 server/
   backend/        Django 프로젝트 (manage.py, pmserver/, pipeline/, tests/)
-  deploy/         Dockerfile · entrypoint.sh · build.sh · docker-compose.yml(paleoserver용 예시) · env.django.example
+  deploy/         Dockerfile · entrypoint.sh · build.sh · bump_version.sh · docker-compose.yml(paleoserver용 예시) · env.django.example
   requirements.txt / requirements.lock            이미지가 설치하는 것 (PyQt6·peewee 없음)
   requirements-dev.txt / requirements-dev.lock    + pytest
 ```
@@ -30,24 +30,35 @@ DJANGO_DEBUG=1 python manage.py pipeline_worker    # 다른 터미널에서
 
 의존성을 바꾸면 저장소 루트에서 `make lock`을 돌린다(데스크톱 lock과 함께 서버 lock도 만든다).
 
-## 이미지 만들기 · push
+## 버전 올리기 (개발 기계)
 
 ```bash
-server/deploy/build.sh 0.1.0              # test → 버전 커밋 → build → image smoke → push
-server/deploy/build.sh 0.1.0 --no-push    # 로컬에서만 (버전 커밋 안 함)
+server/deploy/bump_version.sh 0.2.0     # version.py만 커밋한다
+git push
 ```
 
-- Docker Desktop이 떠 있어야 하고, **Settings → Resources → WSL integration**에서 이 배포판을 켜야 한다(WSL의 `docker` 명령).
-- `docker login`이 되어 있어야 push된다. 이미지: `honestjung/papermeister-server:X.Y.Z`와 `:latest`.
-- 작업 트리가 깨끗해야 한다(이미지가 어떤 커밋인지 알 수 있게). 버전은 `server/backend/pmserver/version.py` 한 곳이고,
-  build.sh가 `Bump server version to X.Y.Z` 커밋을 만든다. 데스크톱 릴리스의 `vX.Y.Z` 태그와는 별개다.
-- pytest는 `PYTHON`(기본 `python3`)으로 돈다. 위 개발 venv를 켜고 돌리거나 `PYTHON=~/venv/pmserver/bin/python`을 준다.
-- image smoke는 다음을 본다. 하나라도 실패하면 push하지 않는다.
+버전은 `server/backend/pmserver/version.py` 한 곳에 있다. 데스크톱의 `version.py`와 `vX.Y.Z` 릴리스 태그와는 별개다.
+
+## 이미지 빌드 (paleoserver)
+
+```bash
+git pull
+server/deploy/build.sh                  # test → build → image smoke. 버전은 version.py에서 읽는다
+server/deploy/build.sh --push           # + Docker Hub push (docker login 필요)
+server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty로만 (push 불가)
+```
+
+- 호스트에는 **git과 docker만** 있으면 된다. 테스트는 Dockerfile의 `test` 단계에서 돈다. docker 그룹이 아니면 `DOCKER="sudo docker"`를 쓴다.
+- 작업 트리가 깨끗해야 한다(이미지가 어떤 커밋인지 알 수 있게). 이미지에는 버전과 커밋이 라벨로 붙는다.
+- 같은 버전을 다른 커밋으로 다시 빌드하려 하면 거부한다. 버전을 먼저 올린다.
+- 운영 배치(`/srv/pmserver`)는 건드리지 않는다. 시험은 버리는 컨테이너와 임시 디렉터리로만 한다.
+- image smoke는 다음을 본다. 하나라도 실패하면 거기서 멈춘다.
   - web `/healthz`가 `ok`이고 버전이 맞는다.
   - worker 한 바퀴가 돈다.
   - 코어가 Qt·peewee 없이 import된다.
   - DB 마운트 없이 띄우면 거부한다(exit 64).
   - 마운트가 있으면 그 주인 uid로 쓴다.
+- 끝나면 `/srv/pmserver/.env`의 `IMAGE_TAG`를 그 버전으로 바꾸고 거기서 `docker compose up -d`.
 
 ## 운영 계약 (paleoserver가 알아야 할 것)
 
@@ -63,4 +74,4 @@ server/deploy/build.sh 0.1.0 --no-push    # 로컬에서만 (버전 커밋 안 �
 | 워커 멈춤 | `data/pipeline.stop`을 만들면 멈추고, 지우면 다시 돈다. 멈춘 동안에도 heartbeat는 계속 쓴다 |
 | 일회성 명령 | `docker compose run --rm web python manage.py …`로 돌린다(entrypoint를 거쳐 서비스 uid로 돈다). `docker compose exec`는 기본이 root라 root 소유 WAL 파일을 남길 수 있다. 남아도 다음 시작 때 entrypoint가 주인을 되돌린다 |
 | 마이그레이션 | web 컨테이너가 시작할 때만 한다. 호스트에서 `manage.py migrate`를 돌리지 않는다 |
-| 업데이트 | `.env`의 `IMAGE_TAG`를 바꾸고 `docker compose pull && docker compose up -d`. web과 worker는 **같은 태그로 함께** 올린다(다르면 `/healthz`가 degraded) |
+| 업데이트 | 새 버전을 `build.sh`로 만든 뒤 `.env`의 `IMAGE_TAG`를 바꾸고 `docker compose up -d`. web과 worker는 **같은 태그로 함께** 올린다(다르면 `/healthz`가 degraded) |
