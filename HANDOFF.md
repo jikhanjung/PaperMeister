@@ -92,6 +92,9 @@
 - **백업**: DB는 매일 04:00 jikhanserver `/mnt/disk1/backups/papermeister/`(24개 보존). 데이터 디렉터리 전체는 **한 번만** 떠 두었다 —
   `/mnt/disk1/backups/papermeister-full/20261022-1628/`(10-22 Zotero 정리 **전** 상태, 63.9 GB). figsplit용 라이브러리 사본(DB+PDF+OCR JSON, 정리 뒤)은
   `/mnt/disk1/figsplit-data/papermeister/`(주인 figsplit) — [116](./devlog/20261022_116_Library_Copy_Backup_And_Zotero_Cleanup.md)
+- **Dependabot lock refresh 복구**(12-08, [123](./devlog/20261208_123_Dependabot_Lock_Refresh_Off_Pull_Request_Target.md)): 12-07부터 `startup_failure`였던 원인은 **GitHub가 공개 저장소의 `pull_request_target`을 기본으로 막은 것**이다(실행 페이지 annotation에만 나온다).
+  트리거를 `pull_request` + `contents: write`로 바꿨다(`9afed89`). #50(PyQt6 6.12.1, `bb6e3a3`)과 #52(pyzotero 1.18, `e35d31f`)를 병합했고, main CI는 green이며 열린 PR은 0개다.
+  리베이스 댓글에 반응하지 않던 #52는 `@dependabot recreate`로 풀었다. 이 체크아웃의 원격은 이제 `github-jikhanjung`이고, 커밋 작성자는 Jikhan Jung이다(저장소 로컬 설정)
 - **의존성**(11-06, PR #43 `e01289b`): 열려 있던 Dependabot PR 7개(#33 #34 #36 #38 #39 #41 #42)를 한 PR로 합쳐 lock을 한 번에 재생성·병합하고 원래 PR은 닫았다.
   PyQt6 6.12.0(qt6 6.12.0, sip 13.13.0)·peewee 4.5.3·pyzotero 1.16.0·truststore 0.10.5·platformdirs 4.14.5로 올라갔고, Pillow 13.0.0·pypdfium2 5.14.0은 이미 lock에 있었다(하한만 상향).
   CI 전부 green(Linux·Windows 테스트, lock-check, pip-audit, CodeQL).
@@ -106,8 +109,7 @@
 
 ## 결정 대기
 
-- **`Dependabot lock refresh`가 12-07 19:05Z부터 `startup_failure`**("workflow file issue", 11-09까지는 success, 그 사이 파일 변경 없음) — 원인 미확인. 그래서 #50·#52·#53의 lock이 안 갱신되어 Security가 실패한다([122](./devlog/20261208_122_Server_S0_Skeleton.md) 끝)
-- **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — 없으면 Dependabot PR에 `dependabot-lock-refresh.yml`이 올린 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) GitGuardian 한 줄만 보인다.
+- **`LOCK_REFRESH_TOKEN` 시크릿을 넣을지** — **이제 Dependabot 시크릿에 넣는다**(트리거가 `pull_request`라서, [123](./devlog/20261208_123_Dependabot_Lock_Refresh_Off_Pull_Request_Target.md)). 없으면 lock 커밋에서 CI가 다시 돌지 않아(GITHUB_TOKEN 루프 방지) Actions에서 워크플로마다 Approve and run 해야 한다.
   넣으면(fine-grained PAT, `contents: write`) PR별로 green을 확인하고 바로 병합할 수 있다. 안 넣으면 #43처럼 모아서 한 PR로 하거나, #45처럼 Actions에서 `action_required`로 멈춘 실행을 Approve and run 한다
 
 - **P16 범위 밖 200쪽 초과 ~379파일**(초록집·합본, 도판 ~6만 추정) — 돌릴지. 11-29에 OA 배치의 8편만 돌렸다(119 §4: 큐를 멈추고 `files_cache`에 덧붙이는 방법)
@@ -191,6 +193,7 @@
   쌍둥이가 있으면 단계가 가장 새로운 쌍둥이에서 내보낼 것(116)
 - **Zotero 항목을 휴지통으로**: pyzotero `update_item`이 `deleted`를 거부한다 → Web API `PATCH /items/{key}` `{"deleted": 1}` + `If-Unmodified-Since-Version`. 앱 동기화가 trash를 로컬에 미러한다
 - **Dependabot PR은 모아서 한 PR로** — lock-refresh 커밋은 CI를 다시 안 돌리고(`LOCK_REFRESH_TOKEN` 없음), 하나씩 병합하면 매번 lockfile이 충돌한다.
+  몇 개뿐이면 하나씩 해도 된다(12-08 #50·#52): lock 커밋의 `action_required` 실행을 **워크플로마다** Approve and run → green → squash. 리베이스 댓글이 안 먹히면 `@dependabot recreate`
   브랜치에서 `requirements.txt`를 다 반영 → `make lock` → 테스트 → PR → green이면 병합 후 원 PR은 닫기(PR #43)
 - **CI는 push에서만 돈다** — 오래 쉰 뒤 첫 push는 결과를 반드시 확인([090](./devlog/20260813_090_Dependency_Sweep_And_CI_Red_Fortnight.md)). lock 설치는 `python -m pip`(Windows `pip.exe`는 자신을 못 바꾼다)
 - **새 런타임 의존성**: `papermeister/about.py` 표에 넣어야 테스트가 통과하고(copyleft 차단), Windows Anaconda env에도 설치해야 라이브가 안 죽는다
