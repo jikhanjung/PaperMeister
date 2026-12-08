@@ -1,5 +1,8 @@
 # P01 — PaperMeister 서버 버전: Django + SQLite + Docker, 그리고 동기화 클라이언트 (2026-12-07)
 
+> **12-08 결정 반영**(사용자): 운영은 **paleoserver**에서 하고, 이 저장소는 **이미지를 만들어 push하는 데까지**만 한다.
+> 접근은 **연구소 내부망만**이다. 몇 명만 쓰므로 인증은 **사용자 ID만** 받는다(비밀번호·토큰 없음). 아래 본문은 이 결정에 맞춰 고쳤다.
+
 ## 왜
 
 지금 PaperMeister는 한 사람이 한 기계에서 쓰는 앱이다. 라이브러리(살아 있는 논문 10,953편, PDF ~11k, OCR·Info·References·도판 결과)는
@@ -54,7 +57,7 @@ server/
   README.md
   backend/                    Django 프로젝트 (manage.py)
     pmserver/                 settings · urls · wsgi · version.py (서버 SemVer, 데스크톱 version.py와 별개)
-    accounts/                 사용자 · API 토큰
+    accounts/                 사용자(ID만) · 인증 클래스
     library/                  Document · Source · Collection · Item · ItemFile, 파일 저장소, 스냅샷 반영
     pipeline/                 StageRun 작업 표 · pipeline_worker 명령 · 단계 어댑터(ocr/info/refs/figs)
     search/                   FTS5 테이블·트리거(마이그레이션 RunSQL) · 질의
@@ -95,8 +98,7 @@ server/
 
 | 모델 | 주요 필드 | 비고 |
 |---|---|---|
-| `User` | Django auth | 관리자가 만든다. 가입은 없다 |
-| `ApiToken` | user, key 해시, name(기계 이름), created_at, last_used_at | 클라이언트마다 하나를 발급해 기계 하나만 끊을 수 있게 한다. 해시로 저장하므로 DB 사본이 호스트를 떠나도 토큰은 같이 나가지 않는다 |
+| `User` | Django auth | 관리자가 ID를 등록한다. 가입은 없다. 등록되지 않은 ID는 거부한다(오타가 새 사용자를 만들지 않게). 비밀번호는 Django admin을 쓰는 관리자에게만 있다 |
 | `Source` | user, kind(zotero / directory / upload), name, external_id, source_version, last_snapshot_at | upload 소스는 사용자마다 하나씩 자동으로 만든다 |
 | `Collection` | source, parent, key, name | key는 Zotero 컬렉션 키 또는 상대 경로다 |
 | `Item` | source, key, item_type, title, creators_json, year, date, journal, volume, issue, pages, doi, raw_json, trashed, removed_at | 사용자의 서지다. 내 Zotero에 있는 그대로다 |
@@ -107,7 +109,7 @@ server/
 
 - **전체**: 살아 있는 항목이 하나라도 가리키는 Document 전부다. 로그인한 사람은 누구나 본다.
 - **내 것**: 내 소스의 살아 있는 항목이 가리키는 Document다. 소스와 컬렉션 트리로 좁힐 수 있다(하위 컬렉션 포함).
-- **남의 컬렉션 트리**: 기본은 보이지 않는다(결정할 것 4). 논문 자체는 전체 보기에서 보인다.
+- **남의 컬렉션 트리**: 기본은 보이지 않는다(결정 4). 논문 자체는 전체 보기에서 보인다.
 - **아무도 안 가진 Document**(모두 지운 것): 지우지 않는다. OCR과 도판은 다시 만들기 비싸다. 전체 목록에서는 숨기고 관리자 화면에만 보인다.
   같은 PDF가 다시 들어오면 그대로 살아난다.
 
@@ -144,11 +146,12 @@ tmp/                        받는 중인 업로드
 
 ## API (v1)
 
-토큰 인증(`Authorization: Token …`)을 쓴다. 모든 경로가 로그인을 요구한다.
+인증은 **사용자 ID 하나**다(12-08 결정). API는 모든 요청에 `X-PM-User: <ID>` 헤더를 싣고, 웹은 ID만 받는 로그인 폼으로 세션을 연다.
+`/healthz`를 빼면 모든 경로가 ID를 요구한다. 커스텀 헤더 인증은 브라우저가 다른 사이트에서 대신 보낼 수 없으므로 API에는 CSRF가 필요 없다.
+비밀번호나 토큰이 필요해지면 그때 인증 클래스만 더한다. 경로는 바뀌지 않는다.
 
 | 메서드 · 경로 | 하는 일 |
 |---|---|
-| `POST /api/v1/auth/token` | 사용자 ID + 비밀번호 → 토큰(기계 이름을 붙인다) |
 | `GET /api/v1/me` | 나, 내 소스, 서버 버전 |
 | `POST /api/v1/blobs/lookup` | sha256·md5 목록을 받아 서버에 있는 것을 알려 준다 |
 | `PUT /api/v1/blobs/{sha256}` | PDF 본문을 받는다. 서버가 해시를 다시 계산해 맞을 때만 받는다. 이미 있으면 200, 새로 받으면 201 |
@@ -211,7 +214,7 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 ```
 ┌ PaperMeister Sync ───────────────────────────────────────┐
 │ 서버    [ https://pmserver.…           ]                 │
-│ 사용자 ID [ jikhan ]   비밀번호 [ •••••• ]   [로그인]      │
+│ 사용자 ID [ jikhan ]                         [확인]        │
 │                                                          │
 │ 소스                                    마지막 동기화     │
 │  ● Zotero (내 라이브러리)                  12-07 15:02    │
@@ -223,12 +226,12 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 └──────────────────────────────────────────────────────────┘
 ```
 
-- 서버 주소, **사용자 ID**, 비밀번호를 넣는다. 처음 한 번 토큰을 받고, 비밀번호는 저장하지 않는다. 사용자 ID를 바꾸면 그 사용자로 다시 로그인한다.
+- 서버 주소와 **사용자 ID**를 넣는다. [확인]은 서버에 그 ID가 등록돼 있는지만 본다(`GET /api/v1/me`). ID를 바꾸면 그 사용자로 동기화한다.
 - 소스를 추가한다.
   - Zotero: 라이브러리 ID, API 키, 로컬 Zotero 데이터 폴더(선택).
   - 폴더: 경로와 서버에 보일 이름.
 - CLI도 같은 일을 한다: `python -m pmsync login|sync|status`, `sync --source NAME --dry-run`. 작업 스케줄러로 주기 실행할 때 쓴다.
-- 설정은 R02 규약의 OS 설정 위치 `PaleoBytes/PaperMeisterSync/preferences.json`에 둔다(서버 주소, 사용자 ID, 토큰, 소스).
+- 설정은 R02 규약의 OS 설정 위치 `PaleoBytes/PaperMeisterSync/preferences.json`에 둔다(서버 주소, 사용자 ID, 소스).
   Zotero 키는 평문으로 둔다. 데스크톱과 같은 결정이다([R02](./20260728_R02_Config_File_Location_Convention.md)).
   해시 캐시(경로, 크기, mtime → sha256)와 Zotero 캐시는 `~/PaleoBytes/PaperMeisterSync/`에 둔다. 앱 이름이 다르므로 데스크톱 데이터와 섞이지 않는다.
 - 올리기는 2~4개를 병렬로 한다. 실패한 것은 다음 동기화에서 다시 올린다. 서버가 없는 목록을 다시 주기 때문이다.
@@ -269,7 +272,7 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - 서버는 ocrserver에 **새 client_id**(`pmserver-…`)로 붙는다. wrapper와 도판 서버의 캐시·목록에서 데스크톱과 구분된다.
 - wrapper에 PDF를 한 번 올리면 OCR과 도판이 같이 쓴다(`/pdfs/{hash}`).
 - 도판 서버는 워커가 하나이고 항목 사이에 최소 간격이 있어서 **시간당 ~10항목**을 처리한다. 이 용량을 데스크톱 5분 틱과 나눠 쓴다.
-  그래서 서버는 서버 몫의 큐 깊이 상한을 따로 두고, 기본은 낮은 우선순위로 둔다(결정할 것 7).
+  그래서 서버는 서버 몫의 큐 깊이 상한을 따로 두고, 기본은 낮은 우선순위로 둔다(결정 7).
 
 ## 코어 나눠 쓰기
 
@@ -340,14 +343,22 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 
 ## 배포·운영
 
-가이드(`.guides/web/`)의 계약을 따른다. 여기에는 이 프로젝트가 정해야 할 것만 적는다.
+**역할 분담(12-08 결정)**: 운영은 paleoserver에서 한다. 이 저장소가 하는 일은 **이미지를 만들고 push하는 데까지**다.
+paleoserver 쪽(이미지 pull, compose, 리버스 프록시, 백업, `/srv` 배치)은 거기서 한다. 이 저장소는 그쪽이 쓸 수 있게
+이미지가 기대하는 것(환경 변수, 마운트, 포트, 역할, `/healthz`)을 `server/README.md`에 적고 compose 예시를 둔다.
 
-- **tier B를 권한다**(내부 도구, 여러 사용자). 사용자층은 클라이언트가 다시 만들 수 있지만, OCR과 도판 결과를 다시 만들려면 GPU로 몇 주가 걸린다.
-  tier는 잃었을 때의 비용으로 정한다. 외부에 공개하면 tier A다.
+아래는 가이드(`.guides/web/`) 계약에 맞춰 이미지가 갖출 것과, paleoserver에 권하는 운영 방식이다.
+
+- **이미지**: Docker Hub `honestjung/papermeister-server:X.Y.Z` + `:latest`(형제 프로젝트와 같은 계정·관례).
+  정적 파일은 빌드 때 모으고 WhiteNoise로 낸다. 그래서 프록시는 그냥 넘기기만 하면 된다.
+  컨테이너는 root로 시작해 `/app/hostdb` 주인 uid로 내려간다(형제 프로젝트의 gosu 방식). 마운트 주인과 프로세스 uid가 저절로 맞는다.
+
+- **tier B다**(연구소 내부망만, 몇 명이 쓰는 내부 도구). 사용자층은 클라이언트가 다시 만들 수 있지만, OCR과 도판 결과를 다시 만들려면 GPU로 몇 주가 걸린다.
+  tier는 잃었을 때의 비용으로 정한다.
 - **compose**
   - 서비스는 둘이다: `web`(gunicorn)과 `worker`(같은 이미지).
-  - 포트는 127.0.0.1에만 연다. 호스트 nginx가 유일한 공개 리스너다. nginx는 점검 플래그면 503을 주고, 업로드 경로에만 큰 `client_max_body_size`를 두고,
-    PDF는 내부 location으로 `X-Accel-Redirect`해서 보낸다.
+  - 포트는 기본으로 127.0.0.1에만 열고 앞에 리버스 프록시를 두는 것을 권한다(점검 플래그 503, 업로드 경로에만 큰 `client_max_body_size`).
+    프록시 없이 내부망에 바로 열지는 paleoserver에서 정한다. PDF 전송을 `X-Accel-Redirect`로 넘기는 것은 nginx가 있을 때만 켜고, 없으면 Django가 직접 보낸다.
 - **마운트**: `/srv/pmserver/db` → `/app/hostdb`(디렉터리 마운트, WAL), `/srv/pmserver/data` → `/app/data`.
   env 파일은 가이드대로 셋으로 나눈다. 비밀(RunPod 키 등)은 이미지에 넣지 않는다.
 - **entrypoint**: `migrate`는 web만 한다. worker는 마이그레이션이 다 적용될 때까지(`migrate --check`) 기다렸다가 시작한다. 둘이 동시에 migrate하지 않게 하기 위해서다.
@@ -359,18 +370,24 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - **`/healthz`**: version, role, DB 연결, 불변식(Document 수 > 0), 워커 heartbeat 나이를 본다. heartbeat가 오래됐으면 degraded다.
 - **백업**
   - 세 가지를 둔다: 매시 online backup(무결성 검사, 실패하면 정리하지 않음), 배포 전 스냅샷, 외부에서 끌어가는 일일 사본.
-  - 호스트를 떠나는 사본에서는 `django_session`을 지운다. API 토큰은 해시로 저장하므로 지울 필요가 없다.
+  - 호스트를 떠나는 사본에서는 `django_session`을 지운다.
   - `blobs/`와 `ocr/`는 한 번 쓰고 고치지 않으므로 하드링크 스냅샷이 거의 공짜다.
 - **동사**: preflight / deploy / seed(없음, 선언만 한다) / smoke / rollback.
-- **빌드**: kopridesktop(WSL)에서 test → build → image smoke → push 순서로 한다. 레지스트리에 닿지 않으면 `docker save | ssh … docker load`에 SHA256SUMS 확인을 붙인다.
-- 운영 호스트의 `docker pull`이 기관 TLS 가로채기에 걸리면 Docker 데몬에도 기관 루트 CA가 필요하다.
-  데스크톱 [093](./20260828_093_TLS_Interception_OS_Trust_Store.md)과 같은 원인이다. 첫 배포 때 확인한다.
-- 무인 실패는 사람이 이미 보는 채널로 알린다. 어떤 채널을 쓸지는 S5에서 정한다.
+- **빌드**(이 저장소, `server/deploy/build.sh`): kopridesktop(WSL)에서 test → 버전 올림 → build → image smoke → push 순서로 한다.
+  image smoke는 만든 이미지를 버리는 DB로 띄워 web `/healthz`가 ok이고 버전이 맞는지, worker 한 바퀴가 도는지, 코어가 Qt 없이 import되는지 본다.
+  실패하면 push하지 않는다.
+- 빌드 컨테이너 안의 pip가 기관 TLS 가로채기에 걸리면 WSL의 CA 묶음을 BuildKit secret으로 넘긴다(데스크톱 [093](./20260828_093_TLS_Interception_OS_Trust_Store.md)과 같은 원인).
+  12-08에 확인한 바로는 WSL에서 PyPI가 가로채이지 않았다. 그래도 넘길 길은 열어 둔다.
+- paleoserver의 `docker pull`도 같은 가로채기에 걸릴 수 있다. 첫 pull 때 확인한다.
+- 무인 실패 알림 채널은 paleoserver 쪽에서 정한다.
 
 ## 보안·저작권
 
-- 모든 경로가 로그인을 요구한다. 익명 접근은 없고, 계정은 관리자가 만든다.
-- 비밀번호는 토큰을 받을 때 한 번만 보낸다. 내부망이라도 TLS를 쓰는 것이 좋다(결정할 것 2와 같이 정한다).
+- **ID만 받는 인증은 신뢰 경계를 연구소 내부망에 둔다는 뜻이다.** 내부망에서 등록된 ID를 아는 사람은 그 사람으로 행동할 수 있다.
+  몇 명만 쓰는 내부 서버라 이것을 받아들인다(12-08 결정). 그래서 서버를 내부망 밖으로 내보내지 않는다.
+- 잘못된 ID나 망가진 스냅샷이 남의 트리를 지우지 않도록, 스냅샷이 한 소스의 항목을 절반 넘게 지우려 하면 거부한다.
+  정말 지울 때는 `allow_mass_removal`을 붙여 다시 보낸다(아래 S2). 지운 것도 removed_at만 찍으므로 되돌릴 수 있다.
+- 관리자(Django admin)는 비밀번호로 들어간다. 문서를 지우거나 사용자를 만드는 일은 거기서만 한다.
 - PDF는 대부분 저작권이 있는 논문이다. 연구실 안에서 나눠 보는 것과 공개 서버에 올리는 것은 다르다. 외부에 공개한다면 PDF 내려받기를 소유자로 제한하거나
   OA만 공개한다. 라이선스 데이터는 figsplit이 관리한다([R04](./20261021_R04_Paper_License_Survey.md)).
 - 업로드 검사
@@ -390,13 +407,14 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - 끝: 로컬 `docker compose up`에서 `/healthz`가 ok를 준다.
 
 ### S1 — 문서·업로드·인증
-- 모델: Document, Source, Collection, Item, ItemFile, ItemCollection, ApiToken. Django admin을 붙인다.
+- 모델: Document, Source, Collection, Item, ItemFile, ItemCollection. Django admin을 붙인다.
+- ID 인증: API는 `X-PM-User` 헤더, 웹은 ID만 받는 로그인 폼. 등록되지 않은 ID는 401.
 - `blobs/` 저장(스트리밍, 해시 확인, rename), lookup / PUT blob / uploads, documents 목록(all / mine).
-- 사용자는 admin이나 `manage.py createuser`로 만든다.
+- 사용자 ID는 admin이나 `manage.py adduser <ID>`로 등록한다.
 - 끝: 두 사용자가 같은 PDF를 올리면 Document는 1개, 소유는 2개다. 각자의 mine에 보이고 all에는 한 줄로 보인다. 해시가 틀린 PUT은 거부된다.
 
 ### S2 — 동기화
-- snapshot API: 한 트랜잭션, 소스 잠금, 반영 요약, 없는 파일 목록.
+- snapshot API: 한 트랜잭션, 소스 잠금, 반영 요약, 없는 파일 목록. 항목을 절반 넘게 지우는 스냅샷은 `allow_mass_removal` 없이 거부.
 - 클라이언트는 CLI부터 만든다. 디렉터리 소스 → Zotero 소스(로컬 저장소, Web API 내려받기) 순서이고, 해시 캐시를 둔다.
   그다음 PyQt6 창(사용자 ID 입력)을 만든다.
 - 끝:
@@ -420,10 +438,10 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - 로그인, 목록(all / mine, 트리), 검색, 상세(Metadata · PDF · Text), 올리기, 처리 현황.
 - 끝: 브라우저만으로 올리고 → 처리를 확인하고 → 검색하고 → 본문을 읽을 수 있다.
 
-### S5 — 운영 배포
-- 운영 호스트에 `/srv/pmserver`, nginx, env 파일, 백업 세 가지, 동사 다섯 개, 배포 기록을 갖춘다.
-- 첫 가져오기는 운영 컨테이너 안에서 점검 창을 열고 한다.
-- 끝: smoke가 통과하고, 매시 백업이 무결성 검사를 거쳐 쌓이고, 복원 연습을 한 번 한다.
+### S5 — paleoserver에 올리기
+- 이 저장소: MVP 이미지를 push하고, `server/README.md`의 운영 계약(환경 변수, 마운트, 역할, 가져오기 명령)을 최신으로 맞춘다.
+- paleoserver(사용자): pull, compose, 프록시, 백업. 첫 가져오기는 운영 컨테이너 안에서 한다.
+- 끝: paleoserver에서 `/healthz`가 ok이고 버전이 맞으며, 내부망의 다른 PC에서 동기화 클라이언트로 한 소스를 동기화할 수 있다.
 
 **── 여기까지가 MVP다: 업로드, 동기화, OCR, 본문·서지 검색, 전체 / 내 것 보기 ──**
 
@@ -453,15 +471,28 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - 클라이언트 설치 프로그램.
 - 데스크톱 앱이 서버를 원격 라이브러리로 읽기.
 
-## 결정할 것
+## 결정
 
-추천값으로 시작할 수 있다. 각 결정이 실제로 필요해지는 단계를 적었다.
+### 정해진 것 (12-08, 사용자)
+
+| # | 무엇 | 결정 |
+|---|---|---|
+| 1 | 운영 호스트 | **paleoserver**. 이 저장소는 이미지를 만들고 push까지만 한다 |
+| 2 | 접근 범위 | **연구소 내부망만**(tier B) |
+| 3 | 인증 | **사용자 ID만**. 몇 명만 제한적으로 쓴다 |
+
+paleoserver로 정해지면서 확인할 것이 생겼다(S3·S5 전에).
+
+- paleoserver에서 ocrserver의 wrapper·Qwen·도판 서버 포트에 닿는가. 서버는 이 셋의 클라이언트다.
+- paleoserver에서 NAS 라이브러리 사본(`public/PaperMeister/library`)이 보이는가. 가져오기의 원천이다.
+- 디스크: PDF 61 GB + OCR JSON 2 GB + DB + 스냅샷이 들어갈 자리.
+
+### 추천값으로 시작하는 것
+
+각 결정이 실제로 필요해지는 단계를 적었다. 그때 다시 본다.
 
 | # | 무엇 | 추천 | 필요한 때 |
 |---|---|---|---|
-| 1 | 운영 호스트 | ocrserver(jikhanserver). GPU 서비스 옆이라 PDF가 망을 덜 타고, `/mnt/disk1`에 여유가 있다. 단점은 GPU 작업과 CPU·디스크를 나눠 쓰는 것이다 | S5 |
-| 2 | 접근 범위 | 연구소 내부망만(tier B). 집에서는 SSH 터널로 쓴다. 외부에 공개하면 tier A가 되고, TLS·도메인·저작권 정리가 필요하다 | S5. 인증 설계에도 걸리므로 S1 전에 알면 좋다 |
-| 3 | 클라이언트 인증 | 사용자 ID + 비밀번호로 토큰을 한 번 받는다. 'ID만'은 내부망이라도 남의 이름으로 올릴 수 있어서 권하지 않는다 | S1 |
 | 4 | 남의 컬렉션 트리 | 보이지 않는다. 논문 자체는 전부 보인다 | S4 |
 | 5 | 아무도 안 가진 문서 | 남기고 숨긴다 | S2 |
 | 6 | 기존 라이브러리 가져오기 | 한다 | S3 |
@@ -478,9 +509,10 @@ Zotero가 첨부마다 md5를 주는 것이 중요하다. 클라이언트는 PDF
 - **두 라이브러리가 어긋날 수 있다**: Zotero 쓰기와 큐레이션은 데스크톱이 하므로 원본은 계속 데스크톱이다. 서버는 가져오기를 다시 돌려 따라잡는다.
   서버에서 고친 것이 데스크톱으로 돌아가는 길은 이번 계획에 없다.
 - **큰 업로드**(수백 MB 합본): 스트리밍으로 받고, nginx 상한과 타임아웃을 맞춘다.
-- **저장 공간**: PDF 61 GB에 스냅샷이 더해진다. 운영 호스트를 고를 때 본다.
+- **저장 공간**: PDF 61 GB에 스냅샷이 더해진다. paleoserver 디스크로 확인한다.
+- **ID만 받는 인증**: 내부망 안에서는 누구나 등록된 ID로 행동할 수 있다. 내부망 밖으로 내보내지 않는 것과 대량 삭제 거부로 막는다.
 
 ## 할 일 (지금)
 
-1. 결정 1~3(호스트, 접근 범위, 인증)을 받는다. 나머지는 추천값으로 시작하고, 필요한 단계에서 다시 본다.
-2. S0을 시작한다.
+1. S0(골격)을 만든다 — 12-08 시작.
+2. paleoserver 확인 세 가지(위 "정해진 것" 아래)를 S3 전에 본다.
