@@ -102,6 +102,23 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
 
+## 웹 화면 (S4)
+
+ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임워크는 쓰지 않는다(`library/pages.py`, `library/templates/library/`).
+
+| 경로 | 화면 |
+|---|---|
+| `/library?scope=mine[&collection=|&source=]` | 내 항목(내 서지)과 소스·컬렉션 트리. 하위 컬렉션까지 포함한다 |
+| `/library?scope=all` | 목록에 오른 모든 문서(표시 서지) |
+| `/search?q=&scope=&collection=` | 검색. 스니펫은 레이아웃 태그를 걷고 일치를 표시한다. 쪽 번호를 누르면 Text 탭의 그 쪽으로 간다 |
+| `/d/<sha256>?tab=metadata|pdf|text[&at=쪽]` | 문서. Text는 100쪽씩 나눠 보여 준다 |
+| `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
+| `/upload` | PDF 하나를 내 Uploads에 올린다(OCR 우선순위 맨 앞) |
+| `/status` | 관리자: 워커 상태, 멈춤 스위치, 단계별 개수, 실패와 [다시] |
+
+- Text 탭의 HTML은 OCR 모델이 만든 것이므로 nh3 허용 목록으로 거른다. 스크립트·스타일·이벤트 속성은 빠지고, 그림은 서버 자신의 crop URL만 남는다.
+- 볼 수 있는 범위는 API와 같다. 문서는 로그인한 누구나 본다. 소스·컬렉션은 자기 것만, 아무도 갖지 않은 문서는 관리자만 본다.
+
 ## 데스크톱 라이브러리 가져오기
 
 NAS 사본(`scripts/mirror_library.py`)을 한 사용자의 것으로 들여온다(`library/importer.py`).

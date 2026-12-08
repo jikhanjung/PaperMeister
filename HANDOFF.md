@@ -163,7 +163,10 @@
   - 검색 `GET /api/v1/search`: 표본 10개 질의의 1위와 상위 10이 데스크톱과 같다
   - OCR 단계: wrapper `172.16.112.150:8080`, client `pmserver-paleoserver`, 최대 2개. 새 PDF는 수십 초 뒤 검색된다
   - 데스크톱 DB 사본은 `/data/pmserver/data/import/papermeister-20261129.db`에 있다. Info·References·도판 가져오기(S6–S8)의 원천이다
-  - 다음: S4 최소 웹 화면. 스니펫의 레이아웃 HTML을 걷어 보여 줘야 한다
+- **S4 웹 화면 끝**(12-08, [129](./devlog/20261208_129_Server_S4_Web_Screens.md), 서버 0.5.x):
+  - 화면: 내 라이브러리(트리)·전체·검색·문서(Metadata/PDF/Text)·올리기·처리 현황(관리자). `http://paleolab/PaperMeister/library`
+  - OCR HTML은 nh3 허용 목록으로 거른다. Text는 100쪽씩, 그림은 PDF에서 잘라 `data/crops/`에 캐시한다
+  - 다음: S5(운영 계약 정리) → S6 Info. S2의 실제 Zotero 동기화는 가져온 소스 위에서(올릴 것 0이어야 함)
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)

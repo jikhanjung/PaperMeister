@@ -16,6 +16,7 @@
   .text .pm-figure { margin: .8rem 0 .3rem; } .text .pm-figure img { max-width: 100%; height: auto; background: #fff; }
   .text .pm-missing-figure { color: var(--muted); font-style: italic; }
   .windows { line-height: 1.9; }
+  .text a:not([href]) { color: inherit; }   /* links the sanitiser stripped: plain text */
   .text table { font-size: .88rem; margin: .6rem 0; } .text td, .text th { border: 1px solid var(--line); }
 {% endblock %}
 {% block main %}
