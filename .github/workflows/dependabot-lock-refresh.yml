@@ -5,25 +5,29 @@ name: Dependabot lock refresh
 # This regenerates the locks on the PR branch so the PR can go green without
 # hand-holding.
 #
-# Why pull_request_target: Dependabot-triggered `pull_request` runs get a
-# read-only token and cannot read Actions secrets, so they can't push. This event
-# runs in the base-repo context with a writable token. It is gated to
-# `dependabot[bot]` (an actor no external PR author can spoof) and only runs
-# `uv pip compile` — dependency resolution, which does not execute package code —
-# so checking out the PR head here is safe.
+# Why pull_request (not pull_request_target): GitHub now blocks
+# pull_request_target on public repositories by default (every run here was a
+# startup_failure from 2026-12-07). A Dependabot-triggered `pull_request` run
+# gets a read-only token unless the workflow asks for more, and the
+# `permissions` key below does ask, so it can push to the PR branch. The job is
+# gated to `dependabot[bot]` and only runs `uv pip compile`, which resolves
+# dependencies without executing package code.
 #
 # Token: pushing with the default GITHUB_TOKEN succeeds but does NOT re-trigger
 # CI on the new commit (GitHub's loop prevention), leaving the PR's checks stale.
-# Provide a fine-grained PAT with `contents: write` as the LOCK_REFRESH_TOKEN
-# secret to make the pushed commit re-run CI. Without it the locks are still
-# refreshed, but the checks need a manual re-run (or `@dependabot rebase`).
+# Provide a fine-grained PAT with `contents: write` as LOCK_REFRESH_TOKEN to make
+# the pushed commit re-run CI. Dependabot-triggered runs read *Dependabot*
+# secrets, not Actions secrets, so it must be stored there. Without it the locks
+# are still refreshed, but the checks need a manual re-run.
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     paths:
       - requirements.txt
       - requirements-dev.txt
+      - server/requirements.txt
+      - server/requirements-dev.txt
 
 permissions:
   contents: write
