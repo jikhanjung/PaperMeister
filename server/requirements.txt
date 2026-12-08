@@ -8,5 +8,5 @@ whitenoise>=6.9
 # used by the shared papermeister/ core
 requests>=2.32.3
 platformdirs>=4.14   # papermeister/paths.py
-pypdfium2>=5.15
+pypdfium2>=5.15.2
 Pillow>=12
