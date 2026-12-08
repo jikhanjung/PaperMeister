@@ -183,6 +183,7 @@
   - 코어: 도판 판정 모듈이 ORM 없이 `FigureStore`로 쓴다(데스크톱은 `PeeweeStore`). 서버: `Figure`·Entry·Panel, `pipeline/figs_stage.py`, `library/figure_rows.py`, Figures 탭
   - 데스크톱 도판 104,421개를 가져왔다. 새 문서는 서버가 assemble → detect/link/panels를 돈다(작업 낸 문서 2개까지)
   - 끝 조건: doc 6407을 서버에서 다시 돌려 데스크톱 결과와 같음을 확인(캡션 동일, 패널 ±1‰)
+- **웹 3단 화면**(12-08, 서버 0.10.x, 사용자 요청): 라이브러리와 검색이 데스크톱처럼 트리 · 목록 · 문서 패널(`panes.html`, 문서는 `?embed=1` iframe). 제목의 Zotero 서식(`<i>` 등)은 `rich` 필터로 서식 표시
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)
