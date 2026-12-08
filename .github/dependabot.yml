@@ -15,17 +15,14 @@ updates:
     commit-message:
       prefix: "deps"
       include: "scope"
-
-  # The server image's dependencies (server/requirements*.txt). Same lock refresh.
-  - package-ecosystem: "pip"
-    directory: "/server"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    assignees:
-      - "jikhanjung"
-    commit-message:
-      prefix: "deps(server)"
+    # This entry also picks up server/requirements*.txt (the server image) — a
+    # separate "/server" entry only duplicated every PR (2026-12-08).
+    ignore:
+      # The server stays on Django 5.2 LTS (devlog 20261207_P01); a major move
+      # is a deliberate change, not a weekly bump.
+      - dependency-name: "django"
+        update-types:
+          - "version-update:semver-major"
 
   # Actions get security fixes and pinned majors go stale otherwise.
   - package-ecosystem: "github-actions"

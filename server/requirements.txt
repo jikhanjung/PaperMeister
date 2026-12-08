@@ -1,12 +1,14 @@
 # PaperMeister Server — runtime dependencies (the Docker image installs requirements.lock).
 # No PyQt6 and no peewee: the server imports only the Qt-free, ORM-free parts of
 # papermeister/ (devlog 20261207_P01, "코어 나눠 쓰기"). Lock with `make lock`.
-Django>=5.2,<5.3          # LTS
-djangorestframework>=3.16
-gunicorn>=23
-whitenoise>=6.9
+# Lower bounds track the locked versions (as in the root requirements.txt), so
+# Dependabot proposes real updates rather than catching the bounds up.
+Django>=5.2.20,<5.3       # 5.2 LTS; Dependabot ignores majors
+djangorestframework>=3.18.3
+gunicorn>=27.0.1
+whitenoise>=6.12.0
 # used by the shared papermeister/ core
-requests>=2.32.3
-platformdirs>=4.14   # papermeister/paths.py
-pypdfium2>=5.15
-Pillow>=12
+requests>=2.34.2
+platformdirs>=4.14.9   # papermeister/paths.py
+pypdfium2>=5.15.2
+Pillow>=13.0.0
