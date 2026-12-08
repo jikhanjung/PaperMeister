@@ -26,7 +26,13 @@
 <h1>{{ doc.title|default:doc.sha256 }}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
-  <a href="?tab=metadata" class="{% if tab == 'refs' %}
+  <a href="?tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
+  <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
+  <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
+  <a href="?tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
+</div>
+
+{% if tab == 'refs' %}
   <div class="refs">
   <div class="card"><h3>인용한 것 · {{ cites|length }}</h3>
     {% if cites %}<ol>{% for c in cites %}
@@ -44,12 +50,6 @@
   </div>
   </div>
 {% endif %}
-
-{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
-  <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
-  <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
-  <a href="?tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
-</div>
 
 {% if tab == 'metadata' %}
   <div class="card"><h3>서지 (전체 보기에 쓰는 것 · {{ doc.display_source|default:"—" }})</h3>

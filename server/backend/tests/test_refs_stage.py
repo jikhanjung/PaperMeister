@@ -147,6 +147,8 @@ def test_the_tab_and_the_api(data_dir, users, api, parse, client):
     refs_stage.run_pass()
     client.force_login(users[0])
     page = client.get(f'/d/{citing.sha256}?tab=refs').content.decode()
+    assert '<a href="?tab=metadata" class="">Metadata</a>' in page      # the tab bar is intact
+    assert '<a href="?tab=refs" class="on">References</a>' in page
     assert '인용한 것 · 2' in page and 'Lee, Ann (1999)' in page and f'/d/{held.sha256}?tab=refs' in page
     back = client.get(f'/d/{held.sha256}?tab=refs').content.decode()
     assert '인용된 곳 · 서버의 문서 1' in back and 'A citing paper' in back
