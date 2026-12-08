@@ -166,7 +166,11 @@
 - **S4 웹 화면 끝**(12-08, [129](./devlog/20261208_129_Server_S4_Web_Screens.md), 서버 0.5.x):
   - 화면: 내 라이브러리(트리)·전체·검색·문서(Metadata/PDF/Text)·올리기·처리 현황(관리자). `http://paleolab/PaperMeister/library`
   - OCR HTML은 nh3 허용 목록으로 거른다. Text는 100쪽씩, 그림은 PDF에서 잘라 `data/crops/`에 캐시한다
-  - 다음: S5(운영 계약 정리) → S6 Info. S2의 실제 Zotero 동기화는 가져온 소스 위에서(올릴 것 0이어야 함)
+- **S5 백업·배포 끝**(12-08, [130](./devlog/20261208_130_Server_S5_Backups_And_Deploy.md), 서버 0.6.x):
+  - 배포는 이제 `/srv/pmserver/bin/deploy.sh X.Y.Z`(배포 전 사본 → IMAGE_TAG → smoke). 호스트 스크립트는 `server/deploy/host/` → `/srv/pmserver/bin/`에 설치
+  - 백업: 매시 :50 검증 사본(`/data/pmserver/db/backup/`), 매일 01:20 NAS(`/nfs/temp-share/PaperMeister/server-backup/`, 세션 지움). `/healthz`가 나이·실패·`INTEGRITY_FAIL` 깃발을 본다
+  - 되살리기 연습 통과. 남은 것: 가이드 cron 시간표에 두 줄 더하기, nginx limit_req·점검 503
+  - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0) → S6 Info
   - paleoserver 자신에서는 `paleolab`이 안 풀린다 — 서버에서 시험할 땐 `http://172.16.116.98/PaperMeister`
 
 ### 라이브러리 미러 (P01)

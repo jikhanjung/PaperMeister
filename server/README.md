@@ -2,7 +2,7 @@
 
 PaperMeister의 서버 버전이다. Django + SQLite 서버(API, 최소 웹 화면, 파이프라인 워커)와 동기화 클라이언트(PaperMeister Sync)로 이루어진다.
 
-- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). 지금은 **S1(문서·업로드·ID 인증)**까지 만들었다.
+- 계획: [`devlog/20261207_P01_Server_Version_Plan.md`](../devlog/20261207_P01_Server_Version_Plan.md). S1~S5(업로드·동기화·OCR·검색·웹 화면·백업)까지 운영 중이다(paleoserver `/PaperMeister/`).
 - 코어 로직은 저장소 루트의 `papermeister/`를 데스크톱과 나눠 쓴다. 복사하지 않는다.
 - 역할 분담(12-08 결정): **운영도 이미지 빌드도 paleoserver에서** 한다. 개발 기계는 코드와 버전을 push한다.
 - 운영 규약: `.guides/web/README.md`(비공개 공통 가이드, 심볼릭 링크로 참조만 한다).
@@ -154,8 +154,58 @@ cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/l
 | 포트 | 컨테이너 8000. compose 예시는 `127.0.0.1:8010`에 묶는다. 내부망에 바로 열려면 `BIND_ADDR` |
 | 서브경로 | paleoserver는 80 포트 `/PaperMeister/`에 얹는다(`deploy/nginx/PaperMeister-subpath.conf`, 502/504 안내 `deploy/www/` → `/srv/pmserver/www/`). nginx가 prefix를 떼고, `PMSERVER_SCRIPT_NAME=/PaperMeister`가 Django가 만드는 URL·`STATIC_URL`·쿠키 경로에 되붙인다. 쿠키 이름은 `pmserver_sessionid`/`pmserver_csrftoken` — 같은 호스트의 phyloserver(`/`)가 Django 기본 이름을 쓴다 |
 | 정적 파일 | 이미지 안에 있고 WhiteNoise가 낸다. 프록시는 그냥 넘기기만 하면 된다 |
-| `/healthz` | 인증 없음. `{"status": "ok" \| "degraded" \| "unhealthy", "version", "role", "db", "worker": {"state", "age_s", "version"}}`. `degraded`도 200이다(워커가 없거나 멈췄거나 2분 넘게 조용하거나 web과 버전이 다를 때). `unhealthy`는 503 |
+| `/healthz` | 인증 없음. `{"status": "ok" \| "degraded" \| "unhealthy", "version", "role", "db", "worker": {"state", "age_s", "version"}, "backup": {…}}`. `degraded`도 200이다(워커가 없거나 멈췄거나 2분 넘게 조용하거나 web과 버전이 다를 때, 그리고 `PMSERVER_EXPECT_BACKUPS=1`이면 백업이 멈췄거나 실패했을 때 — 아래 "백업"). `unhealthy`는 503 |
 | 워커 멈춤 | `data/pipeline.stop`을 만들면 멈추고, 지우면 다시 돈다. 멈춘 동안에도 heartbeat는 계속 쓴다 |
 | 일회성 명령 | `docker compose run --rm web python manage.py …`로 돌린다(entrypoint를 거쳐 서비스 uid로 돈다). `docker compose exec`는 기본이 root라 root 소유 WAL 파일을 남길 수 있다. 남아도 다음 시작 때 entrypoint가 주인을 되돌린다 |
 | 마이그레이션 | web 컨테이너가 시작할 때만 한다. 호스트에서 `manage.py migrate`를 돌리지 않는다 |
-| 업데이트 | 새 버전을 `build.sh`로 만든 뒤 `.env`의 `IMAGE_TAG`를 바꾸고 `docker compose up -d`. web과 worker는 **같은 태그로 함께** 올린다(다르면 `/healthz`가 degraded) |
+| 업데이트 | 새 버전을 `build.sh`로 만든 뒤 `/srv/pmserver/bin/deploy.sh X.Y.Z`(아래). web과 worker는 **같은 태그로 함께** 올린다(다르면 `/healthz`가 degraded) |
+
+## 호스트 설치 (paleoserver)
+
+호스트 스크립트는 저장소의 `server/deploy/host/`에 있고, cron과 사람은 **`/srv/pmserver/bin/`의 사본**을 부른다(저장소 클론이 아니다). 고치면 다시 설치한다.
+
+```bash
+install -m 755 server/deploy/host/{backup_hourly.sh,deploy.sh,offsite_backup.py} /srv/pmserver/bin/
+install -m 644 server/deploy/host/crontab.PaperMeister /srv/pmserver/bin/
+mkdir -p /data/pmserver/logs
+(crontab -l; cat /srv/pmserver/bin/crontab.PaperMeister) | crontab -    # 처음 한 번. 붙인 뒤 crontab -l 로 다른 줄 확인
+```
+
+`.env.django`에 `PMSERVER_EXPECT_BACKUPS=1`이 있어야 `/healthz`가 백업을 본다.
+
+### 배포 — `bin/deploy.sh X.Y.Z`
+
+1. 이미지가 이 호스트에 있는지 본다(`build.sh`가 만든다).
+2. 지금 버전으로 **배포 전 사본**을 뜬다(`backup/pre_deploy/`, 20개). 실패하면 배포하지 않는다.
+3. `.env`의 `IMAGE_TAG`만 고치고(다른 줄은 건드리지 않는다) `docker compose up -d`.
+4. smoke: 90초 안에 `/healthz`가 새 버전(web·worker 둘 다), DB ok, 무결성 깃발 없음이어야 한다. 아니면 되돌릴 명령을 알려 주고 실패로 끝난다.
+
+되돌리기는 `bin/deploy.sh <이전 버전>`이다. 새 버전의 마이그레이션이 스키마를 바꿨다면 그 배포 전 사본을 되살려야 한다(아래).
+
+## 백업 (.guides/web/data-safety.md)
+
+| 갈래 | 언제 | 어디 | 보관 |
+|---|---|---|---|
+| 시간별 | cron 매시 :50, `bin/backup_hourly.sh` → 컨테이너 안 `manage.py backup_db` | `/data/pmserver/db/backup/hourly/` | 24개(하루치) |
+| 배포 전 | `deploy.sh` | `…/backup/pre_deploy/` | 20개 |
+| 손으로 | `bin/backup_hourly.sh --kind manual --note <말>` | `…/backup/manual/` | 사람이 지운다 |
+| 일별 NAS | cron 01:20, `bin/offsite_backup.py --prune --files` | `/nfs/temp-share/PaperMeister/server-backup/{db,blobs,ocr_json}` | DB는 7일 전부·30일까지 주 1개·그 뒤 달 1개. PDF·OCR JSON은 지우지 않는다 |
+
+- 사본은 SQLite online backup으로 뜨고, 파일 하나(`journal_mode=DELETE`)로 만든 뒤 **사본에** `integrity_check`와 문서 수를 본다. 통과해야 이름을 얻는다.
+  실패하면 아무것도 정리하지 않고 `…_INTEGRITY_FAIL.corrupt` 하나와 `backup/INTEGRITY_FAIL` 깃발을 남긴다. 깃발은 사람이 보고 지울 때까지 `/healthz`를 degraded로 둔다.
+- NAS로 가는 DB에서는 `django_session`을 지우고 VACUUM한다(세션 키가 곧 쿠키다). NAS는 누구나 읽는 공유 폴더다.
+- 호스트는 살아 있는 DB를 열지 않는다. NAS 일은 검증된 시간별 사본만 읽는다(2시간 넘게 묵었으면 실패로 남긴다).
+- `/healthz`의 `backup`: 시간별 2시간, NAS 2일을 넘기거나, 실패했거나, 깃발이 있으면 degraded다. 결과는 `backup/backup_status.json`·`offsite_status.json`, 로그는 `/data/pmserver/logs/`.
+- 크기: DB 2.6 GB(시간별 사본 약 35초), 시간별+배포 전으로 최대 약 115 GB를 `/data`에 쓴다.
+
+### 되살리기
+
+```bash
+cd /srv/pmserver && docker compose down
+mv /data/pmserver/db/pmserver.sqlite3 /data/pmserver/db/pmserver.sqlite3.broken-$(date +%Y%m%d)   # -wal·-shm도 함께 옮긴다
+cp /data/pmserver/db/backup/<갈래>/pmserver_<시각>.sqlite3 /data/pmserver/db/pmserver.sqlite3
+docker compose up -d && curl -s http://127.0.0.1:8010/healthz
+```
+
+PDF·OCR JSON(`data/`)은 DB와 따로 산다. NAS의 `blobs/`·`ocr_json/`는 같은 구조이므로 잃은 것은 거기서 되돌린다.
+
