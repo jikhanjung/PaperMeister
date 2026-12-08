@@ -146,7 +146,8 @@
 ### 서버 버전 (P01 계획 12-07 · S0 12-08)
 - [계획](./devlog/20261207_P01_Server_Version_Plan.md). **12-08 사용자 결정**: 운영도 이미지 빌드도 paleoserver(체크아웃 + `build.sh`), 접근은 연구소 내부망만, 인증은 사용자 ID만
 - **S0 코드는 끝났다**([122](./devlog/20261208_122_Server_S0_Skeleton.md)): Django 5.2 골격, `/healthz`, `pipeline_worker`, Dockerfile·entrypoint(마운트 없으면 거부, 마운트 주인 uid로), `server/deploy/build.sh`, `server.yml` CI, 서버 lock(Makefile·pip-audit·Dependabot 연결). 테스트 11/11
-- **이미지는 아직 한 번도 빌드하지 않았다** — paleoserver에서 `git pull && server/deploy/build.sh`(버전 0.1.0, 테스트는 Docker 빌드 단계에서)로 S0을 닫는다. 이 기계엔 Docker가 없어도 된다
+- **S0 이미지를 빌드했다**(12-08): `honestjung/papermeister-server:0.1.0`(+`:latest`, `314e136`, 이미지 `2a55aa9ce2d8`, 211 MB). 빌드 단계 테스트 11/11, image smoke(`/healthz` ok·워커 running·마운트 가드) 통과. Docker Hub push는 안 했다.
+  **이 체크아웃이 있는 기계가 paleoserver다**(hostname `paleo-server`, Docker 있음, paleoadmin은 docker 그룹) — 개발과 빌드를 한 곳에서 한다
 - S3 전에 확인: paleoserver → ocrserver(wrapper·Qwen·도판 서버) 연결, paleoserver에서 NAS 라이브러리 사본이 보이는지, 디스크
 - 다음은 S1(문서·업로드·ID 인증)
 
