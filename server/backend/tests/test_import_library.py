@@ -8,7 +8,7 @@ import pytest
 from django.core.management import call_command
 
 from library import blobs
-from library.models import Collection, Document, InfoExtraction, Item, ItemFile, Source
+from library.models import Collection, Document, InfoExtraction, Item, ItemFile, Reference, Source
 from pipeline.models import StageRun
 
 from .conftest import make_pdf
@@ -20,7 +20,8 @@ SCHEMA = '''
 CREATE TABLE source (id INTEGER PRIMARY KEY, name TEXT, source_type TEXT, path TEXT);
 CREATE TABLE folder (id INTEGER PRIMARY KEY, source_id INT, name TEXT, parent_id INT, path TEXT, zotero_key TEXT);
 CREATE TABLE paper (id INTEGER PRIMARY KEY, title TEXT, year INT, journal TEXT, doi TEXT, folder_id INT,
-                    created_at TEXT, zotero_key TEXT, date TEXT, trashed_at TEXT);
+                    created_at TEXT, zotero_key TEXT, date TEXT, trashed_at TEXT,
+                    references_checked INT DEFAULT 0, references_attempts INT DEFAULT 0);
 CREATE TABLE paperfile (id INTEGER PRIMARY KEY, paper_id INT, path TEXT, hash TEXT, status TEXT,
                         zotero_key TEXT, trashed_at TEXT);
 CREATE TABLE paperfolder (id INTEGER PRIMARY KEY, paper_id INT, folder_id INT);
@@ -29,6 +30,10 @@ CREATE TABLE paperbiblio (id INTEGER PRIMARY KEY, paper_id INT, file_hash TEXT, 
     year INT, journal TEXT, doi TEXT, abstract TEXT, doc_type TEXT, language TEXT, confidence TEXT,
     needs_visual_review INT, notes TEXT, source TEXT, model_version TEXT, extracted_at DATETIME, status TEXT,
     review_reason TEXT, volume TEXT DEFAULT '', issue TEXT DEFAULT '', pages TEXT DEFAULT '');
+CREATE TABLE reference (id INTEGER PRIMARY KEY, citing_paper_id INT, order_index INT, raw_text TEXT,
+    authors_json TEXT, year INT, title TEXT, container TEXT, volume TEXT, issue TEXT, pages TEXT, doi TEXT,
+    ref_type TEXT, resolved_paper_id INT, match_method TEXT, match_score REAL, source TEXT, model_version TEXT,
+    parse_confidence TEXT, extracted_at DATETIME, resolved_work_id INT);
 '''
 
 
@@ -62,7 +67,8 @@ def library(tmp_path):
     db.execute("INSERT INTO source VALUES (1, 'Zotero (42)', 'zotero', '42')")
     db.executemany('INSERT INTO folder VALUES (?, 1, ?, ?, "", ?)',
                    [(1, 'Trilobites', None, 'C1'), (2, 'Cambrian', 1, 'C2')])
-    db.executemany('INSERT INTO paper VALUES (?, ?, ?, ?, ?, NULL, "", ?, ?, ?)', [
+    db.executemany('INSERT INTO paper (id, title, year, journal, doi, folder_id, created_at, zotero_key, date, '
+                   'trashed_at) VALUES (?, ?, ?, ?, ?, NULL, "", ?, ?, ?)', [
         (1, 'A paper', 2001, 'J. Paleo', '10.1/x', 'P1', '2001-05', None),
         (2, 'No file here', 1999, '', '', 'P2', '', None),
         (3, 'loose.pdf', None, '', '', 'S1', '', None),
@@ -87,6 +93,16 @@ def library(tmp_path):
          '2026-11-02 10:00:00.123456'),
         (5, '0' * 64, 'Of other bytes', '[]', 2011, '', '', '2026-11-02 10:00:00'),     # the stale hash
     ])
+    ref = ('INSERT INTO reference VALUES (NULL, ?, ?, ?, ?, ?, ?, "", "", "", "", "", "article", NULL, "none", '
+           'NULL, "llm-qwen", "qwen3-32b", "high", "2026-11-01", NULL)')
+    db.executemany(ref, [
+        (1, 0, 'Lee, A. 1987. Loose trilobites.', '[{"family": "Lee", "given": "A."}]', 1987, 'Loose trilobites'),
+        (1, 1, 'Nobody 1900. Not here at all.', '["Nobody"]', 1900, 'Not here at all'),
+        (3, 0, 'Half parsed 2000.', '[]', 2000, 'Half parsed'),
+        (5, 0, 'Of other bytes.', '[]', 2001, 'Of other bytes'),
+    ])
+    db.execute('UPDATE paper SET references_checked = 1 WHERE id = 1')
+    db.execute('UPDATE paper SET references_attempts = 1 WHERE id = 3')
     db.commit()
     db.close()
     return db_path, root, pdfs
@@ -189,3 +205,25 @@ def test_the_desktops_info_comes_in_and_feeds_the_display(data_dir, users, libra
     assert (run_.state, run_.priority) == ('pending', StageRun.IMPORT)
     again = run(db_path, root, '--only', 'info', '--execute')
     assert 'imported 0, already here 1' in again and InfoExtraction.objects.count() == 1
+
+
+def test_the_desktops_references_come_in_and_resolve_here(data_dir, users, library):
+    db_path, root, pdfs = library
+    out = run(db_path, root, '--execute')
+    a1 = Document.objects.get(sha256=sha(pdfs['A1']))
+    s1 = Document.objects.get(sha256=sha(pdfs['S1']))
+    rows = list(Reference.objects.filter(citing=a1).order_by('order_index'))
+    assert [r.title for r in rows] == ['Loose trilobites', 'Not here at all']
+    assert rows[0].authors_json == [{'family': 'Lee', 'given': 'A.'}] and rows[0].origin == 'import'
+    # Resolved here, against the server's documents (S1's title came from its Info).
+    assert (rows[0].resolved_id, rows[0].match_method) == (s1.pk, 'title') and rows[1].resolved_id is None
+    assert StageRun.objects.get(document=a1, stage='refs').state == 'done'
+    assert Document.objects.get(pk=a1.pk).refs_state == 'done'
+    # S1 was PARTIAL on the desktop: its row is shown, the attempt carries over, parsed again later.
+    run_ = StageRun.objects.get(document=s1, stage='refs')
+    assert (run_.state, run_.attempts, run_.priority) == ('pending', 1, StageRun.IMPORT)
+    assert 'imported 3 references' in out and 'no matching document 1' in out and 'resolved 1' in out
+    # Documents with OCR and nothing from the desktop: queued.
+    assert StageRun.objects.filter(stage='refs', state='pending').exclude(document=s1).count() == 0
+    again = run(db_path, root, '--only', 'refs', '--execute')
+    assert 'imported 0 references, already here 2' in again and Reference.objects.count() == 3

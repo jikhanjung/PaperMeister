@@ -18,14 +18,37 @@
   .windows { line-height: 1.9; }
   .text a:not([href]) { color: inherit; }   /* links the sanitiser stripped: plain text */
   .text table { font-size: .88rem; margin: .6rem 0; } .text td, .text th { border: 1px solid var(--line); }
+  .refs ol { padding-left: 2.6rem; } .refs li { margin: .35rem 0; line-height: 1.45; }
+  .refs .t { color: var(--text); } .refs .w { color: var(--muted); font-size: .88rem; }
+  .refs .held { font-size: .8rem; margin-left: .3rem; }
 {% endblock %}
 {% block main %}
 <h1>{{ doc.title|default:doc.sha256 }}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
-  <a href="?tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
+  <a href="?tab=metadata" class="{% if tab == 'refs' %}
+  <div class="refs">
+  <div class="card"><h3>인용한 것 · {{ cites|length }}</h3>
+    {% if cites %}<ol>{% for c in cites %}
+      <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
+        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">서버에 있음</a>{% else %}<span class="held badge" title="아무도 목록에 두지 않은 문서">서버에 있음(목록 밖)</span>{% endif %}
+        {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
+    {% endfor %}</ol>
+    {% else %}<p class="muted">{% if doc.refs_state == 'done' %}참고문헌 절이 없습니다.{% else %}아직 읽지 않았습니다(References {{ doc.refs_state }}).{% endif %}</p>{% endif %}
+  </div>
+  <div class="card"><h3>인용된 곳 · 서버의 문서 {{ cited_by|length }}</h3>
+    {% if cited_by %}<ul>{% for c in cited_by %}
+      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?tab=refs">{{ c.document.title|default:c.document.sha256 }}</a>{% else %}{{ c.document.title|default:c.document.sha256 }} <span class="muted small">(목록 밖)</span>{% endif %}
+        <span class="muted small">{{ c.document.authors|truncatechars:60 }}{% if c.document.year %} · {{ c.document.year }}{% endif %}</span></li>
+    {% endfor %}</ul>{% else %}<p class="muted">서버의 어느 문서도 이 문서를 인용하지 않았습니다(찾은 범위에서).</p>{% endif %}
+  </div>
+  </div>
+{% endif %}
+
+{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
   <a href="?tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
   <a href="?tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
+  <a href="?tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
 </div>
 
 {% if tab == 'metadata' %}
@@ -69,7 +92,7 @@
         <td class="small">{{ r.updated_at|date:"Y-m-d H:i" }}</td></tr>
       {% empty %}<tr><td colspan="6" class="muted">아직 없음</td></tr>{% endfor %}
     </table>
-    <p class="muted small" style="margin:.6rem 0 0">References · Figures는 다음 단계(S7–S8)에서 들어옵니다.</p></div>
+    <p class="muted small" style="margin:.6rem 0 0">Figures는 다음 단계(S8)에서 들어옵니다.</p></div>
   <div class="card"><h3>파일</h3>
     <dl class="kv">
       <dt>sha256</dt><dd class="small">{{ doc.sha256 }}</dd>

@@ -32,7 +32,8 @@ class StageRun(models.Model):
 
     OCR = 'ocr'
     INFO = 'info'
-    STAGES = [(OCR, 'OCR'), (INFO, 'Info')]
+    REFS = 'refs'
+    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References')]
 
     PENDING = 'pending'
     SUBMITTED = 'submitted'

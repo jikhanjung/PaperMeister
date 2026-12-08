@@ -344,3 +344,25 @@ class CollectionListView(APIView):
                 .select_related('parent').order_by('name'))
         return Response([{'id': c.pk, 'key': c.key, 'name': c.name, 'parent': c.parent.key if c.parent else None,
                           'items': c.items.live().count()} for c in rows])
+
+
+class DocumentReferencesView(APIView):
+    """GET /documents/{sha256}/references — what it cites (resolved to a document on
+    the server where found) and which documents on the server cite it."""
+
+    def get(self, request, sha256: str):
+        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        doc = base.filter(sha256=sha256.lower()).first()
+        if doc is None:
+            return Response({'error': 'not_found'}, status=404)
+        from .pages import refs_page
+        page = refs_page(request.user, doc)
+
+        def ref(d, linked):
+            return {'sha256': d.sha256, 'title': d.title, 'year': d.year} if d is not None and linked else None
+        return Response({
+            'state': doc.refs_state,
+            'cites': [{k: c[k] for k in ('n', 'authors', 'year', 'title', 'where', 'doi', 'raw', 'method', 'score')}
+                      | {'document': ref(c['document'], c['linked'])} for c in page['cites']],
+            'cited_by': [ref(c['document'], True) for c in page['cited_by'] if c['linked']],
+        })

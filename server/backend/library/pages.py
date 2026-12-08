@@ -23,11 +23,11 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from pipeline.models import StageRun, WorkerHeartbeat
 from pipeline.ocr_stage import enqueue, load_json
 
-from . import blobs
+from . import blobs, refs
 from .blobs import BlobError, store
 from .display import format_creators
 from .documents import add_upload, document_for
-from .models import Collection, Document, Item, ItemFile, Source, Stage
+from .models import Collection, Document, Item, ItemFile, Reference, Source, Stage
 from .queries import ALL, MINE, my_item_files, visible_documents
 from .search import search, subtree_ids
 from .text_view import (
@@ -40,7 +40,7 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
-TABS = ('metadata', 'pdf', 'text')
+TABS = ('metadata', 'pdf', 'text', 'refs')
 PAUSE_NAME = 'pipeline.stop'      # the worker's pause file (pipeline_worker.PAUSE_NAME)
 
 
@@ -147,6 +147,14 @@ def search_page(request):
 
 # ── one document ────────────────────────────────────────────────────────────
 
+def refs_page(user, doc) -> dict:
+    ids = set(Reference.objects.filter(citing=doc, resolved__isnull=False).values_list('resolved_id', flat=True))
+    ids |= set(Reference.objects.filter(resolved=doc).values_list('citing_id', flat=True))
+    base = Document.objects if user.is_staff else visible_documents(user, ALL)
+    visible = set(base.filter(pk__in=ids).values_list('pk', flat=True))
+    return refs.for_document(doc, visible)
+
+
 @login_required
 @require_GET
 def document(request, sha256: str):
@@ -173,6 +181,8 @@ def document(request, sha256: str):
             if total > PAGES_PER_VIEW:
                 ctx['windows'] = [{'first': w + 1, 'last': min(w + PAGES_PER_VIEW, total), 'on': w == start}
                                   for w in range(0, total, PAGES_PER_VIEW)]
+    if tab == 'refs':
+        ctx.update(refs_page(request.user, doc))
     return render(request, 'library/document.html', ctx)
 
 

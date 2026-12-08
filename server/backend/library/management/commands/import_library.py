@@ -3,8 +3,8 @@
     python manage.py import_library --db <copy of papermeister.db> --library <library folder> \\
         --user <ID> [--execute]
 
-Without --execute it only reads and counts. `--only info --execute` brings in just
-the desktop's Info (PaperBiblio) on top of an earlier import. The library folder
+Without --execute it only reads and counts. `--only info|refs --execute` brings in
+just the desktop's Info (PaperBiblio) or references on top of an earlier import. The library folder
 holds pdf_cache/ and ocr_json/; mount the NAS copy read-only for the run, e.g.
     docker compose run --rm -v /nfs/temp-share/PaperMeister/library:/library:ro web \\
         python manage.py import_library --db /app/data/import/papermeister-20261129.db \\
@@ -27,8 +27,9 @@ class Command(BaseCommand):
         parser.add_argument('--user', required=True)
         parser.add_argument('--workers', type=int, default=4)
         parser.add_argument('--execute', action='store_true')
-        parser.add_argument('--only', choices=['info'],
-                            help='run one step on an already imported library (info: PaperBiblio → Info)')
+        parser.add_argument('--only', choices=['info', 'refs'],
+                            help='run one step on an already imported library '
+                                 '(info: PaperBiblio → Info, refs: Reference rows)')
 
     def handle(self, *args, **o):
         user = find_user(o['user'])
@@ -37,11 +38,12 @@ class Command(BaseCommand):
         if not o['db'].is_file() or not (o['library'] / 'pdf_cache').is_dir():
             raise CommandError('--db must be a file and --library must hold pdf_cache/')
         say = self.stdout.write
-        if o['only'] == 'info':
+        if o['only']:
             if not o['execute']:
-                raise CommandError('--only info writes; add --execute')
+                raise CommandError(f'--only {o["only"]} writes; add --execute')
+            step = {'info': importer.info_from_db, 'refs': importer.refs_from_db}[o['only']]
             with importer.open_db(o['db']) as db:
-                importer.info_from_db(db, importer.Report(), tell=say)
+                step(db, importer.Report(), tell=say)
             return
         r = importer.run(o['db'], o['library'], user, execute=o['execute'], workers=o['workers'], tell=say)
         say(f'not in the copy: {len(r.not_in_copy)}')

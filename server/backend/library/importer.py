@@ -4,7 +4,7 @@ The source is the library copy on the NAS (scripts/mirror_library.py): a snapsho
 the desktop DB, `pdf_cache/<attachment key>/<name>` and `ocr_json/<name>.<sha8>.json`.
 The DB is read from a local copy, opened immutable — never over the share.
 
-What comes in now (S2, S3, S6):
+What comes in now (S2, S3, S6, S7):
 - the desktop's Zotero library as the user's Zotero source, with the same keys a
   `pmsync` Zotero sync uses (collection, item and attachment keys) and the same
   external id — so a later sync from Zotero lands on these rows instead of
@@ -18,12 +18,16 @@ What comes in now (S2, S3, S6):
   the desktop's file hash, so a stale hash's Info (of other bytes) is left for the
   server's own Info stage; a document with OCR but no Info is queued for it.
 
-References and figures stay in the DB copy until their stage exists on the
-server (S7, S8), each with its own import from that copy.
+- the desktop's references (Reference rows) under the paper's PDF's Document,
+  resolved again here against every document on the server; a paper the
+  desktop finished is done, a PARTIAL one carries its attempts over.
+
+Figures stay in the DB copy until their stage exists on the server (S8).
 
 Re-runnable: a PDF whose Document is already there is not read again, an OCR JSON
 already in place is not copied again, and the snapshot is applied as a sync is.
 """
+import itertools
 import json
 import logging
 import shutil
@@ -36,13 +40,16 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from pipeline import info_stage, ocr_stage
+from django.db import transaction
+from django.db.models import Max
+
+from pipeline import info_stage, ocr_stage, refs_stage
 from pipeline.models import StageRun
 
-from . import blobs, snapshot
+from . import blobs, refs, snapshot
 from .display import refresh_display
 from .documents import document_for
-from .models import Document, InfoExtraction, Source
+from .models import Document, InfoExtraction, Reference, Source
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +91,12 @@ class Report:
     info_present: int = 0
     info_no_document: int = 0
     info_queued: int = 0
+    refs_papers: int = 0
+    refs_imported: int = 0
+    refs_present: int = 0
+    refs_no_document: int = 0
+    refs_resolved: int = 0
+    refs_queued: int = 0
     summary: dict = field(default_factory=dict)
 
 
@@ -317,6 +330,7 @@ def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
     ocr_from_json(report, tell)
     with open_db(db_path) as db:
         info_from_db(db, report, tell)
+        refs_from_db(db, report, tell)
     return report
 
 
@@ -375,3 +389,117 @@ def info_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], N
         report.info_queued += run.state == StageRun.PENDING
     tell(f'Info: imported {report.info_imported}, already here {report.info_present}, '
          f'no matching document {report.info_no_document}, queued for the Info stage {report.info_queued}')
+
+
+REF_COLUMNS = ('order_index', 'raw_text', 'authors_json', 'year', 'title', 'container', 'volume', 'issue',
+               'pages', 'doi', 'ref_type', 'parse_confidence', 'source', 'model_version')
+
+
+def _paper_documents(db: sqlite3.Connection) -> dict[int, int]:
+    """Desktop paper id → the Document of its first PDF the server has. A PDF under
+    two parents goes to the first paper only (its references are one paper's)."""
+    doc_ids = dict(Document.objects.values_list('sha256', 'pk'))
+    out: dict[int, int] = {}
+    claimed: set[int] = set()
+    for paper_id, h in db.execute("SELECT paper_id, hash FROM paperfile WHERE lower(path) LIKE '%.pdf' "
+                                  'ORDER BY paper_id, id'):
+        pk = doc_ids.get(h)
+        if paper_id in out or pk is None or pk in claimed:
+            continue
+        out[paper_id] = pk
+        claimed.add(pk)
+    return out
+
+
+def refs_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], None] = print) -> None:
+    """Reference rows → the server's, then the stage state per paper, then resolution."""
+    paper_doc = _paper_documents(db)
+    state = {pid: (bool(c), a or 0) for pid, c, a in
+             db.execute('SELECT id, references_checked, references_attempts FROM paper')}
+    # A document the server already parsed, or imported before, is left as it is.
+    skip = set(Reference.objects.values_list('citing_id', flat=True).distinct())
+    skip |= set(StageRun.objects.filter(stage=StageRun.REFS, state=StageRun.DONE)
+                .values_list('document_id', flat=True))
+    with_rows: set[int] = set()
+    batch: list[Reference] = []
+    first_new = Reference.objects.aggregate(n=Max('id'))['n'] or 0     # what this run adds comes after
+
+    def flush():
+        if batch:
+            with transaction.atomic():
+                Reference.objects.bulk_create(batch, batch_size=2000)
+            batch.clear()
+
+    cur = db.execute(f'SELECT citing_paper_id, {", ".join(REF_COLUMNS)} FROM reference '
+                     'ORDER BY citing_paper_id, order_index')
+    tell('References: reading the desktop rows …')
+    for paper_id, group in itertools.groupby(cur, key=lambda r: r[0]):
+        with_rows.add(paper_id)
+        report.refs_papers += 1
+        pk = paper_doc.get(paper_id)
+        if pk is None:
+            report.refs_no_document += 1
+            continue
+        if pk in skip:
+            report.refs_present += 1
+            continue
+        for row in group:
+            r = dict(zip(REF_COLUMNS, row[1:], strict=True))
+            try:
+                authors = json.loads(r['authors_json'] or '[]')
+            except ValueError:
+                authors = []
+            batch.append(Reference(
+                citing_id=pk, order_index=r['order_index'], raw_text=r['raw_text'] or '',
+                authors_json=authors if isinstance(authors, list) else [],
+                year=r['year'] if isinstance(r['year'], int) else None, title=r['title'] or '',
+                container=r['container'] or '', volume=(r['volume'] or '')[:64], issue=(r['issue'] or '')[:64],
+                pages=(r['pages'] or '')[:64], doi=(r['doi'] or '')[:255], ref_type=(r['ref_type'] or '')[:16],
+                parse_confidence=(r['parse_confidence'] or '')[:8], source=r['source'],
+                model_version=r['model_version'], origin=Reference.IMPORT))
+            report.refs_imported += 1
+        if len(batch) >= 20000:
+            flush()
+            tell(f'  {report.refs_imported} references')
+    flush()
+
+    tell('References: stage state …')
+    for paper_id, pk in paper_doc.items():
+        if pk in skip:
+            continue
+        checked, attempts = state.get(paper_id, (False, 0))
+        has_rows = paper_id in with_rows
+        if checked:
+            defaults = {'state': StageRun.DONE, 'source': 'import', 'attempts': 0, 'error': ''}
+            doc_state = 'done'
+        elif has_rows and attempts >= StageRun.MAX_ATTEMPTS:
+            defaults = {'state': StageRun.GAVE_UP, 'source': 'import', 'attempts': attempts,
+                        'error': 'partial on the desktop'}
+            doc_state = 'done'
+        elif has_rows:
+            defaults = {'state': StageRun.PENDING, 'source': 'import', 'attempts': attempts,
+                        'error': 'partial on the desktop', 'priority': StageRun.IMPORT}
+            doc_state = 'pending'
+        else:
+            continue
+        StageRun.objects.update_or_create(document_id=pk, stage=StageRun.REFS, defaults=defaults)
+        Document.objects.filter(pk=pk).update(refs_state=doc_state)
+    has_run = StageRun.objects.filter(stage=StageRun.REFS).values('document_id')
+    waiting = list(Document.objects.filter(ocr_state='done').exclude(pk__in=has_run).values_list('pk', flat=True))
+    for pk in waiting:
+        refs_stage.enqueue(Document.objects.get(pk=pk), StageRun.IMPORT)
+        report.refs_queued += 1
+
+    tell(f'References: resolving {report.refs_imported} against every document on the server …')
+    refs.reset_cache()
+    idx = refs.index()
+    last = first_new
+    while True:
+        chunk = list(Reference.objects.filter(id__gt=last).order_by('id')[:5000])
+        if not chunk:
+            break
+        report.refs_resolved += refs.resolve(chunk, idx)
+        last = chunk[-1].id
+    tell(f'References: {report.refs_papers} desktop papers, imported {report.refs_imported} references, '
+         f'already here {report.refs_present}, no matching document {report.refs_no_document}; '
+         f'resolved {report.refs_resolved}; queued for the References stage {report.refs_queued}')

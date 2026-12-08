@@ -213,3 +213,40 @@ class InfoExtraction(models.Model):
 
     def __str__(self) -> str:
         return f'{self.source} {self.title[:40]}'
+
+
+class Reference(models.Model):
+    """One entry of a document's references section, as parsed (References, S7).
+
+    Resolution points it at a Document on the server — anyone's: a citation
+    crosses user boundaries (P01). `match_method` doi | title | none.
+    """
+
+    SERVER, IMPORT = 'server', 'import'
+
+    citing = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='references')
+    order_index = models.IntegerField()
+    raw_text = models.TextField(blank=True)
+    authors_json = models.JSONField(default=list)      # [{"family", "given"}] or ["name"], as parsed
+    year = models.IntegerField(null=True, blank=True)
+    title = models.TextField(blank=True)
+    container = models.TextField(blank=True)           # journal / book
+    volume = models.CharField(max_length=64, blank=True)
+    issue = models.CharField(max_length=64, blank=True)
+    pages = models.CharField(max_length=64, blank=True)
+    doi = models.CharField(max_length=255, blank=True)
+    ref_type = models.CharField(max_length=16, blank=True)
+    parse_confidence = models.CharField(max_length=8, blank=True)
+    source = models.CharField(max_length=32)
+    model_version = models.CharField(max_length=64, blank=True)
+    origin = models.CharField(max_length=8, default=SERVER)
+    resolved = models.ForeignKey(Document, null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name='cited_by')
+    match_method = models.CharField(max_length=8, blank=True)
+    match_score = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['citing', 'order_index'])]
+
+    def __str__(self) -> str:
+        return f'{self.citing_id}#{self.order_index} {self.title[:40]}'
