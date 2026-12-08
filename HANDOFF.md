@@ -148,6 +148,9 @@
 - **S0 코드는 끝났다**([122](./devlog/20261208_122_Server_S0_Skeleton.md)): Django 5.2 골격, `/healthz`, `pipeline_worker`, Dockerfile·entrypoint(마운트 없으면 거부, 마운트 주인 uid로), `server/deploy/build.sh`, `server.yml` CI, 서버 lock(Makefile·pip-audit·Dependabot 연결). 테스트 11/11
 - **S0 이미지를 빌드했다**(12-08): `honestjung/papermeister-server:0.1.0`(+`:latest`, `314e136`, 이미지 `2a55aa9ce2d8`, 211 MB). 빌드 단계 테스트 11/11, image smoke(`/healthz` ok·워커 running·마운트 가드) 통과. Docker Hub push는 안 했다.
   **이 체크아웃이 있는 기계가 paleoserver다**(hostname `paleo-server`, Docker 있음, paleoadmin은 docker 그룹) — 개발과 빌드를 한 곳에서 한다
+- **띄웠다**(12-08, [124](./devlog/20261208_124_Server_Deployed_At_PaperMeister_Subpath.md)): **`http://paleolab/PaperMeister/`**(80 포트 서브경로, nginx `snippets/PaperMeister-subpath.conf` → `127.0.0.1:8010`). 운영 디렉터리는 `/srv/pmserver/`, 이미지는 `0.1.2`(서브경로 지원 + 상태 첫 화면).
+  paleolab 첫 화면에 Literature → PaperMeister 카드를 달았다. 업데이트 순서: `bump_version.sh` → push → `build.sh` → `/srv/pmserver/.env`의 `IMAGE_TAG` → `docker compose up -d`
+  - phyloserver 저장소의 nginx 사본(`deploy/nginx/phyloserver.conf`)에 include 한 줄 반영이 남았다. 관리자 계정은 아직 없다
 - S3 전에 확인: paleoserver → ocrserver(wrapper·Qwen·도판 서버) 연결, paleoserver에서 NAS 라이브러리 사본이 보이는지, 디스크
 - 다음은 S1(문서·업로드·ID 인증)
 
