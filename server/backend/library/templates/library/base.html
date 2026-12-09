@@ -9,6 +9,15 @@
   :root { --bg:#0b1a2e; --panel:#0f2238; --line:#1e3350; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8;
           --ok:#86efac; --warn:#fcd34d; --bad:#fca5a5; }
   * { box-sizing: border-box; }
+  /* Quiet scrollbars: thin, dark thumb, no track — the panes each scroll, so there are several. */
+  * { scrollbar-width: thin; scrollbar-color: #24405f transparent; }
+  *:hover { scrollbar-color: #3a5a7e transparent; }
+  @supports not (scrollbar-color: auto) {        /* older Safari */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #24405f; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3a5a7e; }
+  }
   body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; line-height: 1.5; }
   a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
   header { display: flex; align-items: center; gap: 1.25rem; padding: .6rem 1.25rem; border-bottom: 1px solid var(--line);
