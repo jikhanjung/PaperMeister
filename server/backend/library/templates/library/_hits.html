@@ -1,0 +1,11 @@
+{% load rich %}{% for r in results %}
+  <div class="row{% if r.document.sha256 == selected %} sel{% endif %}" data-sha="{{ r.document.sha256 }}">
+    <div class="t"><a href="{% url 'web-document' r.document.sha256 %}?embed=1" target="detail">{{ r.document.title|default:r.document.sha256|rich:180 }}</a></div>
+    <div class="sub">{{ r.document.authors|truncatechars:100 }}{% if r.document.year %} · {{ r.document.year }}{% endif %}{% if r.document.journal %} · {{ r.document.journal|truncatechars:50 }}{% endif %}</div>
+    {% for s in r.snippets %}
+      <div class="snip"><a href="{% url 'web-document' r.document.sha256 %}?embed=1&tab=text&at={{ s.page }}#pm-page-{{ s.page|add:-1 }}"
+         target="detail" data-sha="{{ r.document.sha256 }}" data-own="1">p.{{ s.page }}</a>{{ s.html|safe }}</div>
+    {% empty %}<div class="snip muted">제목·저자에서 찾음</div>{% endfor %}
+  </div>
+{% endfor %}
+{% if page.has_next %}<div class="more" data-next="{{ page.next_page_number }}"><span class="muted small">더 불러오는 중…</span></div>{% endif %}

@@ -70,19 +70,28 @@ def test_search_shows_clean_marked_snippets(data_dir, web, api):
     assert 'class="tree"' in page
 
 
-def test_search_results_come_a_page_at_a_time(data_dir, web, api, monkeypatch):
+def test_search_results_scroll_on(data_dir, web, api, monkeypatch):
     from library import pages
     monkeypatch.setattr(pages, 'SEARCH_PER_PAGE', 2)
     as_, alice, _ = web
     docs = [put_doc(api, 'alice', f'p{i}', {'pages': [{'page': 0, 'markdown': f'Trilobita number {i}'}]})[0]
             for i in range(5)]
-    seen = []
-    for n in (1, 2, 3):
-        page = as_(alice).get('/search', {'q': 'trilobita', 'page': n}).content.decode()
-        assert '5건' in page and f'{n} / 3' in page
-        seen += [d.sha256 for d in docs if f'data-sha="{d.sha256}"' in page]
-    assert sorted(seen) == sorted(d.sha256 for d in docs)                       # every hit once, none twice
-    assert 'q=trilobita&scope=mine&page=2' in as_(alice).get('/search', {'q': 'trilobita'}).content.decode()
+    c = as_(alice)
+    page = c.get('/search', {'q': 'trilobita'}).content.decode()
+    assert '5건' in page and 'class="pager"' not in page and 'class="more" data-next="2"' in page
+    calls = []
+    real = pages.search
+    monkeypatch.setattr(pages, 'search', lambda *a, **k: calls.append(1) or real(*a, **k))
+    seen, nxt, body = [], 2, page
+    while True:
+        seen += [d.sha256 for d in docs if f'data-sha="{d.sha256}"' in body and d.sha256 not in seen]
+        if not nxt:
+            break
+        body = c.get('/search', {'q': 'trilobita', 'page': nxt, 'part': 1}).content.decode()
+        assert '<html' not in body and 'class="snip"' in body                        # hits only, with snippets
+        nxt = body.split('data-next="')[1].split('"')[0] if 'data-next="' in body else None
+    assert sorted(seen) == sorted(d.sha256 for d in docs)                           # every hit once
+    assert calls == []                                                               # the ranked list was kept
 
 
 def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):

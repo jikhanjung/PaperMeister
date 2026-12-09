@@ -57,3 +57,12 @@ def api(client):
             return client.put(path, body, content_type='application/pdf', headers=self.headers, **kw)
 
     return As
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    """Search keeps ranked lists in the cache; a test must not see another's."""
+    from django.core.cache import cache
+    cache.clear()
+    yield
+    cache.clear()

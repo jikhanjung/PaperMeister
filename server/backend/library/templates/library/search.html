@@ -10,6 +10,7 @@
   .list .row.sel, .list .row:hover { background: #12304f; }
   .list .row:hover:not(.sel) { background: #102a45; }
   .scope a { margin-right: .8rem; }
+  .list .more { text-align: center; padding: .8rem; }
 {% endblock %}
 {% block list %}
 <div class="scope small">
@@ -19,22 +20,7 @@
 </div>
 {% if q %}
   <p class="muted small">「{{ q }}」 {{ total }}건{% if capped %}(앞 {{ total }}건까지){% endif %} · {{ took|floatformat:2 }}초</p>
-  {% for r in results %}
-  <div class="row{% if r.document.sha256 == selected %} sel{% endif %}" data-sha="{{ r.document.sha256 }}">
-    <div class="t"><a href="{% url 'web-document' r.document.sha256 %}?embed=1" target="detail">{{ r.document.title|default:r.document.sha256|rich:180 }}</a></div>
-    <div class="sub">{{ r.document.authors|truncatechars:100 }}{% if r.document.year %} · {{ r.document.year }}{% endif %}{% if r.document.journal %} · {{ r.document.journal|truncatechars:50 }}{% endif %}</div>
-    {% for s in r.snippets %}
-      <div class="snip"><a href="{% url 'web-document' r.document.sha256 %}?embed=1&tab=text&at={{ s.page }}#pm-page-{{ s.page|add:-1 }}"
-         target="detail" data-sha="{{ r.document.sha256 }}" data-own="1">p.{{ s.page }}</a>{{ s.html|safe }}</div>
-    {% empty %}<div class="snip muted">제목·저자에서 찾음</div>{% endfor %}
-  </div>
-  {% empty %}<p>찾은 문서가 없습니다.</p>{% endfor %}
-  {% if page.paginator.num_pages > 1 %}
-  <div class="pager">
-    {% if page.has_previous %}<a class="keep" href="?q={{ q|urlencode }}&scope={{ scope }}{% if collection %}&collection={{ collection.pk }}{% endif %}&page={{ page.previous_page_number }}">← 이전</a>{% endif %}
-    <span class="muted">{{ page.number }} / {{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a class="keep" href="?q={{ q|urlencode }}&scope={{ scope }}{% if collection %}&collection={{ collection.pk }}{% endif %}&page={{ page.next_page_number }}">다음 →</a>{% endif %}
-  </div>
-  {% endif %}
+  {% if results %}{% include "library/_hits.html" %}{% else %}<p>찾은 문서가 없습니다.</p>{% endif %}
+
 {% else %}<p class="muted">위 검색 칸에 낱말을 넣으세요. 구절은 "따옴표"로 묶습니다.</p>{% endif %}
 {% endblock %}

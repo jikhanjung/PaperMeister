@@ -5,6 +5,7 @@ Server-rendered Django templates, no JavaScript framework. What a page may show
 follows the API: every listed document for anyone signed in, one's own sources
 and collections only to oneself, orphan documents only to admins.
 """
+import hashlib
 import re
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Case, Count, F, IntegerField, Prefetch, TextField, Value, When
 from django.db.models.fields.json import KT
@@ -165,6 +167,7 @@ def _sorted(qs, field, direction):
 #: Results are ranked as a whole (the title tier reorders), then shown a page at a time.
 SEARCH_CAP = 1000
 SEARCH_PER_PAGE = 50
+SEARCH_CACHE_SECONDS = 600
 
 
 @login_required
@@ -176,15 +179,25 @@ def search_page(request):
     collection = _my_collection(request)
     results, took = [], None
     if q:
-        started = time.monotonic()
-        results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP)
-        took = time.monotonic() - started
+        # Endless scrolling asks again for each 50; a common word takes seconds, so the ranked
+        # list is kept a while (per gunicorn worker — a miss only searches again).
+        key = 'search:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk)).encode()).hexdigest()
+        cached = cache.get(key)
+        if cached is None:
+            started = time.monotonic()
+            results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP)
+            took = time.monotonic() - started
+            cache.set(key, (results, took), SEARCH_CACHE_SECONDS)
+        else:
+            results, took = cached
     page = Paginator(results, SEARCH_PER_PAGE).get_page(request.GET.get('page'))
-    for r in page.object_list:
-        r['snippets'] = [{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']]
+    hits = [dict(r, snippets=[{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']])
+            for r in page.object_list]
     selected = request.GET.get('d', '').lower()
+    if request.GET.get('part'):
+        return render(request, 'library/_hits.html', {'results': hits, 'page': page, 'selected': selected})
     return render(request, 'library/search.html', {
-        'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': page.object_list,
+        'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': hits,
         'page': page, 'total': len(results), 'capped': len(results) >= SEARCH_CAP, 'took': took,
         'tree': _tree(request.user, collection), 'selected': selected if SHA256_RE.fullmatch(selected) else ''})
 
