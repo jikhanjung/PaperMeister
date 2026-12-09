@@ -22,7 +22,8 @@
   .refs ol { padding-left: 2.6rem; } .refs li { margin: .35rem 0; line-height: 1.45; }
   .refs .t { color: var(--text); } .refs .w { color: var(--muted); font-size: .88rem; }
   .refs .held { font-size: .8rem; margin-left: .3rem; }
-  .fig { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
+  .fig { display: block; }   /* the figure at full width, its caption and entries underneath */
+  .fig .cap { margin-top: .8rem; }
   .fig .pic { position: relative; background: #fff; border-radius: .25rem; line-height: 0; }
   .fig .pic img { width: 100%; height: auto; }
   .fig .box { position: absolute; border: 2px solid rgba(96, 165, 250, .55); border-radius: 2px; cursor: default; }
