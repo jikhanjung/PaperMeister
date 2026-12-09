@@ -8,7 +8,7 @@ on them, two ways:
                      tools (Claude Code's own harness; a Claude subscription's usage)
   --backend api      the Messages API in a tool loop here (ANTHROPIC_API_KEY; billed per token)
   --backend qwen     ocrserver's local LLM (OpenAI-compatible /llm, free). 128K a request:
-                     long tool results are cut, the oldest folded away if needed; no images yet
+                     long tool results are cut, the oldest folded away if needed; figure images if the server takes them
 
     askpapers.py "Redlichia 도판을 모아 보여줘"
     askpapers.py --backend api --model claude-opus-5-5 "…"
@@ -149,6 +149,10 @@ def ask_api(question: str, lib: Library, model: str, log) -> dict:
 
 # ── backend: ocrserver Qwen (OpenAI-compatible) ─────────────────────────────
 
+class ImagesRefused(Exception):
+    """The /llm server has no vision part loaded (no mmproj): it refuses image content."""
+
+
 class ContextExceeded(Exception):
     def __init__(self, n_ctx: int):
         super().__init__(n_ctx)
@@ -172,11 +176,13 @@ def _post_json(url: str, body: dict, timeout: int = 600) -> dict:
                 err = {}
             if err.get('type') == 'exceed_context_size_error' and err.get('n_ctx'):
                 raise ContextExceeded(int(err['n_ctx'])) from None
+            if 'image' in str(err.get('message', raw[:500])).lower():
+                raise ImagesRefused() from None
         raise SystemExit(f'{url}: {exc.code} {raw[:500]!r}') from None
 
 
 def _compact(result: dict) -> str:
-    """A tool result for a 16K model: text only, document URLs dropped, cut at QWEN_RESULT_CHARS."""
+    """A tool result for a small-context model: text only, document URLs dropped, cut at QWEN_RESULT_CHARS."""
     text = ' '.join(c['text'] for c in result.get('content', []) if c['type'] == 'text')
     try:
         data = json.loads(text)
@@ -195,6 +201,26 @@ def _compact(result: dict) -> str:
     return text
 
 
+QWEN_IMAGES_KEPT = 4            # figure images kept in the conversation; older ones become a note
+IMAGE_TOKENS = 1500             # a rough size for one figure image, for the folding estimate
+
+
+def _size(m: dict) -> int:
+    """A message's rough size in tokens (≈ 3 chars a token)."""
+    c = m.get('content') or ''
+    if isinstance(c, list):
+        return sum(IMAGE_TOKENS if p.get('type') == 'image_url' else len(p.get('text', '')) // 3 for p in c)
+    return len(c) // 3
+
+
+def _drop_images(messages: list, keep: int) -> None:
+    """Turn all but the last `keep` figure images into a one-line note."""
+    shown = [m for m in messages if isinstance(m.get('content'), list)]
+    for m in shown[:max(0, len(shown) - keep)]:
+        m['content'] = ' '.join(p.get('text', '') for p in m['content'] if p.get('type') == 'text') + \
+            ' [image removed to make room]'
+
+
 def _fold(messages: list, prompt_tokens: int, context: int) -> None:
     """Fold the oldest tool results until the next prompt should fit (≈ 3 chars a token)."""
     budget = context - QWEN_ANSWER_TOKENS - 1000
@@ -203,7 +229,7 @@ def _fold(messages: list, prompt_tokens: int, context: int) -> None:
         if over <= 0:
             break
         if m['role'] == 'tool' and not m['content'].startswith('[folded'):
-            over -= len(m['content']) // 3
+            over -= _size(m)
             m['content'] = '[folded: an earlier result, removed to make room]'
 
 
@@ -214,6 +240,7 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
     messages: list = [{'role': 'system', 'content': SYSTEM + QWEN_NOTE}, {'role': 'user', 'content': question}]
     usage: dict = {}
     calls, last_prompt, context, nudges = 0, 0, QWEN_CONTEXT, 0
+    images = os.environ.get('QWEN_IMAGES', '1') != '0'     # try; off for good once the server refuses
     seen: set = set()
     for _ in range(MAX_TURNS):
         if calls >= QWEN_TOOL_BUDGET:
@@ -228,7 +255,8 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
             log({'type': 'assistant', 'content': text, 'budget': True})
             return {'answer': text, 'tool_calls': calls, 'usage': usage}
         while True:
-            _fold(messages, last_prompt + sum(len(m['content'] or '') // 3 for m in messages[-3:]), context)
+            _drop_images(messages, QWEN_IMAGES_KEPT if images else 0)
+            _fold(messages, last_prompt + sum(_size(m) for m in messages[-3:]), context)
             try:
                 # It answered from memory, with invented [doc N] citations, when left to choose.
                 # 'required' is not enforced by llama.cpp, but it tips the odds; see the nudge below.
@@ -237,6 +265,11 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                                              'max_tokens': QWEN_ANSWER_TOKENS, **QWEN_SAMPLING,
                                              'chat_template_kwargs': {'enable_thinking': thinking}})
                 break
+            except ImagesRefused:
+                if not images:
+                    raise SystemExit('the LLM server refused the request') from None
+                images = False                                   # no vision part: text from here on
+                log({'type': 'images', 'enabled': False})
             except ContextExceeded as exc:
                 if exc.n_ctx >= context and last_prompt > context:
                     raise SystemExit('the conversation no longer fits, even folded') from None
@@ -261,6 +294,7 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
             continue
         if not tool_calls:
             return {'answer': msg.get('content') or '', 'tool_calls': calls, 'usage': usage}
+        pending_images: list = []
         for tc in tool_calls:
             calls += 1
             name = tc['function']['name']
@@ -268,8 +302,8 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                 arguments = json.loads(tc['function'].get('arguments') or '{}')
             except ValueError:
                 arguments = None
-            if name == 'get_figure' and isinstance(arguments, dict):
-                arguments['include_image'] = False          # text-only model
+            if name == 'get_figure' and isinstance(arguments, dict) and not images:
+                arguments['include_image'] = False
             key = json.dumps([name, arguments], sort_keys=True, ensure_ascii=False)
             if arguments is None:
                 out = {'content': [{'type': 'text', 'text': 'arguments were not valid JSON'}], 'isError': True}
@@ -286,6 +320,14 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
             text = _compact(out)
             log({'type': 'tool', 'name': name, 'input': arguments, 'result': [text[:2000]]})
             messages.append({'role': 'tool', 'tool_call_id': tc.get('id', ''), 'content': text})
+            picture = next((c for c in out.get('content', []) if c.get('type') == 'image'), None)
+            if picture and images:
+                # A tool message carries text only; the picture goes in a user turn after it.
+                pending_images.append({'role': 'user', 'content': [
+                    {'type': 'text', 'text': f"The image of figure {arguments.get('figure_id')}:"},
+                    {'type': 'image_url', 'image_url': {'url': f"data:{picture['mimeType']};base64,{picture['data']}"}}]})
+        messages.extend(pending_images)
+        pending_images.clear()
     return {'answer': '(stopped: too many turns)', 'tool_calls': calls, 'usage': usage}
 
 
