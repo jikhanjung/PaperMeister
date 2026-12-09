@@ -66,6 +66,7 @@
 </script>{% endif %}
 
 {% if tab == 'figs' %}
+  {% if one_figure %}<div class="windows muted"><a href="?{{ eq }}tab=figs">{% blocktranslate trimmed with n=figure_count %}All {{ n }} figures of this document{% endblocktranslate %}</a></div>{% endif %}
   {% if figure_windows %}<div class="windows muted">{% blocktranslate trimmed with n=figure_count %}{{ n }} figures{% endblocktranslate %} ·
     {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   {% for f in figures %}

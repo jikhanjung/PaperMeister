@@ -8,7 +8,9 @@ papers and tool results, which nobody vetted). Then, on the cleaned HTML:
   the compose address (http://web:8000/…), which a browser can't open;
 - links to a document open in the right-hand pane (`target=detail`, `embed=1`);
 - `[doc N p.M]` becomes a chip that opens that page of the text, `[fig N]` one that
-  opens the figure; the figures cited are also listed as a strip of thumbnails.
+  opens the figure — the document's Figures tab with that figure alone, so its panel
+  boxes, caption and entries come with it; a link to a figure's bare crop opens the
+  same; the figures cited are also listed as a strip of thumbnails.
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ DOC_CITE = re.compile(r'\[doc\s+(\d+)((?:[^\[\]<]{0,60}?))\]')
 FIG_CITE = re.compile(r'\[fig\.?\s+(\d+)\]', re.IGNORECASE)
 PAGE = re.compile(r'p\.?\s*(\d+)')
 HREF = re.compile(r'href="([^"]*)"')
+CROP = re.compile(r'/d/([0-9a-f]{64})/fig/(\d+)/(\d+)/(\d+)/(\d+)/(\d+)$')
 MAX_FIGURE_STRIP = 60
 
 
@@ -51,10 +54,38 @@ def _local(href: str) -> str:
     return path if rest.startswith('/d/') else href
 
 
+def figure_view(fig: Figure) -> str:
+    """The figure alone in its document's Figures tab: picture, panel boxes, caption, entries."""
+    return reverse('web-document', args=[fig.document.sha256]) + f'?embed=1&tab=figs&fig={fig.pk}'
+
+
+def _crop_figures(markup: str) -> dict[tuple, Figure]:
+    """The figures behind the crop links in the answer, by (sha256, page, box)."""
+    wanted = set()
+    for m in HREF.finditer(markup):
+        c = CROP.search(_local(html.unescape(m.group(1))))
+        if c:
+            wanted.add((c.group(1), int(c.group(2)), tuple(int(v) for v in c.groups()[2:])))
+    if not wanted:
+        return {}
+    found = {}
+    for fig in Figure.objects.filter(document__sha256__in={w[0] for w in wanted}).select_related('document'):
+        key = (fig.document.sha256, fig.page, tuple(json.loads(fig.bbox_page_1000 or '[]')))
+        if key in wanted:
+            found[key] = fig
+    return found
+
+
 def _rewrite_links(markup: str) -> str:
+    crops = _crop_figures(markup)
+
     def one(m: re.Match) -> str:
         href = _local(html.unescape(m.group(1)))
         path = href[len(_prefix()):] if href.startswith(_prefix() + '/') else ''
+        c = CROP.search(path)
+        fig = crops.get((c.group(1), int(c.group(2)), tuple(int(v) for v in c.groups()[2:]))) if c else None
+        if fig is not None:
+            return f'href="{html.escape(figure_view(fig), quote=True)}" target="detail"'
         attrs = f'href="{html.escape(href, quote=True)}"'
         if re.match(r'^/d/[0-9a-f]{64}$', path):
             attrs = f'href="{html.escape(href + "?embed=1", quote=True)}" target="detail"'
@@ -97,7 +128,7 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
         fig = figs.get(int(m.group(1)))
         if fig is None:
             return m.group(0)
-        return (f'<a class="cite fig" href="{html.escape(figure_url(fig), quote=True)}" target="detail" '
+        return (f'<a class="cite fig" href="{html.escape(figure_view(fig), quote=True)}" target="detail" '
                 f'data-fig="{fig.pk}">fig {fig.pk}</a>')
 
     # Only in text, never inside a tag: split on tags and touch the text between them.
@@ -122,10 +153,11 @@ def _strip(figs: dict[int, Figure], order: list[int]) -> str:
         return ''
     cells = []
     for fig in shown:
-        url = html.escape(figure_url(fig), quote=True)
+        img = html.escape(figure_url(fig), quote=True)
+        view = html.escape(figure_view(fig), quote=True)
         who = html.escape(f'fig {fig.pk} · {(fig.document.title or "")[:60]} p.{fig.page + 1}')
-        cells.append(f'<a class="thumb" href="{url}" target="detail" title="{who}" data-fig="{fig.pk}">'
-                     f'<img loading="lazy" src="{url}" alt="{who}"><span>fig {fig.pk}</span></a>')
+        cells.append(f'<a class="thumb" href="{view}" target="detail" title="{who}" data-fig="{fig.pk}">'
+                     f'<img loading="lazy" src="{img}" alt="{who}"><span>fig {fig.pk}</span></a>')
     return '<div class="figstrip">' + ''.join(cells) + '</div>'
 
 

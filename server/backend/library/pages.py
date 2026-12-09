@@ -247,14 +247,20 @@ def document(request, sha256: str):
     if tab == 'refs':
         ctx.update(refs_page(request.user, doc))
     if tab == 'figs':
-        ctx.update(figures_page(doc, request.GET.get('at', '1')))
+        ctx.update(figures_page(doc, request.GET.get('at', '1'), request.GET.get('fig', '')))
     return render(request, 'library/document.html', ctx)
 
 
-def figures_page(doc, at: str) -> dict:
+def figures_page(doc, at: str, fig_id: str = '') -> dict:
     """The Figures tab: each figure cut from the PDF, its panel boxes over it, its
-    caption and entries beside; a window of FIGURES_PER_VIEW at a time."""
+    caption and entries beside; a window of FIGURES_PER_VIEW at a time — or, with
+    `fig`, that one figure alone (the assistant's answers link to it)."""
     rows = figure_rows.shown(doc)
+    one = doc.figures.filter(pk=int(fig_id)).first() if fig_id.isdigit() else None
+    if one is not None:
+        v = figure_rows.view(one)
+        v['img'] = reverse('web-figure', args=[doc.sha256, one.page, *v['bbox_page_1000']])
+        return {'figures': [v], 'figure_count': len(rows), 'one_figure': True}
     first = (int(at) - 1) if at.isdigit() and int(at) > 0 else 0
     first = min(first, max(0, len(rows) - 1))
     first -= first % FIGURES_PER_VIEW

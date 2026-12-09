@@ -54,7 +54,7 @@
 </head>
 <body{% if embed %} class="embed"{% endif %}>
 {% if not embed %}<header>
-  <a class="brand" href="{% url 'web-library' %}">PaperMeister<span class="ver">{{ pm_version }}</span></a>
+  <a class="brand" href="{% url 'web-library' %}">PaperMeister<span class="ver">v{{ pm_version }}</span></a>
   <nav>
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">{% translate "My library" %}</a>
     <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">{% translate "All" %}</a>

@@ -81,6 +81,14 @@ def test_a_turn_runs_and_its_answer_renders(client, data_dir, users, api):
     assert f'href="/d/{doc.sha256}?embed=1" target="detail"' in html          # the CLI's compose address, made local
     assert 'href="https://example.org/x" target="_blank"' in html
     assert f'data-fig="{fig.pk}"' in html and 'class="figstrip"' in html
+    view = f'/d/{doc.sha256}?embed=1&amp;tab=figs&amp;fig={fig.pk}'
+    assert f'class="cite fig" href="{view}"' in html and f'class="thumb" href="{view}"' in html
+    # A link the model wrote to the bare crop opens the same view.
+    crop = render.figure_url(fig)
+    again = render.answer_html(f'[image](http://web:8000{crop})')
+    assert f'href="{view}" target="detail"' in again
+    page = client.get(f'/d/{doc.sha256}?embed=1&tab=figs&fig={fig.pk}').content.decode()
+    assert page.count('<div class="card">') == 1 and 'Redlichia' in page and 'tab=figs">' in page
 
 
 def test_a_failed_turn_shows_why_and_history_feeds_the_next(client, users):

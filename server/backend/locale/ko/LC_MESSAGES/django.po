@@ -479,3 +479,6 @@ msgstr "{s}초"
 
 msgid "“%(q)s” — %(total)s found"
 msgstr "「%(q)s」 %(total)s건"
+
+msgid "All %(n)s figures of this document"
+msgstr "이 문서의 도판 %(n)s개 모두 보기"
