@@ -73,7 +73,7 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 <script>
 (function () {   // pane widths: drag a gutter; kept in localStorage, double-click resets
   var panes = document.querySelector('.panes'), KEY = 'pm.panes';
-  var MIN = {'--w-tree': 140, '--w-list': 260}, DETAIL_MIN = 320;
+  var MIN = {'--w-tree': 140, '--w-list': 260}, DETAIL_MIN = 420;
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
   Object.keys(saved).forEach(function (v) { if (MIN[v]) panes.style.setProperty(v, saved[v] + 'px'); });
