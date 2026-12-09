@@ -185,7 +185,7 @@ cd /srv/pmserver && docker compose run --rm -T -v /nfs/temp-share/PaperMeister/l
 | 사용자 | 컨테이너는 `/app/hostdb` 주인 uid로 돈다(`APP_RUN_UID`로 바꿀 수 있다). root 소유면 거부한다. 호스트에서 `db/`와 `data/`를 서비스 사용자로 만든다 |
 | 환경 변수 | `deploy/env.django.example` 참조. 필수는 `DJANGO_SECRET_KEY`와 `DJANGO_ALLOWED_HOSTS`다 |
 | 포트 | 컨테이너 8000. compose 예시는 `127.0.0.1:8010`에 묶는다. 내부망에 바로 열려면 `BIND_ADDR` |
-| 서브경로 | paleoserver는 80 포트 `/PaperMeister/`에 얹는다(`deploy/nginx/PaperMeister-subpath.conf`, 502/504 안내 `deploy/www/` → `/srv/pmserver/www/`). nginx가 prefix를 떼고, `PMSERVER_SCRIPT_NAME=/PaperMeister`가 Django가 만드는 URL·`STATIC_URL`·쿠키 경로에 되붙인다. 쿠키 이름은 `pmserver_sessionid`/`pmserver_csrftoken` — 같은 호스트의 phyloserver(`/`)가 Django 기본 이름을 쓴다 |
+| 서브경로 | paleoserver는 80 포트 `/PaperMeister/`에 얹는다(`deploy/nginx/PaperMeister-subpath.conf`, 502/504 안내와 점검 페이지 `deploy/www/` → `/srv/pmserver/www/`). **점검**: 깃발이 있으면 nginx가 503 점검 페이지(15초마다 새로 고침)를 낸다 — `/srv/pmserver/maintenance-deploy.flag`는 `deploy.sh`가 컨테이너를 바꾸는 동안만, `/srv/pmserver/maintenance.flag`는 사람이 거는 계획 점검(`touch`/`rm`). nginx가 prefix를 떼고, `PMSERVER_SCRIPT_NAME=/PaperMeister`가 Django가 만드는 URL·`STATIC_URL`·쿠키 경로에 되붙인다. 쿠키 이름은 `pmserver_sessionid`/`pmserver_csrftoken` — 같은 호스트의 phyloserver(`/`)가 Django 기본 이름을 쓴다 |
 | 정적 파일 | 이미지 안에 있고 WhiteNoise가 낸다. 프록시는 그냥 넘기기만 하면 된다 |
 | `/healthz` | 인증 없음. `{"status": "ok" \| "degraded" \| "unhealthy", "version", "role", "db", "worker": {"state", "age_s", "version"}, "backup": {…}}`. `degraded`도 200이다(워커가 없거나 멈췄거나 2분 넘게 조용하거나 web과 버전이 다를 때, 그리고 `PMSERVER_EXPECT_BACKUPS=1`이면 백업이 멈췄거나 실패했을 때 — 아래 "백업"). `unhealthy`는 503 |
 | 워커 멈춤 | `data/pipeline.stop`을 만들면 멈추고, 지우면 다시 돈다. 멈춘 동안에도 heartbeat는 계속 쓴다 |

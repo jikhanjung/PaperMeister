@@ -4,7 +4,8 @@
 #
 #   1. preflight   the image exists here; the server answers now
 #   2. backup      a verified pre-deploy copy, with the running version (keeps 20)
-#   3. deploy      IMAGE_TAG in .env only (nothing else in .env is rewritten), up -d
+#   3. deploy      maintenance-deploy.flag up (nginx → 503 page; removed on exit),
+#                  IMAGE_TAG in .env only (nothing else in .env is rewritten), up -d
 #   4. smoke       /healthz: the new version on both roles, the DB answers, no
 #                  integrity flag — up to 90 s
 #
@@ -23,6 +24,11 @@ docker image inspect "$image" >/dev/null 2>&1 || { echo "deploy: no image $image
 echo "deploy: $prev -> $v  (now: $(health | cut -c1-120))"
 
 bin/backup_hourly.sh --kind pre_deploy --note "before-$v" || { echo "deploy: pre-deploy backup FAILED — not deploying" >&2; exit 1; }
+
+# While the containers change, nginx shows the maintenance page (503) instead of a bare 502.
+# Only this short flag is ours; maintenance.flag (planned, by hand) is left alone.
+flag=maintenance-deploy.flag
+touch "$flag"; trap 'rm -f "$flag"' EXIT INT TERM
 
 sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$v/" .env
 docker compose up -d

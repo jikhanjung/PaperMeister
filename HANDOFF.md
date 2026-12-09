@@ -169,7 +169,7 @@
 - **S5 백업·배포 끝**(12-08, [130](./devlog/20261208_130_Server_S5_Backups_And_Deploy.md), 서버 0.6.x):
   - 배포는 이제 `/srv/pmserver/bin/deploy.sh X.Y.Z`(배포 전 사본 → IMAGE_TAG → smoke). 호스트 스크립트는 `server/deploy/host/` → `/srv/pmserver/bin/`에 설치
   - 백업: 매시 :50 검증 사본(`/data/pmserver/db/backup/`), 매일 01:20 NAS(`/nfs/temp-share/PaperMeister/server-backup/`, 세션 지움). `/healthz`가 나이·실패·`INTEGRITY_FAIL` 깃발을 본다
-  - 되살리기 연습 통과. 남은 것: 가이드 cron 시간표에 두 줄 더하기, nginx limit_req·점검 503
+  - 되살리기 연습 통과. 가이드 cron 시간표에 두 줄을 더했다(12-09, kopri-devdocs). **점검 503**(12-09): 페이지·`deploy.sh` 깃발은 설치됐고, nginx 조각 반영(sudo)이 남았다. limit_req는 미뤘다(내부망 몇 명, pmsync 대량 업로드와 부딪힘)
   - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0)
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
@@ -181,6 +181,7 @@
   - 다음: S8 도판
 - **S8 도판 끝**(12-08, [133](./devlog/20261208_133_Server_S8_Figures.md), 서버 0.9.0):
   - 코어: 도판 판정 모듈이 ORM 없이 `FigureStore`로 쓴다(데스크톱은 `PeeweeStore`). 서버: `Figure`·Entry·Panel, `pipeline/figs_stage.py`, `library/figure_rows.py`, Figures 탭
+  - References는 12-09부터 3개씩 동시 파싱(`PMSERVER_REFS_MAX_JOBS`, 하나씩일 때 시간당 ~70편)
   - 데스크톱 도판 104,421개를 가져왔다. 새 문서는 서버가 assemble → detect/link/panels를 돈다(작업 낸 문서 2개까지)
   - 끝 조건: doc 6407을 서버에서 다시 돌려 데스크톱 결과와 같음을 확인(캡션 동일, 패널 ±1‰)
 - **웹 3단 화면**(12-08, 서버 0.10.x, 사용자 요청): 라이브러리와 검색이 데스크톱처럼 트리 · 목록 · 문서 패널(`panes.html`, 문서는 `?embed=1` iframe). 제목의 Zotero 서식(`<i>` 등)은 `rich` 필터로 서식 표시

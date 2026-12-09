@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- nginx serves this with 503 while a maintenance flag is up; it reloads itself until the server is back. -->
+<meta http-equiv="refresh" content="15">
+<title>PaperMeister — 점검 중</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0b1a2e; color: #e2e8f0;
+         display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  main { max-width: 32rem; padding: 2rem; text-align: center; }
+  h1 { font-size: 1.4rem; margin: 0 0 .75rem; }
+  p { color: #94a3b8; line-height: 1.6; }
+  a { color: #38bdf8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PaperMeister 서버를 점검하고 있습니다</h1>
+  <p>업데이트가 끝나면 이 화면이 저절로 돌아갑니다(15초마다 다시 봅니다).<br>
+     The PaperMeister server is being updated. This page reloads itself every 15 seconds.</p>
+  <p><a href="/">← paleolab</a></p>
+</main>
+</body>
+</html>
