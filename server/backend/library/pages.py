@@ -133,6 +133,11 @@ def library(request):
 
 # ── search ──────────────────────────────────────────────────────────────────
 
+#: Results are ranked as a whole (the title tier reorders), then shown a page at a time.
+SEARCH_CAP = 1000
+SEARCH_PER_PAGE = 50
+
+
 @login_required
 @require_GET
 def search_page(request):
@@ -143,13 +148,15 @@ def search_page(request):
     results, took = [], None
     if q:
         started = time.monotonic()
-        results = search(request.user, q, scope=scope, collection=collection, limit=100)
+        results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP)
         took = time.monotonic() - started
-        for r in results:
-            r['snippets'] = [{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']]
+    page = Paginator(results, SEARCH_PER_PAGE).get_page(request.GET.get('page'))
+    for r in page.object_list:
+        r['snippets'] = [{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']]
     selected = request.GET.get('d', '').lower()
     return render(request, 'library/search.html', {
-        'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': results, 'took': took,
+        'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': page.object_list,
+        'page': page, 'total': len(results), 'capped': len(results) >= SEARCH_CAP, 'took': took,
         'tree': _tree(request.user, collection), 'selected': selected if SHA256_RE.fullmatch(selected) else ''})
 
 
