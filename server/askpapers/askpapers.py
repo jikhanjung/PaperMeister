@@ -389,7 +389,10 @@ def ask_codex(question: str, server: str, user: str, model: str, log) -> dict:
                '--sandbox', 'read-only', '-C', tmp, '-o', str(last),
                '-c', 'approval_policy="never"',
                '-c', f"mcp_servers.papermeister.url={_toml_str(server.rstrip('/') + '/mcp')}",
-               '-c', f'mcp_servers.papermeister.http_headers={{ "X-PM-User" = {_toml_str(user)} }}']
+               '-c', f'mcp_servers.papermeister.http_headers={{ "X-PM-User" = {_toml_str(user)} }}',
+               # Read-only tools on our own server: run them without asking (approval_policy=never
+               # alone makes exec decline every MCP call).
+               '-c', 'mcp_servers.papermeister.default_tools_approval_mode="approve"']
         if model:
             cmd += ['-m', model]
         # Codex has no flag for extra system text: the instructions lead the prompt.
