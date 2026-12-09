@@ -7,8 +7,8 @@ on them, two ways:
   --backend claude   `claude -p` with the server as its only MCP server and no built-in
                      tools (Claude Code's own harness; a Claude subscription's usage)
   --backend api      the Messages API in a tool loop here (ANTHROPIC_API_KEY; billed per token)
-  --backend qwen     ocrserver's local LLM (OpenAI-compatible /llm, free). A 16K context:
-                     tool results are cut short and old ones folded away; no images
+  --backend qwen     ocrserver's local LLM (OpenAI-compatible /llm, free). 128K a request:
+                     long tool results are cut, the oldest folded away if needed; no images yet
 
     askpapers.py "Redlichia 도판을 모아 보여줘"
     askpapers.py --backend api --model claude-opus-5-5 "…"
@@ -38,14 +38,16 @@ DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen'}
 QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/completions')
 #: Per-request context of the /llm slot; corrected from the server's own error when it differs
 #: (llama.cpp divides LLM_CTX among LLM_PARALLEL slots). Env QWEN_CONTEXT to start elsewhere.
-QWEN_CONTEXT = int(os.environ.get('QWEN_CONTEXT', '32768'))
-QWEN_ANSWER_TOKENS = 3000
-QWEN_RESULT_CHARS = 5000        # one tool result as the model sees it
-QWEN_TOOL_BUDGET = 25           # tool calls; past it the model must answer with what it has
+QWEN_CONTEXT = int(os.environ.get('QWEN_CONTEXT', '131072'))     # 2 slots × 128K since 12-09
+QWEN_ANSWER_TOKENS = 6000
+QWEN_RESULT_CHARS = 20000       # one tool result as the model sees it
+QWEN_TOOL_BUDGET = 40           # tool calls; past it the model must answer with what it has
 QWEN_NOTE = '''
-Your context window is small (16-32K tokens). Ask for few results at a time (limit 5-10), read at most
-2-3 pages per read_pages call (max_chars 5000), and do not repeat a search you have already made.
-Earlier tool results may be folded away to make room: note what you need from a result when you get it.'''
+Do not repeat a search or a read you have already made. Read a paper's relevant pages once, in one
+read_pages call where you can. If earlier tool results are folded away to make room, rely on what you
+noted from them. Write in the language of the question only: no Chinese characters in a Korean answer.'''
+#: Qwen's recommended sampling for non-thinking mode (the server's defaults are for thinking).
+QWEN_SAMPLING = {'temperature': 0.7, 'top_p': 0.8, 'top_k': 20, 'min_p': 0, 'presence_penalty': 1.5}
 MAX_TURNS = 40
 
 
@@ -221,7 +223,7 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                                                        'what you found, citing it; say what you could not check.'})
             _fold(messages, last_prompt + 1000, context)
             resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'max_tokens': QWEN_ANSWER_TOKENS,
-                                         'temperature': 0.3, 'chat_template_kwargs': {'enable_thinking': thinking}})
+                                         **QWEN_SAMPLING, 'chat_template_kwargs': {'enable_thinking': thinking}})
             text = resp['choices'][0]['message'].get('content') or ''
             log({'type': 'assistant', 'content': text, 'budget': True})
             return {'answer': text, 'tool_calls': calls, 'usage': usage}
@@ -232,7 +234,7 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                 # 'required' is not enforced by llama.cpp, but it tips the odds; see the nudge below.
                 resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'tools': tools,
                                              'tool_choice': 'required' if calls == 0 else 'auto',
-                                             'max_tokens': QWEN_ANSWER_TOKENS, 'temperature': 0.3,
+                                             'max_tokens': QWEN_ANSWER_TOKENS, **QWEN_SAMPLING,
                                              'chat_template_kwargs': {'enable_thinking': thinking}})
                 break
             except ContextExceeded as exc:
