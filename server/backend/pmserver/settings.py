@@ -126,6 +126,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'pipeline',
     'library',
+    'assistant',
 ]
 
 MIDDLEWARE = [

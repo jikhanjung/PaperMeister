@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Ask the paper library a question — the assistant's runner (devlog 20261209_P01, stage 1).
+
+The tools live on the server (POST <server>/mcp, MCP over HTTP); this script puts a model
+on them, two ways:
+
+  --backend claude   `claude -p` with the server as its only MCP server and no built-in
+                     tools (Claude Code's own harness; a Claude subscription's usage)
+  --backend api      the Messages API in a tool loop here (ANTHROPIC_API_KEY; billed per token)
+
+    askpapers.py "Redlichia 도판을 모아 보여줘"
+    askpapers.py --backend api --model claude-opus-5-5 "…"
+    askpapers.py --eval questions.json --out runs/2026-12-09 [--only F01,R02]
+
+Standard library only, so it runs on any machine that reaches the server.
+For interactive use, add the server to Claude Code instead:
+    claude mcp add --transport http papermeister <server>/mcp --header "X-PM-User: <ID>"
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_SERVER = os.environ.get('PAPERMEISTER_URL', 'http://172.16.116.98/PaperMeister')
+SYSTEM = (HERE / 'system_prompt.md').read_text(encoding='utf-8')
+API_URL = 'https://api.anthropic.com/v1/messages'
+DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5'}
+MAX_TURNS = 40
+
+
+# ── the server's tools (an MCP client in a few lines) ───────────────────────
+
+class Library:
+    def __init__(self, server: str, user: str):
+        self.url, self.user, self.ids = server.rstrip('/') + '/mcp', user, 0
+        self._rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {},
+                                 'clientInfo': {'name': 'askpapers', 'version': '1'}})
+        self.tools = self._rpc('tools/list')['tools']
+
+    def _rpc(self, method: str, params: dict | None = None) -> dict:
+        self.ids += 1
+        body = json.dumps({'jsonrpc': '2.0', 'id': self.ids, 'method': method, 'params': params or {}}).encode()
+        req = urllib.request.Request(self.url, body, {'Content-Type': 'application/json', 'X-PM-User': self.user})
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                msg = json.load(r)
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f'{self.url}: {exc.code} {exc.read()[:300]!r}') from None
+        if 'error' in msg:
+            raise RuntimeError(msg['error'].get('message'))
+        return msg['result']
+
+    def call(self, name: str, arguments: dict) -> dict:
+        return self._rpc('tools/call', {'name': name, 'arguments': arguments})
+
+
+# ── backend: the Messages API ───────────────────────────────────────────────
+
+def _api_post(body: dict, key: str) -> dict:
+    req = urllib.request.Request(API_URL, json.dumps(body).encode(), {
+        'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 529) and attempt < 4:
+                time.sleep(10 * (attempt + 1))
+                continue
+            raise SystemExit(f'API {exc.code}: {exc.read()[:500]!r}') from None
+    raise SystemExit('API: no answer')
+
+
+def _tool_result(block_id: str, result: dict) -> dict:
+    content = []
+    for c in result.get('content', []):
+        if c['type'] == 'text':
+            content.append({'type': 'text', 'text': c['text']})
+        elif c['type'] == 'image':
+            content.append({'type': 'image', 'source': {'type': 'base64', 'media_type': c['mimeType'],
+                                                         'data': c['data']}})
+    return {'type': 'tool_result', 'tool_use_id': block_id, 'content': content,
+            'is_error': bool(result.get('isError'))}
+
+
+def ask_api(question: str, lib: Library, model: str, log) -> dict:
+    key = os.environ.get('ANTHROPIC_API_KEY')
+    if not key:
+        raise SystemExit('ANTHROPIC_API_KEY is not set')
+    tools = [{'name': t['name'], 'description': t['description'], 'input_schema': t['inputSchema']}
+             for t in lib.tools]
+    tools[-1]['cache_control'] = {'type': 'ephemeral'}
+    system = [{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}]
+    messages: list = [{'role': 'user', 'content': question}]
+    usage: dict = {}
+    calls = 0
+    for _ in range(MAX_TURNS):
+        resp = _api_post({'model': model, 'max_tokens': 16000, 'system': system, 'tools': tools,
+                          'messages': messages}, key)
+        for k, v in (resp.get('usage') or {}).items():
+            if isinstance(v, int):
+                usage[k] = usage.get(k, 0) + v
+        messages.append({'role': 'assistant', 'content': resp['content']})
+        log({'type': 'assistant', 'content': resp['content']})
+        uses = [b for b in resp['content'] if b['type'] == 'tool_use']
+        if resp.get('stop_reason') != 'tool_use' or not uses:
+            text = '\n'.join(b['text'] for b in resp['content'] if b['type'] == 'text')
+            return {'answer': text, 'tool_calls': calls, 'usage': usage}
+        results = []
+        for b in uses:
+            calls += 1
+            try:
+                out = lib.call(b['name'], b['input'])
+            except RuntimeError as exc:
+                out = {'content': [{'type': 'text', 'text': str(exc)}], 'isError': True}
+            log({'type': 'tool', 'name': b['name'], 'input': b['input'],
+                 'result': [c.get('text', '<image>')[:2000] for c in out.get('content', [])]})
+            results.append(_tool_result(b['id'], out))
+        messages.append({'role': 'user', 'content': results})
+    return {'answer': '(stopped: too many turns)', 'tool_calls': calls, 'usage': usage}
+
+
+# ── backend: claude -p ──────────────────────────────────────────────────────
+
+def ask_claude(question: str, server: str, user: str, model: str, log) -> dict:
+    exe = shutil.which('claude')
+    if not exe:
+        raise SystemExit('claude (Claude Code) is not on PATH')
+    with tempfile.TemporaryDirectory(prefix='askpapers-') as tmp:
+        cfg = Path(tmp) / 'mcp.json'
+        cfg.write_text(json.dumps({'mcpServers': {'papermeister': {
+            'type': 'http', 'url': server.rstrip('/') + '/mcp', 'headers': {'X-PM-User': user}}}}))
+        cmd = [exe, '-p', question, '--model', model,
+               '--mcp-config', str(cfg), '--strict-mcp-config',
+               '--tools', '', '--allowedTools', 'mcp__papermeister',
+               '--append-system-prompt', SYSTEM,
+               '--output-format', 'stream-json', '--verbose', '--no-session-persistence']
+        # An empty working directory: no project CLAUDE.md is read into the conversation.
+        proc = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        result: dict = {}
+        calls = 0
+        for line in proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            log(ev)
+            if ev.get('type') == 'assistant':
+                calls += sum(1 for b in ev['message'].get('content', []) if b.get('type') == 'tool_use')
+            if ev.get('type') == 'result':
+                result = ev
+        err = proc.stderr.read()
+        proc.wait()
+    if not result:
+        raise SystemExit(f'claude -p gave no result (exit {proc.returncode}): {err[-800:]}')
+    return {'answer': result.get('result', ''), 'tool_calls': calls, 'usage': result.get('usage', {}),
+            'cost_usd': result.get('total_cost_usd'), 'turns': result.get('num_turns')}
+
+
+# ── running ─────────────────────────────────────────────────────────────────
+
+def run_one(question: str, args, lib: Library | None, transcript: Path | None) -> dict:
+    sink = open(transcript, 'w', encoding='utf-8') if transcript else None   # noqa: SIM115
+
+    def log(ev):
+        if sink:
+            sink.write(json.dumps(ev, ensure_ascii=False) + '\n')
+            sink.flush()
+        if args.verbose and ev.get('type') == 'tool':
+            print(f"  · {ev['name']} {json.dumps(ev['input'], ensure_ascii=False)}", file=sys.stderr)
+        if args.verbose and ev.get('type') == 'assistant' and 'message' in ev:
+            for b in ev['message'].get('content', []):
+                if b.get('type') == 'tool_use':
+                    print(f"  · {b['name'].split('__')[-1]} {json.dumps(b['input'], ensure_ascii=False)}",
+                          file=sys.stderr)
+
+    started = time.monotonic()
+    try:
+        if args.backend == 'api':
+            out = ask_api(question, lib, args.model, log)
+        else:
+            out = ask_claude(question, args.server, args.user, args.model, log)
+    finally:
+        if sink:
+            sink.close()
+    out['seconds'] = round(time.monotonic() - started)
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('question', nargs='?')
+    ap.add_argument('--backend', choices=('claude', 'api'), default='claude')
+    ap.add_argument('--model', help='default: opus (claude) / claude-opus-5-5 (api)')
+    ap.add_argument('--server', default=DEFAULT_SERVER, help='PaperMeister server (env PAPERMEISTER_URL)')
+    ap.add_argument('--user', default=os.environ.get('PAPERMEISTER_USER', ''),
+                    help='your PaperMeister ID (env PAPERMEISTER_USER)')
+    ap.add_argument('--eval', type=Path, help='a questions JSON file: run them all')
+    ap.add_argument('--only', help='question ids, comma-separated')
+    ap.add_argument('--out', type=Path, help='where answers and transcripts go (with --eval)')
+    ap.add_argument('-v', '--verbose', action='store_true', help='show tool calls as they happen')
+    args = ap.parse_args()
+    if not args.user:
+        ap.error('--user (or PAPERMEISTER_USER) is required')
+    args.model = args.model or DEFAULT_MODEL[args.backend]
+    lib = Library(args.server, args.user) if args.backend == 'api' else None
+
+    if not args.eval:
+        if not args.question:
+            ap.error('a question, or --eval')
+        out = run_one(args.question, args, lib, None)
+        print(out['answer'])
+        print(f"\n— {out['tool_calls']} tool calls, {out['seconds']} s"
+              + (f", ${out['cost_usd']:.2f}" if out.get('cost_usd') else ''), file=sys.stderr)
+        return
+
+    questions = json.loads(args.eval.read_text(encoding='utf-8'))['questions']
+    if args.only:
+        keep = set(args.only.split(','))
+        questions = [q for q in questions if q['id'] in keep]
+    out_dir = args.out or Path('runs') / time.strftime('%Y%m%d-%H%M%S')
+    out_dir.mkdir(parents=True, exist_ok=True)
+    summary = out_dir / 'summary.tsv'
+    if not summary.exists():
+        summary.write_text('id\tbackend\tmodel\tseconds\ttool_calls\tcost_usd\tchars\n', encoding='utf-8')
+    for q in questions:
+        print(f"[{q['id']}] {q['question']}", file=sys.stderr)
+        out = run_one(q['question'], args, lib, out_dir / f"{q['id']}.jsonl")
+        (out_dir / f"{q['id']}.md").write_text(
+            f"# {q['id']} — {q['question']}\n\n"
+            f"backend {args.backend} · model {args.model} · {out['seconds']} s · "
+            f"{out['tool_calls']} tool calls"
+            + (f" · ${out['cost_usd']:.2f}" if out.get('cost_usd') else '') + '\n\n'
+            f"**보고 싶은 것:** {q.get('expect', '')}\n\n---\n\n{out['answer']}\n", encoding='utf-8')
+        with summary.open('a', encoding='utf-8') as f:
+            f.write(f"{q['id']}\t{args.backend}\t{args.model}\t{out['seconds']}\t{out['tool_calls']}\t"
+                    f"{out.get('cost_usd') or ''}\t{len(out['answer'])}\n")
+        print(f"   {out['seconds']} s, {out['tool_calls']} tool calls", file=sys.stderr)
+
+
+if __name__ == '__main__':
+    main()
