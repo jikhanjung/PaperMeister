@@ -11,7 +11,7 @@ import time
 from django import forms
 from django.core.cache import cache
 from django.shortcuts import redirect, render
-from django.urls import reverse
+from django.urls import get_script_prefix, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
@@ -61,8 +61,9 @@ def unlock(request):
     if not (user.is_authenticated and user.is_staff):
         return redirect(reverse('sign-in') + '?next=' + request.get_full_path())
     next_url = request.POST.get('next') or request.GET.get('next') or ''
+    # `next` is a full path, with the site's sub-path (/PaperMeister) in front.
     if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, request.is_secure()) or not gated(
-            next_url.split('?')[0].removeprefix(request.META.get('SCRIPT_NAME', ''))):
+            next_url.split('?')[0].removeprefix(get_script_prefix().rstrip('/'))):
         next_url = reverse('web-status')
     form = UnlockForm(request.POST or None)
     error, status = '', 200

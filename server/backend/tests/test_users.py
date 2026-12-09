@@ -111,3 +111,15 @@ def test_ordinary_users_are_sent_away_not_asked(client, users):
     client.force_login(bob)
     assert client.get('/admin-unlock').status_code == 302
     assert '/admin-unlock' not in client.get('/users')['Location']
+
+
+def test_behind_a_sub_path_the_password_leads_back_to_the_page(client, admin, settings):
+    cache.clear()
+    settings.FORCE_SCRIPT_NAME = '/PaperMeister'
+    admin.set_password('s3cret-pw')
+    admin.save()
+    client.force_login(admin)
+    r = client.get('/users')
+    assert r['Location'].endswith('admin-unlock?next=/PaperMeister/users')
+    r = client.post('/admin-unlock', {'password': 's3cret-pw', 'next': '/PaperMeister/users'})
+    assert r['Location'] == '/PaperMeister/users'
