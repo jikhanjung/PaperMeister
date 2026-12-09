@@ -170,6 +170,7 @@
   - 배포는 이제 `/srv/pmserver/bin/deploy.sh X.Y.Z`(배포 전 사본 → IMAGE_TAG → smoke). 호스트 스크립트는 `server/deploy/host/` → `/srv/pmserver/bin/`에 설치
   - 백업: 매시 :50 검증 사본(`/data/pmserver/db/backup/`), 매일 01:20 NAS(`/nfs/temp-share/PaperMeister/server-backup/`, 세션 지움). `/healthz`가 나이·실패·`INTEGRITY_FAIL` 깃발을 본다
   - 되살리기 연습 통과. 가이드 cron 시간표에 두 줄을 더했다(12-09, kopri-devdocs). **점검 503**(12-09): 페이지·`deploy.sh` 깃발·nginx 조각 모두 반영, 두 깃발 다 503 페이지가 뜨는 것 확인(점검 중엔 `/healthz`도 503). limit_req는 미뤘다(내부망 몇 명, pmsync 대량 업로드와 부딪힘)
+  - **References**(12-09): 대기 0. 데스크톱에서 넘어온 gave_up 45편 중 일반 논문 17편을 다시 돌려 691→1,370건(백업 `/srv/pmserver/data/refs-retry-backup-20261209.json`). 모델 이름은 응답의 `model`에서 기록(0.11.1, `qwen4-35b-a3b-q4_k_m`; 서버 결과는 소급 수정). **후보**: 참고문헌 구간 판정이 표·도판 캡션까지 LLM에 보내는 경우가 있다 — ocrserver 스키마 루프(bad JSON)의 입력이 이것이었다
   - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0)
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
