@@ -39,6 +39,9 @@ QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/co
 #: Per-request context of the /llm slot; corrected from the server's own error when it differs
 #: (llama.cpp divides LLM_CTX among LLM_PARALLEL slots). Env QWEN_CONTEXT to start elsewhere.
 QWEN_CONTEXT = int(os.environ.get('QWEN_CONTEXT', '131072'))     # 2 slots × 128K since 12-09
+#: What the conversation may grow to before old results fold, well under the slot: at 115K+ every
+#: turn re-reads a long prompt (F04 took 10 min) and a waiting request can hit ocrserver's 504.
+QWEN_WORKING = int(os.environ.get('QWEN_WORKING', '60000'))
 QWEN_ANSWER_TOKENS = 6000
 QWEN_RESULT_CHARS = 20000       # one tool result as the model sees it
 QWEN_TOOL_BUDGET = 40           # tool calls; past it the model must answer with what it has
@@ -202,7 +205,7 @@ def _compact(result: dict) -> str:
 
 
 QWEN_IMAGES_KEPT = 4            # figure images kept in the conversation; older ones become a note
-IMAGE_TOKENS = 1500             # a rough size for one figure image, for the folding estimate
+IMAGE_TOKENS = 2000             # one figure image (1568 px at most): ocrserver measured ~1,900 at 1600×1200
 
 
 def _size(m: dict) -> int:
@@ -223,7 +226,7 @@ def _drop_images(messages: list, keep: int) -> None:
 
 def _fold(messages: list, prompt_tokens: int, context: int) -> None:
     """Fold the oldest tool results until the next prompt should fit (≈ 3 chars a token)."""
-    budget = context - QWEN_ANSWER_TOKENS - 1000
+    budget = min(context, QWEN_WORKING) - QWEN_ANSWER_TOKENS - 1000
     over = prompt_tokens - budget
     for m in messages:
         if over <= 0:
