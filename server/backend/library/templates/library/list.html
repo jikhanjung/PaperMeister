@@ -1,29 +1,38 @@
 {% extends "library/panes.html" %}
 {% load rich %}
 {% block title %}{% if scope == 'all' %}전체{% else %}내 라이브러리{% endif %}{% endblock %}
+{% block pane_style %}
+  /* One line a document, as the desktop list: title · authors · year (the stages are on the Metadata tab). */
+  table.docs { table-layout: fixed; }
+  table.docs col.c-a { width: 32%; } table.docs col.c-y { width: 3.6rem; }
+  table.docs thead th { position: sticky; top: -.6rem; background: var(--bg); z-index: 1; padding: .3rem .4rem; }
+  table.docs td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: .3rem .4rem; }
+  table.docs td.a { color: var(--muted); font-size: .85rem; }
+  table.docs .y { text-align: right; }
+{% endblock %}
 {% block list %}
     <h2>{% if scope == 'all' %}전체 문서{% elif collection %}{{ collection.name }}{% else %}내 라이브러리{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
-    <table>
+    <table class="docs">
+      <colgroup><col class="c-t"><col class="c-a"><col class="c-y"></colgroup>
+      <thead><tr><th>제목</th><th>저자</th><th class="y">연도</th></tr></thead>
       <tbody>
       {% if scope == 'all' %}
         {% for doc in documents %}
         <tr class="row{% if doc.sha256 == selected %} sel{% endif %}" data-sha="{{ doc.sha256 }}">
-            <td class="t"><a href="{% url 'web-document' doc.sha256 %}?embed=1" target="detail">{{ doc.title|default:doc.sha256|rich:160 }}</a>
-              <div class="sub">{{ doc.authors|truncatechars:90 }}{% if doc.journal %} · {{ doc.journal|truncatechars:50 }}{% endif %}</div>
-              <div>{% include "library/_stages.html" %}</div></td>
-            <td class="y">{{ doc.year }}</td></tr>
+            <td class="t" title="{{ doc.title|default:doc.sha256|plain }}"><a href="{% url 'web-document' doc.sha256 %}?embed=1" target="detail">{{ doc.title|default:doc.sha256|rich:300 }}</a></td>
+            <td class="a" title="{{ doc.authors }}">{{ doc.authors }}</td>
+            <td class="y">{{ doc.year|default:"" }}</td></tr>
         {% endfor %}
       {% else %}
         {% for r in rows %}
         <tr class="row{% if r.docs and r.docs.0.sha256 == selected %} sel{% endif %}"{% if r.docs %} data-sha="{{ r.docs.0.sha256 }}"{% endif %}>
-            <td class="t">
-              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.item.title|default:r.item.key|rich:160 }}</a>
-              {% else %}{{ r.item.title|default:r.item.key|rich:160 }} <span class="badge">PDF 없음</span>{% endif %}
-              {% for d in r.docs|slice:"1:" %} <a class="small pdf2" href="{% url 'web-document' d.sha256 %}?embed=1" target="detail" data-sha="{{ d.sha256 }}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}
-              <div class="sub">{{ r.creators|truncatechars:90 }}{% if r.item.journal %} · {{ r.item.journal|truncatechars:50 }}{% endif %}</div>
-              <div>{% for doc in r.docs|slice:":1" %}{% include "library/_stages.html" %}{% endfor %}</div></td>
-            <td class="y">{{ r.item.year }}</td></tr>
+            <td class="t" title="{{ r.item.title|default:r.item.key|plain }}">
+              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.item.title|default:r.item.key|rich:300 }}</a>
+              {% else %}<span class="badge">PDF 없음</span> {{ r.item.title|default:r.item.key|rich:300 }}{% endif %}
+              {% for d in r.docs|slice:"1:" %} <a class="small pdf2" href="{% url 'web-document' d.sha256 %}?embed=1" target="detail" data-sha="{{ d.sha256 }}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}</td>
+            <td class="a" title="{{ r.creators }}">{{ r.creators }}</td>
+            <td class="y">{{ r.item.year|default:"" }}</td></tr>
         {% endfor %}
       {% endif %}
       </tbody>

@@ -134,4 +134,4 @@ def test_the_web_and_the_api_show_the_extraction(data_dir, users, api, qwen, cli
     client.force_login(users[0])
     page = client.get(f'/d/{doc.sha256}').content.decode()
     assert 'Info · llm-qwen qwen3-14b · 서버' in page and '본문에 없어 표시 서지에 쓰지 않음' in page
-    assert 'Info done' in client.get('/library?scope=all').content.decode()
+    assert '<td>Info</td><td><span class="badge done">done</span>' in page                     # the Metadata tab's stage table
