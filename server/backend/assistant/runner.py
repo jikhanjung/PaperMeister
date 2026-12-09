@@ -27,6 +27,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from django.utils.translation import gettext_noop
+
 SYSTEM = (Path(__file__).parent / 'system_prompt.md').read_text(encoding='utf-8')
 WEB_NOTE = ('\nYou answer in a web chat that renders Markdown. Earlier turns of the conversation, if any, come '
             'before the question; use them for context, but search again rather than trust an earlier answer '
@@ -39,7 +41,8 @@ HISTORY_ANSWER_CHARS = 6000
 
 
 class RunError(Exception):
-    """The CLI gave no answer: the message says why, for the person who asked."""
+    """The CLI gave no answer. The message's first line is an English message id (translated
+    when the page shows it, chat.error_text); any further lines are detail, shown as is."""
 
 
 @dataclass
@@ -91,9 +94,9 @@ def _watch(proc: subprocess.Popen, timeout: float, stop: Callable[[], bool], why
 
 def _killed(why: list, timeout: float) -> RunError | None:
     if 'timeout' in why:
-        return RunError(f'{int(timeout)}초 안에 끝나지 않아 멈췄습니다.')
+        return RunError(gettext_noop('Stopped: it did not finish within the time limit.') + f'\n{int(timeout)} s')
     if 'cancelled' in why:
-        return RunError('취소했습니다.')
+        return RunError(gettext_noop('Cancelled.'))
     return None
 
 
@@ -109,7 +112,7 @@ def run(backend: str, question: str, history: list[tuple[str, str]], *, user: st
     elif backend == 'codex':
         out = _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop)
     else:
-        raise RunError(f'unknown backend {backend!r}')
+        raise RunError(gettext_noop('That model is not available.') + f'\n{backend}')
     out.seconds = time.monotonic() - started
     return out
 
@@ -117,7 +120,7 @@ def run(backend: str, question: str, history: list[tuple[str, str]], *, user: st
 def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
     exe = shutil.which('claude')
     if not exe:
-        raise RunError('이 서버에 claude(Claude Code)가 설치되어 있지 않습니다.')
+        raise RunError(gettext_noop('Claude Code is not installed on this server.'))
     with tempfile.TemporaryDirectory(prefix='pm-turn-') as tmp:
         cfg = Path(tmp) / 'mcp.json'
         cfg.write_text(json.dumps({'mcpServers': {'papermeister': {
@@ -152,9 +155,9 @@ def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
     if killed:
         raise killed
     if not result or (result.get('is_error') and not result.get('result')):
-        raise RunError(f'claude가 답을 내지 못했습니다 (exit {proc.returncode}). {(err or "")[-600:]}'.strip())
+        raise RunError(gettext_noop('Claude gave no answer.') + f'\nexit {proc.returncode}: {(err or "")[-600:]}'.rstrip())
     if result.get('is_error'):
-        raise RunError(f"claude: {result.get('result', '')[:600]}")
+        raise RunError(gettext_noop('Claude gave no answer.') + f"\n{result.get('result', '')[:600]}")
     return Result(answer=result.get('result', ''), seconds=0.0, cost_usd=result.get('total_cost_usd'),
                   usage=result.get('usage') or {})
 
@@ -166,7 +169,7 @@ def _toml(v: str) -> str:
 def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
     exe = shutil.which('codex')
     if not exe:
-        raise RunError('이 서버에 codex가 설치되어 있지 않습니다.')
+        raise RunError(gettext_noop('Codex is not installed on this server.'))
     hdrs = ', '.join(f'{_toml(k)} = {_toml(v)}' for k, v in headers.items())
     with tempfile.TemporaryDirectory(prefix='pm-turn-') as tmp:
         last = Path(tmp) / 'answer.md'
@@ -209,5 +212,5 @@ def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
         raise killed
     if not answer.strip():
         detail = '; '.join(errors) or (err or '')[-600:]
-        raise RunError(f'codex가 답을 내지 못했습니다 (exit {proc.returncode}). {detail}'.strip())
+        raise RunError(gettext_noop('Codex gave no answer.') + f'\nexit {proc.returncode}: {detail}'.rstrip())
     return Result(answer=answer, seconds=0.0, usage=usage)

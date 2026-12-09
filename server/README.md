@@ -181,6 +181,11 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 
 - Text 탭의 HTML은 OCR 모델이 만든 것이므로 nh3 허용 목록으로 거른다. 스크립트·스타일·이벤트 속성은 빠지고, 그림은 서버 자신의 crop URL만 남는다.
 - 제목의 Zotero 서식(`<i>`·`<b>`·`<sub>`·`<sup>`)은 서식으로 보인다. 나머지 태그는 걷고 글자만 남긴다(`library/templatetags/rich.py`).
+- **언어**(0.14.0): 한국어·영어. 원문(msgid)은 영어이고 한국어는 `backend/locale/ko/LC_MESSAGES/django.po`에 손으로 둔다.
+  고르는 순서: 헤더의 언어 메뉴(쿠키 `pm_language`) → 브라우저 언어 → 한국어. 이 서버에도 이미지에도 GNU gettext가 없어
+  `python -m pmserver.i18n missing|compile|check`(표준 라이브러리)로 번역 빠짐을 찾고 `.mo`를 만들어 **커밋한다** —
+  `tests/test_i18n.py`가 빠진 번역과 낡은 `.mo`를 잡는다. 템플릿에서 변수가 든 문장은 `{% blocktranslate trimmed %}`만 쓴다.
+  저장되는 메시지(조수의 오류)는 영어 id로 저장하고 보여 줄 때 번역한다. 모델의 답은 질문 언어를 따른다.
 - 볼 수 있는 범위는 API와 같다. 문서는 로그인한 누구나 본다. 소스·컬렉션은 자기 것만, 아무도 갖지 않은 문서는 관리자만 본다.
 
 ## 데스크톱 라이브러리 가져오기

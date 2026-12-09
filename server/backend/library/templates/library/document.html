@@ -1,4 +1,5 @@
 {% extends "library/base.html" %}
+{% load i18n %}
 {% load rich %}
 {% block title %}{{ doc.title|default:doc.sha256|plain|truncatechars:80 }}{% endblock %}
 {% block style %}
@@ -40,7 +41,7 @@
   .why { font-size: .75rem; margin-right: .25rem; }
 {% endblock %}
 {% block main %}
-<h1>{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="새 창에서 열기">↗</a>{% endif %}</h1>
+<h1>{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="{% translate "Open in a new window" %}">↗</a>{% endif %}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
   <a href="?{{ eq }}tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
@@ -51,17 +52,17 @@
 </div>
 
 {% if tab == 'figs' %}
-  {% if figure_windows %}<div class="windows muted">도판 {{ figure_count }}개 ·
+  {% if figure_windows %}<div class="windows muted">{% blocktranslate trimmed with n=figure_count %}{{ n }} figures{% endblocktranslate %} ·
     {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   {% for f in figures %}
   <div class="card">
-    <h3>{{ f.name|default:"(이름 없음)" }} <span class="small">· {{ f.page|add:1 }}쪽{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · 패널 {{ f.panels|length }}{% endif %}</span>
-      {% for r in f.reasons %}<span class="badge why" title="검토 사유">{{ r }}</span>{% endfor %}</h3>
+    <h3>{% if f.name %}{{ f.name }}{% else %}{% translate "(no name)" %}{% endif %} <span class="small">· {% blocktranslate trimmed with page=f.page|add:1 %}p. {{ page }}{% endblocktranslate %}{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · {% blocktranslate trimmed with n=f.panels|length %}{{ n }} panels{% endblocktranslate %}{% endif %}</span>
+      {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}</h3>
     <div class="fig">
       <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
         {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" title="{{ p.label }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}</span>{% endfor %}</div>
       <div class="cap">
-        {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">캡션을 아직 찾지 못했습니다.</p>{% endif %}
+        {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">{% translate "No caption found yet." %}</p>{% endif %}
         {% if f.entries %}<ol class="entries">{% for e in f.entries %}
           <li data-o="{{ e.order }}"><b>{{ e.label|default:"·" }}</b>{{ e.description }}{% if e.specimen_number %}<span class="spec">{{ e.specimen_number }}</span>{% endif %}</li>
         {% endfor %}</ol>{% endif %}
@@ -69,7 +70,7 @@
     </div>
   </div>
   {% empty %}
-  <p class="muted">{% if doc.figs_state == 'done' %}도판이 없습니다.{% elif doc.figs_state == 'skipped' %}이 문서의 OCR에는 도판을 찾을 레이아웃 정보가 없습니다.{% else %}아직 도판을 찾지 않았습니다(Figures {{ doc.figs_state }}).{% endif %}</p>
+  <p class="muted">{% if doc.figs_state == 'done' %}{% translate "No figures." %}{% elif doc.figs_state == 'skipped' %}{% translate "This document's OCR has no layout to find figures in." %}{% else %}{% blocktranslate trimmed with state=doc.figs_state %}Figures not looked for yet (Figures {{ state }}).{% endblocktranslate %}{% endif %}</p>
   {% endfor %}
   <script>
   // A box and the entries it shows light up together, whichever the pointer is on.
@@ -87,81 +88,81 @@
 
 {% if tab == 'refs' %}
   <div class="refs">
-  <div class="card"><h3>인용한 것 · {{ cites|length }}</h3>
+  <div class="card"><h3>{% blocktranslate trimmed with n=cites|length %}Cites · {{ n }}{% endblocktranslate %}</h3>
     {% if cites %}<ol>{% for c in cites %}
       <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title|rich }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
-        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">서버에 있음</a>{% else %}<span class="held badge" title="아무도 목록에 두지 않은 문서">서버에 있음(목록 밖)</span>{% endif %}
+        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">{% translate "on the server" %}</a>{% else %}<span class="held badge" title="{% translate "A document no one has in a list" %}">{% translate "on the server (in no list)" %}</span>{% endif %}
         {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
     {% endfor %}</ol>
-    {% else %}<p class="muted">{% if doc.refs_state == 'done' %}참고문헌 절이 없습니다.{% else %}아직 읽지 않았습니다(References {{ doc.refs_state }}).{% endif %}</p>{% endif %}
+    {% else %}<p class="muted">{% if doc.refs_state == 'done' %}{% translate "No reference section." %}{% else %}{% blocktranslate trimmed with state=doc.refs_state %}Not read yet (References {{ state }}).{% endblocktranslate %}{% endif %}</p>{% endif %}
   </div>
-  <div class="card"><h3>인용된 곳 · 서버의 문서 {{ cited_by|length }}</h3>
+  <div class="card"><h3>{% blocktranslate trimmed with n=cited_by|length %}Cited by · {{ n }} documents on the server{% endblocktranslate %}</h3>
     {% if cited_by %}<ul>{% for c in cited_by %}
-      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256|rich }}</a>{% else %}{{ c.document.title|default:c.document.sha256|rich }} <span class="muted small">(목록 밖)</span>{% endif %}
+      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256|rich }}</a>{% else %}{{ c.document.title|default:c.document.sha256|rich }} <span class="muted small">{% translate "(in no list)" %}</span>{% endif %}
         <span class="muted small">{{ c.document.authors|truncatechars:60 }}{% if c.document.year %} · {{ c.document.year }}{% endif %}</span></li>
-    {% endfor %}</ul>{% else %}<p class="muted">서버의 어느 문서도 이 문서를 인용하지 않았습니다(찾은 범위에서).</p>{% endif %}
+    {% endfor %}</ul>{% else %}<p class="muted">{% translate "No document on the server cites this one (as far as we found)." %}</p>{% endif %}
   </div>
   </div>
 {% endif %}
 
 {% if tab == 'metadata' %}
-  <div class="card"><h3>서지 (전체 보기에 쓰는 것 · {{ doc.display_source|default:"—" }})</h3>
+  <div class="card"><h3>{% blocktranslate trimmed with source=doc.display_source|default:"—" %}Bibliography (shown in the All view · {{ source }}){% endblocktranslate %}</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ doc.title|default:"—"|rich }}</dd>
-      <dt>저자</dt><dd>{{ doc.authors|default:"—" }}</dd>
-      <dt>연도</dt><dd>{{ doc.year|default:"—" }}</dd>
-      <dt>저널</dt><dd>{{ doc.journal|default:"—" }}</dd>
+      <dt>{% translate "Title" %}</dt><dd>{{ doc.title|default:"—"|rich }}</dd>
+      <dt>{% translate "Authors" %}</dt><dd>{{ doc.authors|default:"—" }}</dd>
+      <dt>{% translate "Year" %}</dt><dd>{{ doc.year|default:"—" }}</dd>
+      <dt>{% translate "Journal" %}</dt><dd>{{ doc.journal|default:"—" }}</dd>
       <dt>DOI</dt><dd>{% if doc.doi %}<a href="https://doi.org/{{ doc.doi }}" rel="noreferrer">{{ doc.doi }}</a>{% else %}—{% endif %}</dd>
     </dl></div>
   {% for m in my_items %}
-  <div class="card"><h3>내 항목 · {{ m.item.source.name }}</h3>
+  <div class="card"><h3>{% blocktranslate trimmed with source=m.item.source.name %}My item · {{ source }}{% endblocktranslate %}</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ m.item.title|default:"—"|rich }}</dd>
-      <dt>저자</dt><dd>{{ m.creators|default:"—" }}</dd>
-      <dt>연도 · 저널</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>
-      <dt>컬렉션</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
-      <dt>파일</dt><dd>{{ m.file.filename }}</dd>
-      <dt>상태</dt><dd>{% if m.item.trashed %}<span class="bad">휴지통</span>{% elif m.item.removed_at %}<span class="bad">소스에서 사라짐</span>{% else %}<span class="ok">살아 있음</span>{% endif %}</dd>
+      <dt>{% translate "Title" %}</dt><dd>{{ m.item.title|default:"—"|rich }}</dd>
+      <dt>{% translate "Authors" %}</dt><dd>{{ m.creators|default:"—" }}</dd>
+      <dt>{% translate "Year · journal" %}</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>
+      <dt>{% translate "Collections" %}</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
+      <dt>{% translate "File" %}</dt><dd>{{ m.file.filename }}</dd>
+      <dt>{% translate "Status" %}</dt><dd>{% if m.item.trashed %}<span class="bad">{% translate "in the trash" %}</span>{% elif m.item.removed_at %}<span class="bad">{% translate "gone from the source" %}</span>{% else %}<span class="ok">{% translate "live" %}</span>{% endif %}</dd>
     </dl></div>
   {% endfor %}
   {% with info=infos.0 %}{% if info %}
-  <div class="card"><h3>Info · {{ info.source }}{% if info.model_version %} {{ info.model_version }}{% endif %} · {% if info.origin == 'import' %}데스크톱에서 가져옴{% else %}서버{% endif %} · {{ info.extracted_at|date:"Y-m-d H:i" }}</h3>
+  <div class="card"><h3>Info · {{ info.source }}{% if info.model_version %} {{ info.model_version }}{% endif %} · {% if info.origin == 'import' %}{% translate "imported from the desktop" %}{% else %}{% translate "server" %}{% endif %} · {{ info.extracted_at|date:"Y-m-d H:i" }}</h3>
     <dl class="kv">
-      <dt>제목</dt><dd>{{ info.title|default:"—"|rich }}</dd>
-      <dt>저자</dt><dd>{{ info.authors_json|join:"; "|default:"—" }}</dd>
-      <dt>연도 · 저널</dt><dd>{{ info.year|default:"—" }} · {{ info.journal|default:"—" }}{% if info.volume %} {{ info.volume }}{% endif %}{% if info.issue %}({{ info.issue }}){% endif %}{% if info.pages %}: {{ info.pages }}{% endif %}</dd>
-      <dt>DOI</dt><dd>{{ info.doi|default:"—" }}{% if info.doi and info.doi != doc.doi %} <span class="muted small">(본문에 없어 표시 서지에 쓰지 않음)</span>{% endif %}</dd>
-      <dt>종류 · 언어</dt><dd>{{ info.doc_type|default:"—" }} · {{ info.language|default:"—" }} · 확신 {{ info.confidence|default:"—" }}{% if info.needs_visual_review %} · <span class="bad">눈으로 볼 것</span>{% endif %}</dd>
-      {% if info.abstract %}<dt>초록</dt><dd class="small">{{ info.abstract|truncatechars:1200 }}</dd>{% endif %}
+      <dt>{% translate "Title" %}</dt><dd>{{ info.title|default:"—"|rich }}</dd>
+      <dt>{% translate "Authors" %}</dt><dd>{{ info.authors_json|join:"; "|default:"—" }}</dd>
+      <dt>{% translate "Year · journal" %}</dt><dd>{{ info.year|default:"—" }} · {{ info.journal|default:"—" }}{% if info.volume %} {{ info.volume }}{% endif %}{% if info.issue %}({{ info.issue }}){% endif %}{% if info.pages %}: {{ info.pages }}{% endif %}</dd>
+      <dt>DOI</dt><dd>{{ info.doi|default:"—" }}{% if info.doi and info.doi != doc.doi %} <span class="muted small">{% translate "(not in the text, so not used for the shown bibliography)" %}</span>{% endif %}</dd>
+      <dt>{% translate "Type · language" %}</dt><dd>{{ info.doc_type|default:"—" }} · {{ info.language|default:"—" }} · {% blocktranslate trimmed with c=info.confidence|default:"—" %}confidence {{ c }}{% endblocktranslate %}{% if info.needs_visual_review %} · <span class="bad">{% translate "needs a visual check" %}</span>{% endif %}</dd>
+      {% if info.abstract %}<dt>{% translate "Abstract" %}</dt><dd class="small">{{ info.abstract|truncatechars:1200 }}</dd>{% endif %}
     </dl>
-    {% if infos|length > 1 %}<p class="muted small" style="margin:.5rem 0 0">이전 추출 {{ infos|length|add:-1 }}개{% for o in infos|slice:"1:" %} · {{ o.source }} {{ o.extracted_at|date:"Y-m-d" }}{% endfor %}</p>{% endif %}
+    {% if infos|length > 1 %}<p class="muted small" style="margin:.5rem 0 0">{% blocktranslate trimmed with n=infos|length|add:-1 %}{{ n }} earlier extractions{% endblocktranslate %}{% for o in infos|slice:"1:" %} · {{ o.source }} {{ o.extracted_at|date:"Y-m-d" }}{% endfor %}</p>{% endif %}
   </div>
   {% endif %}{% endwith %}
-  <div class="card"><h3>처리</h3>
+  <div class="card"><h3>{% translate "Processing steps" %}</h3>
     <table>
-      <tr><th>단계</th><th>상태</th><th>결과 출처</th><th>시도</th><th>오류</th><th>바뀐 때</th></tr>
+      <tr><th>{% translate "Stage" %}</th><th>{% translate "Status" %}</th><th>{% translate "Result from" %}</th><th>{% translate "Tries" %}</th><th>{% translate "Error" %}</th><th>{% translate "Changed" %}</th></tr>
       {% for r in runs %}<tr><td>{{ r.get_stage_display }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span></td>
         <td>{{ r.source|default:"—" }}</td><td>{{ r.attempts }}</td><td class="small">{{ r.error|default:"" }}</td>
         <td class="small">{{ r.updated_at|date:"Y-m-d H:i" }}</td></tr>
-      {% empty %}<tr><td colspan="6" class="muted">아직 없음</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="6" class="muted">{% translate "none yet" %}</td></tr>{% endfor %}
     </table></div>
-  <div class="card"><h3>파일</h3>
+  <div class="card"><h3>{% translate "File" %}</h3>
     <dl class="kv">
       <dt>sha256</dt><dd class="small">{{ doc.sha256 }}</dd>
-      <dt>크기 · 쪽</dt><dd>{{ doc.size|filesizeformat }} · {{ doc.page_count|default:"?" }}쪽{% if doc.encrypted %} · <span class="bad">암호</span>{% endif %}</dd>
-      <dt>가진 사람</dt><dd>{{ holders }}명</dd>
-      <dt>들어온 때</dt><dd>{{ doc.created_at|date:"Y-m-d H:i" }}</dd>
+      <dt>{% translate "Size · pages" %}</dt><dd>{{ doc.size|filesizeformat }} · {% blocktranslate trimmed with n=doc.page_count|default:"?" %}{{ n }} pages{% endblocktranslate %}{% if doc.encrypted %} · <span class="bad">{% translate "encrypted" %}</span>{% endif %}</dd>
+      <dt>{% translate "Held by" %}</dt><dd>{% blocktranslate trimmed %}{{ holders }} person(s){% endblocktranslate %}</dd>
+      <dt>{% translate "Added" %}</dt><dd>{{ doc.created_at|date:"Y-m-d H:i" }}</dd>
     </dl></div>
 {% elif tab == 'pdf' %}
-  <p class="small"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">새 창으로 열기</a></p>
+  <p class="small"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">{% translate "Open in a new window" %}</a></p>
   <iframe class="pdf" src="{% url 'web-pdf' doc.sha256 %}" title="PDF"></iframe>
 {% elif tab == 'text' %}
   {% if text_html %}
-    {% if not structured %}<p class="muted small">이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다.</p>{% endif %}
-    {% if windows %}<p class="small windows">쪽: {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+    {% if not structured %}<p class="muted small">{% translate "This document's OCR is in the old format (Markdown), without figures or structure." %}</p>{% endif %}
+    {% if windows %}<p class="small windows">{% translate "Pages:" %} {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
     <div class="text">{{ text_html|safe }}</div>
   {% else %}
-    <p class="muted">아직 OCR 결과가 없습니다 ({{ doc.ocr_state }}).</p>
+    <p class="muted">{% blocktranslate trimmed with state=doc.ocr_state %}No OCR result yet ({{ state }}).{% endblocktranslate %}</p>
   {% endif %}
 {% endif %}
 {% endblock %}

@@ -77,7 +77,7 @@ def test_a_turn_runs_and_its_answer_renders(client, data_dir, users, api):
     assert client.get(f"/ask/turn/{turn.pk}?after=1").json()['events'][0]['seq'] == 2
     html = st['html']
     assert '<script>' not in html and '<strong>Redlichia</strong>' in html
-    assert f'href="/d/{doc.sha256}?embed=1&amp;tab=text&amp;at=1" target="detail">doc {doc.pk} p.1</a>' in html
+    assert f'href="/d/{doc.sha256}?embed=1&amp;tab=text&amp;at=1#pm-page-0" target="detail">doc {doc.pk} p.1</a>' in html
     assert f'href="/d/{doc.sha256}?embed=1" target="detail"' in html          # the CLI's compose address, made local
     assert 'href="https://example.org/x" target="_blank"' in html
     assert f'data-fig="{fig.pk}"' in html and 'class="figstrip"' in html
@@ -204,9 +204,9 @@ open(sys.argv[sys.argv.index('-o') + 1], 'w').write('codex answer')
 
 def test_runner_stops_a_cli_that_hangs(on_path):
     fake_cli(on_path, 'codex', 'import sys, time\nsys.stdin.read()\ntime.sleep(30)\n')
-    with pytest.raises(runner.RunError, match='취소'):
+    with pytest.raises(runner.RunError, match='Cancelled'):     # message ids; the page translates them
         runner.run('codex', 'q', [], user='alice', turn_id=1, mcp_url='http://x/mcp', stop=lambda: True)
-    with pytest.raises(runner.RunError, match='끝나지 않아'):
+    with pytest.raises(runner.RunError, match='time limit'):
         runner.run('codex', 'q', [], user='alice', turn_id=1, mcp_url='http://x/mcp', timeout=1)
 
 

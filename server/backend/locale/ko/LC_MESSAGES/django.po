@@ -1,0 +1,481 @@
+# Korean for the PaperMeister Server web (English is the source language).
+# Kept by hand: python -m pmserver.i18n missing / compile / check (pmserver/i18n.py).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "%(holders)s person(s)"
+msgstr "%(holders)s명"
+
+msgid "%(n)s earlier extractions"
+msgstr "이전 추출 %(n)s개"
+
+msgid "%(n)s figures"
+msgstr "도판 %(n)s개"
+
+msgid "%(n)s pages"
+msgstr "%(n)s쪽"
+
+msgid "%(n)s panels"
+msgstr "패널 %(n)s"
+
+msgid "%(n)s tries"
+msgstr "%(n)s회"
+
+msgid "%(secs)s s"
+msgstr "%(secs)s초"
+
+msgid "%(secs)s s ago"
+msgstr "%(secs)s초 전"
+
+msgid "(in no list)"
+msgstr "(목록 밖)"
+
+msgid "(no name)"
+msgstr "(이름 없음)"
+
+msgid "(not in the text, so not used for the shown bibliography)"
+msgstr "(본문에 없어 표시 서지에 쓰지 않음)"
+
+msgid "(the first %(total)s)"
+msgstr "(앞 %(total)s건까지)"
+
+msgid "A document no one has in a list"
+msgstr "아무도 목록에 두지 않은 문서"
+
+msgid "A paper PDF library made searchable — the lab server edition"
+msgstr "논문 PDF 라이브러리를 검색 가능한 지식 기반으로 — 연구실 서버판"
+
+msgid "A question can be at most %(n)d characters."
+msgstr "질문은 %(n)d자까지입니다."
+
+msgid "Abstract"
+msgstr "초록"
+
+msgid "Added"
+msgstr "들어온 때"
+
+msgid "All"
+msgstr "전체"
+
+msgid "All documents"
+msgstr "전체 문서"
+
+msgid "All of my library"
+msgstr "내 라이브러리 전부"
+
+msgid "Assistant"
+msgstr "조수"
+
+msgid "Authors"
+msgstr "저자"
+
+msgid "Bibliography (shown in the All view · %(source)s)"
+msgstr "서지 (전체 보기에 쓰는 것 · %(source)s)"
+
+msgid "By stage (%(documents)s documents)"
+msgstr "단계별 (문서 %(documents)s)"
+
+msgid "Cancel"
+msgstr "취소"
+
+msgid "Cancelled."
+msgstr "취소했습니다."
+
+msgid "Changed"
+msgstr "바뀐 때"
+
+msgid "Choose a PDF file."
+msgstr "PDF 파일을 고르세요."
+
+msgid "Cited by"
+msgstr "인용한 논문"
+
+msgid "Cited by · %(n)s documents on the server"
+msgstr "인용된 곳 · 서버의 문서 %(n)s"
+
+msgid "Cites · %(n)s"
+msgstr "인용한 것 · %(n)s"
+
+msgid "Claude Code is not installed on this server."
+msgstr "이 서버에 claude(Claude Code)가 설치되어 있지 않습니다."
+
+msgid "Claude gave no answer."
+msgstr "Claude가 답을 내지 못했습니다."
+
+msgid "Click a source in an answer, such as <span class=\"badge\">doc 123 p.4</span>, to open that page on the right. A question usually takes 1–3 minutes."
+msgstr "답 속의 <span class=\"badge\">doc 123 p.4</span> 같은 출처를 누르면 오른쪽에 그 쪽이 열립니다. 한 질문에 보통 1–3분 걸립니다."
+
+msgid "Codex gave no answer."
+msgstr "Codex가 답을 내지 못했습니다."
+
+msgid "Codex is not installed on this server."
+msgstr "이 서버에 codex가 설치되어 있지 않습니다."
+
+msgid "Collection (optional)"
+msgstr "컬렉션 (선택)"
+
+msgid "Collections"
+msgstr "컬렉션"
+
+msgid "confidence %(c)s"
+msgstr "확신 %(c)s"
+
+msgid "Conversation deleted."
+msgstr "대화를 지웠습니다."
+
+msgid "Could not load more — scroll to try again"
+msgstr "더 불러오지 못했습니다 — 스크롤하면 다시 시도합니다"
+
+msgid "Could not send ({err})."
+msgstr "보내지 못했습니다 ({err})."
+
+msgid "Delete conversation"
+msgstr "대화 지우기"
+
+msgid "Delete this conversation?"
+msgstr "이 대화를 지울까요?"
+
+msgid "Deletes this conversation"
+msgstr "이 대화를 지웁니다"
+
+msgid "Document"
+msgstr "문서"
+
+msgid "Drag to resize · double-click to reset"
+msgstr "끌어서 폭 조절 · 두 번 눌러 되돌리기"
+
+msgid "encrypted"
+msgstr "암호"
+
+msgid "Error"
+msgstr "오류"
+
+msgid "Failed · gave up (latest 100)"
+msgstr "실패 · 포기 (최근 100)"
+
+msgid "Failed."
+msgstr "실패했습니다."
+
+msgid "Figures not looked for yet (Figures %(state)s)."
+msgstr "아직 도판을 찾지 않았습니다(Figures %(state)s)."
+
+msgid "File"
+msgstr "파일"
+
+msgid "Find figures"
+msgstr "도판 찾기"
+
+msgid "Finds and reads papers in the library and answers with sources. For example:"
+msgstr "라이브러리의 논문을 찾아 읽고 출처를 달아 답합니다. 예:"
+
+msgid "Fold the tree"
+msgstr "트리 접기"
+
+msgid "Found in the title or authors"
+msgstr "제목·저자에서 찾음"
+
+msgid "gone from the source"
+msgstr "소스에서 사라짐"
+
+msgid "Held by"
+msgstr "가진 사람"
+
+msgid "How have views on the phylogenetic position of hyoliths changed?"
+msgstr "Hyolith의 계통 위치에 대한 견해 변화를 정리해줘."
+
+msgid "imported from the desktop"
+msgstr "데스크톱에서 가져옴"
+
+msgid "in the trash"
+msgstr "휴지통"
+
+msgid "Internal error."
+msgstr "내부 오류가 났습니다."
+
+msgid "Journal"
+msgstr "저널"
+
+msgid "just now"
+msgstr "방금"
+
+msgid "List collections"
+msgstr "컬렉션 목록"
+
+msgid "live"
+msgstr "살아 있음"
+
+msgid "Loading more…"
+msgstr "더 불러오는 중…"
+
+msgid "Model"
+msgstr "모델"
+
+msgid "My item · %(source)s"
+msgstr "내 항목 · %(source)s"
+
+msgid "My library"
+msgstr "내 라이브러리"
+
+msgid "needs a visual check"
+msgstr "눈으로 볼 것"
+
+msgid "New conversation"
+msgstr "새 대화"
+
+msgid "No caption found yet."
+msgstr "캡션을 아직 찾지 못했습니다."
+
+msgid "No conversations yet."
+msgstr "아직 대화가 없습니다."
+
+msgid "No document on the server cites this one (as far as we found)."
+msgstr "서버의 어느 문서도 이 문서를 인용하지 않았습니다(찾은 범위에서)."
+
+msgid "No documents found."
+msgstr "찾은 문서가 없습니다."
+
+msgid "No figures."
+msgstr "도판이 없습니다."
+
+msgid "no heartbeat"
+msgstr "heartbeat 없음"
+
+msgid "No OCR result yet (%(state)s)."
+msgstr "아직 OCR 결과가 없습니다 (%(state)s)."
+
+msgid "No PDF"
+msgstr "PDF 없음"
+
+msgid "No reference section."
+msgstr "참고문헌 절이 없습니다."
+
+msgid "none"
+msgstr "없음"
+
+msgid "none yet"
+msgstr "아직 없음"
+
+msgid "Not read yet (References %(state)s)."
+msgstr "아직 읽지 않았습니다(References %(state)s)."
+
+msgid "on the server"
+msgstr "서버에 있음"
+
+msgid "on the server (in no list)"
+msgstr "서버에 있음(목록 밖)"
+
+msgid "One at a time, up to %(max_mb)s MB. An uploaded PDF goes into Uploads in your library and becomes searchable once OCR is done (usually a few minutes). A PDF the server already has is not processed again."
+msgstr "한 번에 하나, %(max_mb)s MB까지. 올린 PDF는 내 라이브러리의 Uploads에 들어가고, OCR이 끝나면(보통 몇 분) 검색됩니다. 같은 PDF가 서버에 이미 있으면 다시 처리하지 않습니다."
+
+msgid "Open document"
+msgstr "문서 보기"
+
+msgid "Open figure"
+msgstr "도판 열기"
+
+msgid "Open in a new window"
+msgstr "새 창에서 열기"
+
+msgid "Open my library →"
+msgstr "내 라이브러리 열기 →"
+
+msgid "p. %(page)s"
+msgstr "%(page)s쪽"
+
+msgid "Pages:"
+msgstr "쪽:"
+
+msgid "Pause"
+msgstr "멈추기"
+
+msgid "paused"
+msgstr "멈춤 중"
+
+msgid "Pick a document on the left to see its Metadata · PDF · Text · References · Figures here."
+msgstr "왼쪽 목록에서 문서를 고르면 여기에 Metadata · PDF · Text · References · Figures가 나옵니다."
+
+msgid "Processing"
+msgstr "처리 현황"
+
+msgid "Processing steps"
+msgstr "처리"
+
+msgid "Question (Enter sends · Shift+Enter for a new line)"
+msgstr "질문 (Enter 보내기 · Shift+Enter 줄바꿈)"
+
+msgid "Read pages"
+msgstr "쪽 읽기"
+
+msgid "References"
+msgstr "참고문헌"
+
+msgid "Result from"
+msgstr "결과 출처"
+
+msgid "Resume"
+msgstr "다시 돌리기"
+
+msgid "Retry"
+msgstr "다시"
+
+msgid "Running (%(n)s)"
+msgstr "처리 중 (%(n)s)"
+
+msgid "Search"
+msgstr "검색"
+
+msgid "Search text, titles, authors"
+msgstr "본문·제목·저자 검색"
+
+msgid "Search: %(q)s"
+msgstr "검색: %(q)s"
+
+msgid "Searching the library — tool {n}: {last}"
+msgstr "도서관을 뒤지는 중 — 도구 {n}번: {last}"
+
+msgid "Send"
+msgstr "보내기"
+
+msgid "Sending…"
+msgstr "보내는 중…"
+
+msgid "server"
+msgstr "서버"
+
+msgid "Show me the figures of Redlichia, grouped by species, with the paper and page of each."
+msgstr "Redlichia 도판들을 모아서 보여줘. 종별로 묶어 주고, 어느 논문 몇 쪽인지도 같이."
+
+msgid "Sign in"
+msgstr "들어가기"
+
+msgid "Sign in with the ID an administrator registered for you. Institute network only."
+msgstr "관리자가 등록한 ID로 들어옵니다. 연구소 내부망 전용입니다."
+
+msgid "Sign out"
+msgstr "로그아웃"
+
+msgid "Size · pages"
+msgstr "크기 · 쪽"
+
+msgid "Sources and figures you click in an answer open here."
+msgstr "답 속의 출처나 도판을 누르면 여기에 열립니다."
+
+msgid "Stage"
+msgstr "단계"
+
+msgid "Status"
+msgstr "상태"
+
+msgid "Stopped because the server restarted. Please ask again."
+msgstr "서버가 다시 시작되어 중단됐습니다. 다시 물어봐 주세요."
+
+msgid "Stopped: it did not finish within the time limit."
+msgstr "제한 시간 안에 끝나지 않아 멈췄습니다."
+
+msgid "Summarize the Cambrian geological history of the Transantarctic Mountains, centred on the Byrd Group and the Shackleton Limestone."
+msgstr "남극 횡단산맥의 캄브리아기 지질학적 역사를 Byrd Group과 Shackleton Limestone을 중심으로 정리해줘."
+
+msgid "Sync whole folders or a Zotero library with PaperMeister Sync."
+msgstr "폴더나 Zotero 전체는 PaperMeister Sync로 동기화하세요."
+
+msgid "That model is not available."
+msgstr "쓸 수 없는 모델입니다."
+
+msgid "That model is not available: %(name)s"
+msgstr "쓸 수 없는 모델입니다: %(name)s"
+
+msgid "The file is empty."
+msgstr "빈 파일입니다."
+
+msgid "The file is too large."
+msgstr "파일이 너무 큽니다."
+
+msgid "Thinking…"
+msgstr "생각하는 중…"
+
+msgid "This document's OCR has no layout to find figures in."
+msgstr "이 문서의 OCR에는 도판을 찾을 레이아웃 정보가 없습니다."
+
+msgid "This document's OCR is in the old format (Markdown), without figures or structure."
+msgstr "이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다."
+
+msgid "This is not a PDF."
+msgstr "PDF가 아닙니다."
+
+msgid "Title"
+msgstr "제목"
+
+msgid "Tries"
+msgstr "시도"
+
+msgid "Type words in the search box above. Put a phrase in &quot;quotes&quot;."
+msgstr "위 검색 칸에 낱말을 넣으세요. 구절은 &quot;따옴표&quot;로 묶습니다."
+
+msgid "Type · language"
+msgstr "종류 · 언어"
+
+msgid "Unfold the tree"
+msgstr "트리 펴기"
+
+msgid "Unknown ID."
+msgstr "등록되지 않은 ID입니다."
+
+msgid "Upload"
+msgstr "올리기"
+
+msgid "Upload a PDF"
+msgstr "PDF 올리기"
+
+msgid "Upload PDFs or sync them with PaperMeister Sync; once OCR is done their full text is searchable."
+msgstr "논문 PDF를 올리거나 PaperMeister Sync로 동기화하면 OCR을 거쳐 본문까지 검색됩니다."
+
+msgid "Used tools {n} times"
+msgstr "도구 {n}번 사용"
+
+msgid "Version"
+msgstr "버전"
+
+msgid "Waiting for the answer to the previous question."
+msgstr "앞 질문의 답을 기다리는 중입니다."
+
+msgid "Waiting — {n} ahead…"
+msgstr "대기 중 — 앞에 {n}개…"
+
+msgid "Waiting…"
+msgstr "대기 중…"
+
+msgid "Who erected the genus Estaingia, and when? What is its type species?"
+msgstr "Estaingia라는 속명은 누가 언제 처음 세웠어? 모식종은 뭐야?"
+
+msgid "Why it needs review"
+msgstr "검토 사유"
+
+msgid "within the collection <b>%(name)s</b>"
+msgstr "컬렉션 <b>%(name)s</b> 안에서"
+
+msgid "Worker"
+msgstr "워커"
+
+msgid "Write a question."
+msgstr "질문을 적어 주세요."
+
+msgid "Year"
+msgstr "연도"
+
+msgid "Year · journal"
+msgstr "연도 · 저널"
+
+msgid "{m} min {s} s"
+msgstr "{m}분 {s}초"
+
+msgid "{n} tool calls"
+msgstr "도구 {n}번"
+
+msgid "{s} s"
+msgstr "{s}초"
+
+msgid "“%(q)s” — %(total)s found"
+msgstr "「%(q)s」 %(total)s건"

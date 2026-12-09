@@ -1,6 +1,7 @@
 {% extends "library/panes.html" %}
+{% load i18n %}
 {% load rich %}
-{% block title %}{% if scope == 'all' %}전체{% else %}내 라이브러리{% endif %}{% endblock %}
+{% block title %}{% if scope == 'all' %}{% translate "All" %}{% else %}{% translate "My library" %}{% endif %}{% endblock %}
 {% block pane_style %}
   /* One line a document, as the desktop list: title · authors · year (the stages are on the Metadata tab). */
   table.docs { table-layout: fixed; }
@@ -14,7 +15,7 @@
   table.docs tr.more td { text-align: center; padding: .8rem; }
 {% endblock %}
 {% block list %}
-    <h2>{% if scope == 'all' %}전체 문서{% elif collection %}{{ collection.name }}{% else %}내 라이브러리{% endif %}
+    <h2>{% if scope == 'all' %}{% translate "All documents" %}{% elif collection %}{{ collection.name }}{% else %}{% translate "My library" %}{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
     <table class="docs">
       <colgroup><col class="c-t"><col class="c-a"><col class="c-y"></colgroup>

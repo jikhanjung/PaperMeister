@@ -15,6 +15,7 @@ import time
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
 from assistant.worker import Pool, fail_orphans
 from pipeline.models import WorkerHeartbeat
@@ -24,6 +25,7 @@ log = logging.getLogger('pmserver.assistant')
 
 LOCK_NAME = 'assistant_worker.lock'
 HEARTBEAT = 'assistant'
+RESTARTED = gettext_noop('Stopped because the server restarted. Please ask again.')
 
 
 class Command(BaseCommand):
@@ -43,7 +45,7 @@ class Command(BaseCommand):
             self.loop(interval)
 
     def loop(self, interval: float) -> None:
-        n = fail_orphans('서버가 다시 시작되어 중단됐습니다. 다시 물어봐 주세요.')
+        n = fail_orphans(RESTARTED)
         if n:
             log.info('marked %d orphaned turns failed', n)
         stopping = False
@@ -66,7 +68,7 @@ class Command(BaseCommand):
                 last_beat = time.monotonic()
             time.sleep(interval)
         if pool.busy():
-            fail_orphans('서버가 다시 시작되어 중단됐습니다. 다시 물어봐 주세요.')
+            fail_orphans(RESTARTED)
         self.beat(WorkerHeartbeat.STOPPED)
 
     def beat(self, state: str) -> None:

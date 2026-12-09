@@ -13,6 +13,7 @@ import threading
 from django.conf import settings
 from django.db import close_old_connections
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
 from . import runner
 from .models import Conversation, Turn, TurnEvent
@@ -59,7 +60,7 @@ def run_turn(turn: Turn, run=runner.run) -> None:
         fields.update(status=Turn.FAILED, error=str(exc))
     except Exception as exc:  # noqa: BLE001 — a turn's failure is the person's to see, not the worker's end
         log.exception('turn %s', turn.pk)
-        fields.update(status=Turn.FAILED, error=f'내부 오류: {exc}')
+        fields.update(status=Turn.FAILED, error=gettext_noop('Internal error.') + f'\n{exc}')
     fields['finished_at'] = timezone.now()
     if fields['status'] != Turn.DONE and 'seconds' not in fields and turn.started_at:
         fields['seconds'] = round((fields['finished_at'] - turn.started_at).total_seconds(), 1)

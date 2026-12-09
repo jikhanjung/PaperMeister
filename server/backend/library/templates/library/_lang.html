@@ -1,0 +1,6 @@
+{% load i18n %}{% get_current_language as LANG %}{% get_available_languages as LANGS %}<form class="lang" method="post" action="{% url 'set-language' %}">{% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <select name="language" aria-label="Language · 언어" onchange="this.form.submit()">
+    {% for code, name in LANGS %}<option value="{{ code }}"{% if code == LANG %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select><noscript><button type="submit">OK</button></noscript>
+</form>

@@ -134,6 +134,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.locale.LocaleMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -188,7 +189,16 @@ FILE_UPLOAD_TEMP_DIR = str(PMSERVER_DATA_DIR / 'tmp')
 CACHES = {'default': {'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
                       'LOCATION': str(PMSERVER_DATA_DIR / 'cache'), 'OPTIONS': {'MAX_ENTRIES': 2000}}}
 
-LANGUAGE_CODE = 'en-us'
+# Korean and English (English is the source language; locale/ko holds the Korean).
+# The reader's choice (the header's switch) is a cookie, else the browser's language,
+# else Korean — the lab's own.
+LANGUAGE_CODE = 'ko'
+LANGUAGES = [('ko', '한국어'), ('en', 'English')]
+LOCALE_PATHS = [BASE_DIR / 'locale']
+# Our own name and path: the sibling apps on this host share the cookie jar.
+LANGUAGE_COOKIE_NAME = 'pm_language'
+LANGUAGE_COOKIE_PATH = SESSION_COOKIE_PATH
+LANGUAGE_COOKIE_AGE = 365 * 24 * 3600
 TIME_ZONE = 'Asia/Seoul'
 USE_I18N = True
 USE_TZ = True

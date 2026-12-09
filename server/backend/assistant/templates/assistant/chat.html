@@ -1,5 +1,6 @@
 {% extends "library/base.html" %}
-{% block title %}조수{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Assistant" %}{% endblock %}
 {% block style %}
   main { padding: 0; }
   .chat { display: grid; grid-template-columns: 15rem minmax(22rem, 1.1fr) minmax(20rem, 1fr); height: calc(100vh - 3.4rem); }
@@ -52,11 +53,11 @@
 {% block main %}
 <div class="chat">
   <aside class="convs">
-    <a class="btn new" href="{% url 'ask' %}">+ 새 대화</a>
+    <a class="btn new" href="{% url 'ask' %}">+ {% translate "New conversation" %}</a>
     {% for c in conversations %}
       <a class="c {% if current and current.pk == c.pk %}on{% endif %}" href="{% url 'ask' %}?c={{ c.pk }}" title="{{ c.title }}">{{ c.title }}</a>
       <div class="when">{{ c.updated_at|date:"m-d H:i" }}</div>
-    {% empty %}<p class="muted small">아직 대화가 없습니다.</p>{% endfor %}
+    {% empty %}<p class="muted small">{% translate "No conversations yet." %}</p>{% endfor %}
   </aside>
 
   <section class="talk">
@@ -68,39 +69,42 @@
         </div>
       {% empty %}
         <div class="empty">
-          <p>라이브러리의 논문을 찾아 읽고 출처를 달아 답합니다. 예:</p>
+          <p>{% translate "Finds and reads papers in the library and answers with sources. For example:" %}</p>
           <ul id="examples">
-            <li>Redlichia 도판들을 모아서 보여줘. 종별로 묶어 주고, 어느 논문 몇 쪽인지도 같이.</li>
-            <li>남극 횡단산맥의 캄브리아기 지질학적 역사를 Byrd Group과 Shackleton Limestone을 중심으로 정리해줘.</li>
-            <li>Estaingia라는 속명은 누가 언제 처음 세웠어? 모식종은 뭐야?</li>
-            <li>Hyolith의 계통 위치에 대한 견해 변화를 정리해줘.</li>
+            <li>{% translate "Show me the figures of Redlichia, grouped by species, with the paper and page of each." %}</li>
+            <li>{% translate "Summarize the Cambrian geological history of the Transantarctic Mountains, centred on the Byrd Group and the Shackleton Limestone." %}</li>
+            <li>{% translate "Who erected the genus Estaingia, and when? What is its type species?" %}</li>
+            <li>{% translate "How have views on the phylogenetic position of hyoliths changed?" %}</li>
           </ul>
-          <p class="small">답 속의 <span class="badge">doc 123 p.4</span> 같은 출처를 누르면 오른쪽에 그 쪽이 열립니다. 한 질문에 보통 1–3분 걸립니다.</p>
+          <p class="small">{% blocktranslate trimmed %}Click a source in an answer, such as <span class="badge">doc 123 p.4</span>, to open that page on the right. A question usually takes 1–3 minutes.{% endblocktranslate %}</p>
         </div>
       {% endfor %}
     </div>
     <form class="compose" id="compose">{% csrf_token %}
       <input type="hidden" name="conversation" value="{{ current.pk|default:'' }}">
-      <textarea name="question" placeholder="질문 (Enter 보내기 · Shift+Enter 줄바꿈)" required maxlength="4000"></textarea>
+      <textarea name="question" placeholder="{% translate "Question (Enter sends · Shift+Enter for a new line)" %}" required maxlength="4000"></textarea>
       <div class="row">
-        <select name="backend" aria-label="모델">
+        <select name="backend" aria-label="{% translate "Model" %}">
           {% for value, label in backends %}<option value="{{ value }}"{% if value == backend %} selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
         <span class="grow" id="status"></span>
-        {% if current %}<button type="submit" form="del" title="이 대화를 지웁니다">대화 지우기</button>{% endif %}
-        <button class="primary" type="submit">보내기</button>
+        {% if current %}<button type="submit" form="del" title="{% translate "Deletes this conversation" %}">{% translate "Delete conversation" %}</button>{% endif %}
+        <button class="primary" type="submit">{% translate "Send" %}</button>
       </div>
     </form>
-    {% if current %}<form id="del" method="post" action="{% url 'ask-delete' current.pk %}" onsubmit="return confirm('이 대화를 지울까요?')">{% csrf_token %}</form>{% endif %}
+    {% if current %}<form id="del" method="post" action="{% url 'ask-delete' current.pk %}" data-confirm="{% translate "Delete this conversation?" %}">{% csrf_token %}</form>{% endif %}
   </section>
 
   <section class="detail">
-    <iframe name="detail" title="문서" hidden></iframe>
-    <p class="none muted">답 속의 출처나 도판을 누르면 여기에 열립니다.</p>
+    <iframe name="detail" title="{% translate "Document" %}" hidden></iframe>
+    <p class="none muted">{% translate "Sources and figures you click in an answer open here." %}</p>
   </section>
 </div>
+{{ js_text|json_script:"pm-chat-text" }}
 <script>
 (function () {
+  var TXT = JSON.parse(document.getElementById('pm-chat-text').textContent);
+  function fmt(s, v) { return s.replace(/\{(\w+)\}/g, function (m, k) { return v[k] != null ? v[k] : m; }); }
   var turnsEl = document.getElementById('turns'), form = document.getElementById('compose');
   var statusEl = document.getElementById('status'), box = form.question;
   var frame = document.querySelector('.detail iframe'), none = document.querySelector('.detail .none');
@@ -115,7 +119,7 @@
   });
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function secs(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + '분 ' + (s % 60) + '초' : s + '초'; }
+  function secs(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? fmt(TXT.min_sec, {m: Math.floor(s / 60), s: s % 60}) : fmt(TXT.sec, {s: s}); }
 
   function render(turnEl, st) {
     var a = turnEl.querySelector('.a');
@@ -129,13 +133,13 @@
     (st.events || []).forEach(function (e) { ol.append(el('li', null, e.text)); turnEl.dataset.seq = e.seq; });
     var n = ol.children.length;
     var live = st.status === 'queued' || st.status === 'running';
-    if (st.status === 'queued') sum.textContent = '대기 중' + (st.ahead ? ' — 앞에 ' + st.ahead + '개' : '') + '…';
-    else if (st.status === 'running') sum.textContent = n ? '도서관을 뒤지는 중 — 도구 ' + n + '번: ' + ol.lastChild.textContent : '생각하는 중…';
-    else sum.textContent = '도구 ' + n + '번 사용';
+    if (st.status === 'queued') sum.textContent = st.ahead ? fmt(TXT.queued_ahead, {n: st.ahead}) : TXT.queued;
+    else if (st.status === 'running') sum.textContent = n ? fmt(TXT.searching, {n: n, last: ol.lastChild.textContent}) : TXT.thinking;
+    else sum.textContent = fmt(TXT.used_tools, {n: n});
     sum.classList.toggle('working', live);
     prog.hidden = !live && n === 0;
     if (live && !turnEl.querySelector('.meta')) {
-      var m = el('div', 'meta'); var b = el('button', null, '취소'); b.type = 'button';
+      var m = el('div', 'meta'); var b = el('button', null, TXT.cancel); b.type = 'button';
       b.addEventListener('click', function () { cancel(turnEl.dataset.turn); });
       m.append(b); prog.after(m);
     }
@@ -143,10 +147,10 @@
       var old = turnEl.querySelector('.meta'); if (old) old.remove();
       if (st.status === 'done') {
         a.innerHTML = st.html;      // cleaned on the server (assistant/render.py)
-        var meta = el('div', 'meta', (st.backend === 'codex' ? 'Codex' : 'Claude') + ' · ' + secs(st.seconds) + ' · 도구 ' + st.tool_calls + '번');
+        var meta = el('div', 'meta', (st.backend === 'codex' ? 'Codex' : 'Claude') + ' · ' + secs(st.seconds) + ' · ' + fmt(TXT.tools_n, {n: st.tool_calls}));
         a.after(meta);
       } else {
-        a.replaceChildren(el('div', 'err', st.error || '실패했습니다.'));
+        a.replaceChildren(el('div', 'err', st.error || TXT.failed));
       }
     }
     return live;
@@ -175,6 +179,8 @@
   });
   turnsEl.scrollTop = turnsEl.scrollHeight;
 
+  var del = document.getElementById('del');
+  if (del) del.addEventListener('submit', function (e) { if (!confirm(del.dataset.confirm)) e.preventDefault(); });
   var ex = document.getElementById('examples');
   if (ex) ex.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) { box.value = li.textContent; box.focus(); } });
 
@@ -183,9 +189,9 @@
   });
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    if (waiting) { statusEl.textContent = '앞 질문의 답을 기다리는 중입니다.'; return; }
+    if (waiting) { statusEl.textContent = TXT.wait_previous; return; }
     var q = box.value.trim(); if (!q) return;
-    statusEl.textContent = '보내는 중…';
+    statusEl.textContent = TXT.sending;
     fetch(SEND, {method: 'POST', credentials: 'same-origin', body: new FormData(form)})
       .then(function (r) { return r.json().then(function (j) { return r.ok ? j : Promise.reject(j.error || r.status); }); })
       .then(function (j) {
@@ -194,11 +200,11 @@
         }
         var empty = turnsEl.querySelector('.empty'); if (empty) empty.remove();
         var t = el('div', 'turn'); t.dataset.turn = j.turn.id;
-        var qd = el('div', 'q'); qd.append(el('span', 'by', form.backend.selectedOptions[0].textContent + ' · 방금'), q);
+        var qd = el('div', 'q'); qd.append(el('span', 'by', form.backend.selectedOptions[0].textContent + ' · ' + TXT.just_now), q);
         t.append(qd, el('div', 'a')); turnsEl.append(t);
         box.value = ''; statusEl.textContent = ''; waiting = true;
         render(t, j.turn); turnsEl.scrollTop = turnsEl.scrollHeight; poll(t);
-      }, function (err) { statusEl.textContent = typeof err === 'string' ? err : '보내지 못했습니다 (' + err + ').'; });
+      }, function (err) { statusEl.textContent = typeof err === 'string' ? err : fmt(TXT.send_failed, {err: err}); });
   });
 })();
 </script>

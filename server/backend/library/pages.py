@@ -23,6 +23,8 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -46,7 +48,7 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
-SORT_COLUMNS = (('title', '제목'), ('authors', '저자'), ('year', '연도'))
+SORT_COLUMNS = (('title', gettext_lazy('Title')), ('authors', gettext_lazy('Authors')), ('year', gettext_lazy('Year')))
 SORTS = {k for k, _ in SORT_COLUMNS}
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
 TABS = ('metadata', 'pdf', 'text', 'refs', 'figs')
@@ -311,15 +313,15 @@ def upload(request):
         f = request.FILES.get('file')
         collection = (request.POST.get('collection') or '').strip()[:255]
         if f is None:
-            error = 'PDF 파일을 고르세요.'
+            error = _('Choose a PDF file.')
         else:
             try:
                 stored = store(f)
             except BlobError as exc:
-                error = {'not_pdf': 'PDF가 아닙니다.', 'too_large': '파일이 너무 큽니다.',
-                         'empty': '빈 파일입니다.'}.get(exc.code, str(exc))
+                error = {'not_pdf': _('This is not a PDF.'), 'too_large': _('The file is too large.'),
+                         'empty': _('The file is empty.')}.get(exc.code, str(exc))
             else:
-                doc, _ = document_for(stored, request.user, priority=StageRun.UPLOAD)
+                doc, _created = document_for(stored, request.user, priority=StageRun.UPLOAD)
                 if doc.ocr_state != Stage.DONE:
                     enqueue(doc, StageRun.UPLOAD)
                 add_upload(request.user, doc, f.name or 'upload.pdf', collection)

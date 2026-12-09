@@ -1,5 +1,5 @@
-<!DOCTYPE html>
-<html lang="ko">
+{% load i18n %}<!DOCTYPE html>
+{% get_current_language as LANG %}<html lang="{{ LANG }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,10 +28,11 @@
     <label for="id_user_id">ID</label>
     <input type="text" name="user_id" id="id_user_id" value="{{ form.user_id.value|default:'' }}" autofocus required autocomplete="username">
     {% for e in form.user_id.errors %}<p class="err">{{ e }}</p>{% endfor %}
-    <button type="submit">Sign in · 들어가기</button>
+    <button type="submit">{% translate "Sign in" %}</button>
   </form>
-  <p class="note">관리자가 등록한 ID로 들어옵니다. 연구소 내부망 전용입니다.</p>
+  <p class="note">{% translate "Sign in with the ID an administrator registered for you. Institute network only." %}</p>
   <p class="note"><a href="{% url 'home' %}">← PaperMeister Server</a></p>
+  {% include "library/_lang.html" %}
 </main>
 </body>
 </html>

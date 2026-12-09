@@ -4,6 +4,7 @@ from django.contrib.auth import login, logout
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .auth import find_user
@@ -15,7 +16,7 @@ class SignInForm(forms.Form):
     def clean_user_id(self):
         user = find_user(self.cleaned_data['user_id'])
         if user is None:
-            raise forms.ValidationError('등록되지 않은 ID입니다. Unknown ID.')
+            raise forms.ValidationError(_('Unknown ID.'))
         self.user = user
         return self.cleaned_data['user_id']
 

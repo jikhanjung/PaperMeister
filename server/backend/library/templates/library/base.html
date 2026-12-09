@@ -1,5 +1,5 @@
-<!DOCTYPE html>
-<html lang="ko">
+{% load i18n %}<!DOCTYPE html>
+{% get_current_language as LANG %}<html lang="{{ LANG }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -55,19 +55,20 @@
 {% if not embed %}<header>
   <a class="brand" href="{% url 'web-library' %}">PaperMeister</a>
   <nav>
-    <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">내 라이브러리</a>
-    <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">전체</a>
-    <a href="{% url 'web-upload' %}" class="{% if section == 'upload' %}on{% endif %}">올리기</a>
-    <a href="{% url 'ask' %}" class="{% if section == 'ask' %}on{% endif %}">조수</a>
-    {% if user.is_staff %}<a href="{% url 'web-status' %}" class="{% if section == 'status' %}on{% endif %}">처리 현황</a>{% endif %}
+    <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">{% translate "My library" %}</a>
+    <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">{% translate "All" %}</a>
+    <a href="{% url 'web-upload' %}" class="{% if section == 'upload' %}on{% endif %}">{% translate "Upload" %}</a>
+    <a href="{% url 'ask' %}" class="{% if section == 'ask' %}on{% endif %}">{% translate "Assistant" %}</a>
+    {% if user.is_staff %}<a href="{% url 'web-status' %}" class="{% if section == 'status' %}on{% endif %}">{% translate "Processing" %}</a>{% endif %}
   </nav>
   <form class="q" action="{% url 'web-search' %}" method="get">
-    <input type="search" name="q" value="{{ q|default:'' }}" placeholder="본문·제목·저자 검색">
+    <input type="search" name="q" value="{{ q|default:'' }}" placeholder="{% translate "Search text, titles, authors" %}">
     <input type="hidden" name="scope" value="{% if scope == 'all' %}all{% else %}mine{% endif %}">
     {% if collection %}<input type="hidden" name="collection" value="{{ collection.pk }}">{% endif %}
   </form>
   <form class="who" method="post" action="{% url 'sign-out' %}">{% csrf_token %}
-    <span>{{ user.username }}</span><button type="submit">Sign out</button></form>
+    <span>{{ user.username }}</span><button type="submit">{% translate "Sign out" %}</button></form>
+  {% include "library/_lang.html" %}
 </header>{% endif %}
 <main>{% block main %}{% endblock %}</main>
 </body>

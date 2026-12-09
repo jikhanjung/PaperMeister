@@ -87,7 +87,9 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
         if not sha:
             return m.group(0)
         page = PAGE.search(m.group(2) or '')
-        href = base.replace('SHA', sha) + '?embed=1' + (f'&tab=text&at={page.group(1)}' if page else '')
+        # The Text tab shows the window of pages holding `at`; the anchor scrolls to the page itself.
+        href = base.replace('SHA', sha) + '?embed=1' + (
+            f'&tab=text&at={page.group(1)}#pm-page-{max(0, int(page.group(1)) - 1)}' if page else '')
         return (f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail">'
                 f'{html.escape(label.strip("[]"))}</a>')
 

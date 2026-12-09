@@ -1,6 +1,7 @@
 {% extends "library/panes.html" %}
+{% load i18n %}
 {% load rich %}
-{% block title %}검색: {{ q }}{% endblock %}
+{% block title %}{% blocktranslate trimmed %}Search: {{ q }}{% endblocktranslate %}{% endblock %}
 {% block pane_style %}
   .list .row { padding: .55rem .45rem; border-bottom: 1px solid var(--line); border-radius: .2rem; }
   .list .row .t { font-size: 1rem; } .list .row .t a { color: var(--text); }
@@ -14,13 +15,13 @@
 {% endblock %}
 {% block list %}
 <div class="scope small">
-  <a href="?q={{ q|urlencode }}&scope=mine" {% if scope == 'mine' and not collection %}style="font-weight:600"{% endif %}>내 라이브러리</a>
-  <a href="?q={{ q|urlencode }}&scope=all" {% if scope == 'all' %}style="font-weight:600"{% endif %}>전체</a>
-  {% if collection %}<span>컬렉션 <b>{{ collection.name }}</b> 안에서</span>{% endif %}
+  <a href="?q={{ q|urlencode }}&scope=mine" {% if scope == 'mine' and not collection %}style="font-weight:600"{% endif %}>{% translate "My library" %}</a>
+  <a href="?q={{ q|urlencode }}&scope=all" {% if scope == 'all' %}style="font-weight:600"{% endif %}>{% translate "All" %}</a>
+  {% if collection %}<span>{% blocktranslate trimmed with name=collection.name %}within the collection <b>{{ name }}</b>{% endblocktranslate %}</span>{% endif %}
 </div>
 {% if q %}
-  <p class="muted small">「{{ q }}」 {{ total }}건{% if capped %}(앞 {{ total }}건까지){% endif %} · {{ took|floatformat:2 }}초</p>
-  {% if results %}{% include "library/_hits.html" %}{% else %}<p>찾은 문서가 없습니다.</p>{% endif %}
+  <p class="muted small">{% blocktranslate trimmed %}“{{ q }}” — {{ total }} found{% endblocktranslate %}{% if capped %} {% blocktranslate trimmed %}(the first {{ total }}){% endblocktranslate %}{% endif %} · {% blocktranslate trimmed with secs=took|floatformat:2 %}{{ secs }} s{% endblocktranslate %}</p>
+  {% if results %}{% include "library/_hits.html" %}{% else %}<p>{% translate "No documents found." %}</p>{% endif %}
 
-{% else %}<p class="muted">위 검색 칸에 낱말을 넣으세요. 구절은 "따옴표"로 묶습니다.</p>{% endif %}
+{% else %}<p class="muted">{% translate "Type words in the search box above. Put a phrase in &quot;quotes&quot;." %}</p>{% endif %}
 {% endblock %}

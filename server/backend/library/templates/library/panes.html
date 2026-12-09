@@ -1,4 +1,5 @@
 {% extends "library/base.html" %}
+{% load i18n %}
 {% comment %}The desktop's three panes — collections · a list · the selected document —
 for the library and the search results. A page fills {% block list %}; rows are
 `tr.row` / `.row` elements with `data-sha`; a link with `data-own` opens its own
@@ -54,8 +55,8 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 {% block main %}
 <div class="panes">
   <aside class="tree">
-    <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q %}on{% endif %}">전체 문서</a>
-    <a href="{% url 'web-library' %}?scope=mine" class="top {% if section == 'mine' and not collection and not source_id and not q %}on{% endif %}">내 라이브러리 전부</a>
+    <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q %}on{% endif %}">{% translate "All documents" %}</a>
+    <a href="{% url 'web-library' %}?scope=mine" class="top {% if section == 'mine' and not collection and not source_id and not q %}on{% endif %}">{% translate "All of my library" %}</a>
     {% for s in tree %}
       <div class="src">{{ s.source.get_kind_display }} · <a style="display:inline" href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="{% if source_id == s.source.pk %}on{% endif %}">{{ s.source.name }}</a></div>
       {% for c in s.collections %}
@@ -67,20 +68,22 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
       {% endfor %}
     {% endfor %}
   </aside>
-  <div class="gutter" data-var="--w-tree" title="끌어서 폭 조절 · 두 번 눌러 되돌리기"></div>
+  <div class="gutter" data-var="--w-tree" title="{% translate "Drag to resize · double-click to reset" %}"></div>
 
   <section class="list">
-  <button class="tree-toggle" type="button" title="트리 접기 (\)" aria-label="트리 접기">◀</button>
+  <button class="tree-toggle" type="button" title="{% translate "Fold the tree" %} (\)" aria-label="{% translate "Fold the tree" %}">◀</button>
   {% block list %}{% endblock %}
   </section>
 
-  <div class="gutter" data-var="--w-list" title="끌어서 폭 조절 · 두 번 눌러 되돌리기"></div>
+  <div class="gutter" data-var="--w-list" title="{% translate "Drag to resize · double-click to reset" %}"></div>
   <section class="detail">
-    <iframe name="detail" title="문서" {% if selected %}src="{% url 'web-document' selected %}?embed=1"{% else %}hidden{% endif %}></iframe>
-    <p class="none muted"{% if selected %} hidden{% endif %}>왼쪽 목록에서 문서를 고르면 여기에 Metadata · PDF · Text · References · Figures가 나옵니다.</p>
+    <iframe name="detail" title="{% translate "Document" %}" {% if selected %}src="{% url 'web-document' selected %}?embed=1"{% else %}hidden{% endif %}></iframe>
+    <p class="none muted"{% if selected %} hidden{% endif %}>{% translate "Pick a document on the left to see its Metadata · PDF · Text · References · Figures here." %}</p>
   </section>
 </div>
+{% translate "Unfold the tree" as t_unfold %}{% translate "Fold the tree" as t_fold %}{% translate "Could not load more — scroll to try again" as t_more %}
 <script>
+var TXT = {fold: "{{ t_fold|escapejs }}", unfold: "{{ t_unfold|escapejs }}", more_failed: "{{ t_more|escapejs }}"};
 (function () {   // pane widths: drag a gutter; kept in localStorage, double-click resets
   var panes = document.querySelector('.panes'), KEY = 'pm.panes';
   var MIN = {'--w-tree': 140, '--w-list': 260}, DETAIL_MIN = 420;
@@ -92,8 +95,8 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   function fold(off) {
     panes.classList.toggle('no-tree', off);
     toggle.textContent = off ? '▶' : '◀';
-    toggle.title = (off ? '트리 펴기' : '트리 접기') + ' (\\)';
-    toggle.setAttribute('aria-label', off ? '트리 펴기' : '트리 접기');
+    toggle.title = (off ? TXT.unfold : TXT.fold) + ' (\\)';
+    toggle.setAttribute('aria-label', off ? TXT.unfold : TXT.fold);
     toggle.setAttribute('aria-expanded', String(!off));
   }
   fold(!!saved.noTree);
@@ -166,7 +169,7 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
         t.content.querySelectorAll('.row').forEach(function (r) { r.classList.toggle('sel', r.dataset.sha === sel); });
         m.replaceWith(t.content);
         busy = false; more();                          // a tall pane may want another page at once
-      }, function () { (m.querySelector('td') || m).textContent = '더 불러오지 못했습니다 — 스크롤하면 다시 시도합니다'; busy = false; });
+      }, function () { (m.querySelector('td') || m).textContent = TXT.more_failed; busy = false; });
   }
   list.addEventListener('scroll', more, {passive: true});
   window.addEventListener('resize', more);
