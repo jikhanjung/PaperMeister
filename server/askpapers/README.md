@@ -26,6 +26,8 @@ python3 askpapers.py -v "…"                                             # 도�
 | 백엔드 | 무엇 | 모델 기본값 | 비용 |
 |---|---|---|---|
 | `claude` | `claude -p`. 서버를 유일한 MCP 서버로, 내장 도구(파일·셸·웹)는 끈다. 빈 임시 폴더에서 돌아 프로젝트 CLAUDE.md도 안 읽는다 | `opus` | Claude 구독 사용량 |
+| `codex` | `codex exec`. 서버를 MCP 서버로 붙이고(`-c mcp_servers…`), 사용자 설정은 무시, 빈 임시 폴더에서 읽기 전용 샌드박스. 시스템 프롬프트는 질문 앞에 붙인다. 먼저 `codex login` | Codex 기본 | ChatGPT 구독 또는 OpenAI 키 |
+| `qwen` | ocrserver Qwen4(요청당 128K, 이미지 가능). 대화가 60K를 넘으면 오래된 결과를 접는다. 도구 없이 답하면 다시 묻고, 같은 호출 반복은 막고, 도구 40회 예산 | `qwen` | 없음 |
 | `api` | Messages API 도구 루프를 여기서 돈다. 도판 이미지는 이미지 블록으로 모델에 간다 | `claude-opus-5-5` | API 토큰 |
 
 시스템 프롬프트는 두 백엔드가 같은 [`system_prompt.md`](system_prompt.md)를 쓴다.

@@ -7,6 +7,8 @@ on them, two ways:
   --backend claude   `claude -p` with the server as its only MCP server and no built-in
                      tools (Claude Code's own harness; a Claude subscription's usage)
   --backend api      the Messages API in a tool loop here (ANTHROPIC_API_KEY; billed per token)
+  --backend codex    `codex exec` (OpenAI Codex CLI) with the server as an MCP server, read-only
+                     sandbox in an empty folder (a ChatGPT login's usage, or an OpenAI key)
   --backend qwen     ocrserver's local LLM (OpenAI-compatible /llm, free). 128K a request:
                      long tool results are cut, the oldest folded away if needed; figure images if the server takes them
 
@@ -34,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_SERVER = os.environ.get('PAPERMEISTER_URL', 'http://172.16.116.98/PaperMeister')
 SYSTEM = (HERE / 'system_prompt.md').read_text(encoding='utf-8')
 API_URL = 'https://api.anthropic.com/v1/messages'
-DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen'}
+DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen', 'codex': ''}   # '' = Codex's own default
 QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/completions')
 #: Per-request context of the /llm slot; corrected from the server's own error when it differs
 #: (llama.cpp divides LLM_CTX among LLM_PARALLEL slots). Env QWEN_CONTEXT to start elsewhere.
@@ -371,6 +373,52 @@ def ask_claude(question: str, server: str, user: str, model: str, log) -> dict:
             'cost_usd': result.get('total_cost_usd'), 'turns': result.get('num_turns')}
 
 
+# ── backend: codex exec ─────────────────────────────────────────────────────
+
+def _toml_str(v: str) -> str:
+    return json.dumps(v)          # a JSON string is a valid TOML basic string
+
+
+def ask_codex(question: str, server: str, user: str, model: str, log) -> dict:
+    exe = shutil.which('codex')
+    if not exe:
+        raise SystemExit('codex (OpenAI Codex CLI) is not on PATH')
+    with tempfile.TemporaryDirectory(prefix='askpapers-') as tmp:
+        last = Path(tmp) / 'answer.md'
+        cmd = [exe, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config',
+               '--sandbox', 'read-only', '-C', tmp, '-o', str(last),
+               '-c', 'approval_policy="never"',
+               '-c', f"mcp_servers.papermeister.url={_toml_str(server.rstrip('/') + '/mcp')}",
+               '-c', f'mcp_servers.papermeister.http_headers={{ "X-PM-User" = {_toml_str(user)} }}']
+        if model:
+            cmd += ['-m', model]
+        # Codex has no flag for extra system text: the instructions lead the prompt.
+        prompt = (SYSTEM + '\nUse only the papermeister tools; do not run shell commands.\n\n'
+                  '# Question\n\n' + question)
+        proc = subprocess.Popen(cmd + ['-'], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+        calls, usage = 0, {}
+        for line in proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            log(ev)
+            item = ev.get('item') or {}
+            if ev.get('type') == 'item.completed' and item.get('type') == 'mcp_tool_call':
+                calls += 1
+            if ev.get('type') == 'turn.completed':
+                usage = ev.get('usage') or usage
+        err = proc.stderr.read()
+        proc.wait()
+        answer = last.read_text(encoding='utf-8') if last.exists() else ''
+    if proc.returncode != 0 and not answer:
+        raise SystemExit(f'codex exec failed (exit {proc.returncode}): {err[-800:]}')
+    return {'answer': answer, 'tool_calls': calls, 'usage': usage}
+
+
 # ── running ─────────────────────────────────────────────────────────────────
 
 def run_one(question: str, args, lib: Library | None, transcript: Path | None) -> dict:
@@ -382,6 +430,9 @@ def run_one(question: str, args, lib: Library | None, transcript: Path | None) -
             sink.flush()
         if args.verbose and ev.get('type') == 'tool':
             print(f"  · {ev['name']} {json.dumps(ev['input'], ensure_ascii=False)}", file=sys.stderr)
+        item = ev.get('item') or {}
+        if args.verbose and ev.get('type') == 'item.started' and item.get('type') == 'mcp_tool_call':
+            print(f"  · {item.get('tool')} {json.dumps(item.get('arguments'), ensure_ascii=False)}", file=sys.stderr)
         if args.verbose and ev.get('type') == 'assistant' and 'message' in ev:
             for b in ev['message'].get('content', []):
                 if b.get('type') == 'tool_use':
@@ -392,6 +443,8 @@ def run_one(question: str, args, lib: Library | None, transcript: Path | None) -
     try:
         if args.backend == 'api':
             out = ask_api(question, lib, args.model, log)
+        elif args.backend == 'codex':
+            out = ask_codex(question, args.server, args.user, args.model, log)
         elif args.backend == 'qwen':
             out = ask_qwen(question, lib, args.model, args.thinking, log)
         else:
@@ -406,9 +459,9 @@ def run_one(question: str, args, lib: Library | None, transcript: Path | None) -
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('question', nargs='?')
-    ap.add_argument('--backend', choices=('claude', 'api', 'qwen'), default='claude')
+    ap.add_argument('--backend', choices=('claude', 'api', 'qwen', 'codex'), default='claude')
     ap.add_argument('--thinking', action='store_true', help='qwen: let the model think first (slower)')
-    ap.add_argument('--model', help='default: opus (claude) / claude-opus-5-5 (api)')
+    ap.add_argument('--model', help="default: opus (claude) / claude-opus-5-5 (api) / Codex's own (codex)")
     ap.add_argument('--server', default=DEFAULT_SERVER, help='PaperMeister server (env PAPERMEISTER_URL)')
     ap.add_argument('--user', default=os.environ.get('PAPERMEISTER_USER', ''),
                     help='your PaperMeister ID (env PAPERMEISTER_USER)')
