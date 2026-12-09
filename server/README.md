@@ -129,6 +129,15 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
 
+## 조수 도구 — MCP (P01 1단계, 0.12.0)
+
+`POST /mcp` — 논문 모음 도구(검색·쪽 읽기·도판 찾기·도판 이미지·참고문헌·피인용·컬렉션)를 MCP로 내놓는다.
+streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE 없음, GET은 405). 로그인은 API와 같은
+`X-PM-User: <ID>` 헤더이고, 읽기 전용이다. 도구는 `assistant/tools.py`의 순수 함수이고 MCP는 얇은 어댑터
+(`assistant/mcp.py`)다 — 웹 채팅(2단계)도 같은 함수를 부른다. 도판 검색을 위해 `figure_fts`(이름·캡션)와
+`figure_entry_fts`(항목 라벨·표본번호·설명)를 0007에서 만들었고 트리거로 따라간다(`passage_fts`와 같은 모양,
+직접 쓰지 말 것). 모델 쪽(Claude Code, `claude -p`, API 러너)과 평가 질문은 [`askpapers/`](askpapers/README.md).
+
 ## 웹 화면 (S4)
 
 ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임워크는 쓰지 않는다(`library/pages.py`, `library/templates/library/`).

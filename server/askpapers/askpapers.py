@@ -40,6 +40,8 @@ MAX_TURNS = 40
 
 class Library:
     def __init__(self, server: str, user: str):
+        if not server.startswith(('http://', 'https://')):
+            raise SystemExit(f'--server must be an http(s) URL, not {server!r}')
         self.url, self.user, self.ids = server.rstrip('/') + '/mcp', user, 0
         self._rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {},
                                  'clientInfo': {'name': 'askpapers', 'version': '1'}})
@@ -48,9 +50,11 @@ class Library:
     def _rpc(self, method: str, params: dict | None = None) -> dict:
         self.ids += 1
         body = json.dumps({'jsonrpc': '2.0', 'id': self.ids, 'method': method, 'params': params or {}}).encode()
-        req = urllib.request.Request(self.url, body, {'Content-Type': 'application/json', 'X-PM-User': self.user})
+        # http(s) only: checked in __init__
+        req = urllib.request.Request(self.url, body,  # noqa: S310
+                                     {'Content-Type': 'application/json', 'X-PM-User': self.user})
         try:
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with urllib.request.urlopen(req, timeout=300) as r:  # noqa: S310
                 msg = json.load(r)
         except urllib.error.HTTPError as exc:
             raise SystemExit(f'{self.url}: {exc.code} {exc.read()[:300]!r}') from None
@@ -69,7 +73,7 @@ def _api_post(body: dict, key: str) -> dict:
         'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01'})
     for attempt in range(5):
         try:
-            with urllib.request.urlopen(req, timeout=600) as r:
+            with urllib.request.urlopen(req, timeout=600) as r:  # noqa: S310 — API_URL, a constant https URL
                 return json.load(r)
         except urllib.error.HTTPError as exc:
             if exc.code in (429, 500, 502, 503, 529) and attempt < 4:
