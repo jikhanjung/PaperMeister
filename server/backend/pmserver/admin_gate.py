@@ -9,6 +9,7 @@ can't open them: `manage.py changepassword <ID>` on the server.
 import time
 
 from django import forms
+from django.conf import settings
 from django.core.cache import cache
 from django.shortcuts import redirect, render
 from django.urls import get_script_prefix, reverse
@@ -63,7 +64,7 @@ def unlock(request):
     next_url = request.POST.get('next') or request.GET.get('next') or ''
     # `next` is a full path, with the site's sub-path (/PaperMeister) in front.
     if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, request.is_secure()) or not gated(
-            next_url.split('?')[0].removeprefix(get_script_prefix().rstrip('/'))):
+            next_url.split('?')[0].removeprefix((settings.FORCE_SCRIPT_NAME or get_script_prefix()).rstrip('/'))):
         next_url = reverse('web-status')
     form = UnlockForm(request.POST or None)
     error, status = '', 200
