@@ -8,12 +8,15 @@ and collections only to oneself, orphan documents only to admins.
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Count, Prefetch
+from django.db.models import Case, Count, F, IntegerField, Prefetch, TextField, Value, When
+from django.db.models.fields.json import KT
+from django.db.models.functions import Coalesce, Lower
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -41,6 +44,8 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
+SORT_COLUMNS = (('title', '제목'), ('authors', '저자'), ('year', '연도'))
+SORTS = {k for k, _ in SORT_COLUMNS}
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
 TABS = ('metadata', 'pdf', 'text', 'refs', 'figs')
 #: Figures in one view of the Figures tab: a monograph has hundreds of plates.
@@ -110,6 +115,16 @@ def library(request):
            'tree': _tree(request.user, collection),
            'selected': selected if SHA256_RE.fullmatch(selected) else ''}
 
+    sort = request.GET.get('sort', 'title')
+    sort = sort if sort in SORTS else 'title'
+    direction = 'desc' if request.GET.get('dir') == 'desc' else 'asc'
+    base = {'scope': scope}
+    if collection is not None:
+        base['collection'] = collection.pk
+    elif scope == MINE and source_id.isdigit():
+        base['source'] = source_id
+    ctx.update(sort=sort, dir=direction, sort_columns=SORT_COLUMNS, qs_base=urlencode(base) + '&')
+
     if scope == MINE:
         # My items — with my bibliography — rather than documents (P01 "표시 서지").
         items = Item.objects.live().filter(source__user=request.user)
@@ -118,17 +133,31 @@ def library(request):
         elif source_id.isdigit():
             items = items.filter(source_id=int(source_id))
             ctx['source_id'] = int(source_id)
-        items = items.order_by('title', 'pk').prefetch_related(
+        items = _sorted(items.annotate(first_author=Coalesce(KT('creators_json__0__lastName'),
+                                                              KT('creators_json__0__name'), Value(''),
+                                                              output_field=TextField())),
+                        {'title': 'title', 'authors': 'first_author', 'year': 'year'}[sort], direction)
+        items = items.prefetch_related(
             Prefetch('files', queryset=ItemFile.objects.select_related('document').order_by('key')))
         page = Paginator(items, PAGE_SIZE).get_page(request.GET.get('page'))
         ctx['rows'] = [{'item': it, 'creators': format_creators(it.creators_json),
                         'docs': [f.document for f in it.files.all() if f.document]} for it in page]
     else:
-        page = Paginator(visible_documents(request.user, ALL).order_by('title', 'pk'), PAGE_SIZE) \
-            .get_page(request.GET.get('page'))
+        docs = _sorted(visible_documents(request.user, ALL), sort, direction)
+        page = Paginator(docs, PAGE_SIZE).get_page(request.GET.get('page'))
         ctx['documents'] = page
     ctx['page'] = page
+    if request.GET.get('part'):          # endless scrolling asks for the next rows only
+        return render(request, 'library/_rows.html', ctx)
     return render(request, 'library/list.html', ctx)
+
+
+def _sorted(qs, field, direction):
+    """Case-blind, blanks last either way, ties by pk — so pages never overlap."""
+    key = Lower(field) if field != 'year' else F(field)
+    blank = Case(When(**{field: ''}, then=1), default=0, output_field=IntegerField())
+    return qs.order_by(blank, key.desc() if direction == 'desc' else key.asc(),
+                       '-pk' if direction == 'desc' else 'pk')
 
 
 # ── search ──────────────────────────────────────────────────────────────────

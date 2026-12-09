@@ -143,14 +143,34 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
       var u = new URL(a.href); u.searchParams.set('d', sha); a.href = u;
     });
   }
-  document.querySelectorAll('.row[data-sha]').forEach(function (row) {
-    row.addEventListener('click', function (ev) {
-      var a = ev.target.closest('a');
-      if (a && !a.dataset.sha && a.target !== 'detail') return;    // an ordinary link
-      ev.preventDefault();
-      open(a && a.dataset.sha ? a.dataset.sha : row.dataset.sha, row, a && a.dataset.own ? a.href : '');
-    });
+  // Delegated, so rows that endless scrolling adds later open the same way.
+  document.querySelector('.list').addEventListener('click', function (ev) {
+    var row = ev.target.closest('.row[data-sha]');
+    if (!row) return;
+    var a = ev.target.closest('a');
+    if (a && !a.dataset.sha && a.target !== 'detail') return;    // an ordinary link
+    ev.preventDefault();
+    open(a && a.dataset.sha ? a.dataset.sha : row.dataset.sha, row, a && a.dataset.own ? a.href : '');
   });
+  // Endless scrolling: a `tr.more[data-next]` row fetches the next rows (`&part=1`) as it comes into view.
+  var list = document.querySelector('.list'), busy = false;
+  function more() {
+    var m = list.querySelector('tr.more');
+    if (!m || busy || m.getBoundingClientRect().top > list.getBoundingClientRect().bottom + 600) return;
+    busy = true;
+    var url = new URL(location.href); url.searchParams.set('page', m.dataset.next); url.searchParams.set('part', '1');
+    fetch(url, {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+      .then(function (html) {
+        var t = document.createElement('tbody'); t.innerHTML = html;
+        var sel = new URL(location.href).searchParams.get('d');
+        t.querySelectorAll('.row').forEach(function (r) { r.classList.toggle('sel', r.dataset.sha === sel); });
+        m.replaceWith.apply(m, Array.prototype.slice.call(t.children));
+        busy = false; more();                          // a tall pane may want another page at once
+      }, function () { m.querySelector('td').textContent = '더 불러오지 못했습니다 — 스크롤하면 다시 시도합니다'; busy = false; });
+  }
+  list.addEventListener('scroll', more, {passive: true});
+  window.addEventListener('resize', more);
+  more();
   // The pager keeps the selection.
   var d = new URL(location.href).searchParams.get('d');
   if (d) document.querySelectorAll('a.keep').forEach(function (a) { var u = new URL(a.href); u.searchParams.set('d', d); a.href = u; });

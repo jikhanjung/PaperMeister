@@ -215,3 +215,36 @@ def test_each_tab_shows_only_itself(data_dir, web, api):
         page = as_(alice).get(f'/d/{doc.sha256}?tab={tab}').content.decode()
         assert '아직 OCR 결과가 없습니다' not in page and 'Systematic palaeontology' not in page, tab
     assert 'Systematic palaeontology' in as_(alice).get(f'/d/{doc.sha256}?tab=text').content.decode()
+
+
+def test_the_list_sorts_by_column_and_scrolls_on(data_dir, web, api, monkeypatch):
+    from library import pages
+    monkeypatch.setattr(pages, 'PAGE_SIZE', 2)
+    as_, alice, _ = web
+    docs = {}
+    for tag, title, year in (('a', 'beta', '1990'), ('b', 'Alpha', '2001'), ('c', 'gamma', ''), ('d', 'delta', '1850')):
+        doc, _ = put_doc(api, 'alice', tag, title=title)
+        Document.objects.filter(pk=doc.pk).update(year=year)
+        docs[title] = doc.sha256
+    c = as_(alice)
+
+    def order(**q):
+        """Every row, following the endless-scroll rows as the page does."""
+        html = c.get('/library', {'scope': 'all', **q}).content.decode()
+        assert 'class="pager"' not in html
+        shas, nxt = [], 'first'
+        while nxt:
+            body = html if nxt == 'first' else c.get('/library', {'scope': 'all', 'page': nxt, 'part': 1, **q}).content.decode()
+            if nxt != 'first':
+                assert '<html' not in body                                  # rows only
+            found = [(body.index(f'data-sha="{s}"'), t) for t, s in docs.items() if f'data-sha="{s}"' in body]
+            shas += [t for _, t in sorted(found) if t not in shas]
+            nxt = body.split('class="more" data-next="')[1].split('"')[0] if 'class="more"' in body else None
+        return shas
+
+    assert order() == ['Alpha', 'beta', 'delta', 'gamma']                        # case-blind
+    assert order(sort='title', dir='desc') == ['gamma', 'delta', 'beta', 'Alpha']
+    assert order(sort='year') == ['delta', 'beta', 'Alpha', 'gamma']             # blank year last
+    assert order(sort='year', dir='desc') == ['Alpha', 'beta', 'delta', 'gamma']  # … either way
+    page = c.get('/library', {'scope': 'all', 'sort': 'year'}).content.decode()
+    assert 'sort=year&dir=desc">연도 ▲' in page and 'sort=title&dir=asc">제목<' in page
