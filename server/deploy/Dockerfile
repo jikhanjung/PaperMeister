@@ -36,6 +36,21 @@ WORKDIR /app/backend
 RUN python -m pytest -q -p no:cacheprovider \
  && DJANGO_SETTINGS_MODULE=pmserver.settings_test python manage.py makemigrations --check --dry-run
 
+# ── clis: the model CLIs the assistant role runs (stage 2 web chat). Both npm packages
+# ship a native binary — Claude Code glibc, Codex static musl — so the image takes the
+# binaries and needs no Node. Pinned: bump here, and rerun askpapers before shipping.
+FROM node:22-slim AS clis
+ARG CLAUDE_CODE_VERSION=2.1.340
+ARG CODEX_VERSION=0.175.0
+RUN --mount=type=secret,id=cabundle \
+    if [ -s /run/secrets/cabundle ]; then \
+        export NODE_EXTRA_CA_CERTS=/run/secrets/cabundle npm_config_cafile=/run/secrets/cabundle; fi \
+ && npm install -g --no-fund --no-audit \
+        @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION @openai/codex@$CODEX_VERSION \
+ && mkdir -p /out \
+ && cp /usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe /out/claude \
+ && cp -a /usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl /out/codex
+
 # ── the image
 FROM python:3.12-slim
 ARG VERSION=0.0.0
@@ -55,6 +70,9 @@ RUN apt-get update \
  && useradd --uid 1000 --user-group --no-create-home --home-dir /tmp app
 
 COPY --from=deps /opt/venv /opt/venv
+COPY --from=clis /out/claude /usr/local/bin/claude
+COPY --from=clis /out/codex /opt/codex
+RUN ln -s /opt/codex/bin/codex /usr/local/bin/codex
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app:/app/backend \
     PYTHONDONTWRITEBYTECODE=1 \

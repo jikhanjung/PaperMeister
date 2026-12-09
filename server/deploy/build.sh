@@ -142,6 +142,8 @@ for name in ('papermeister.ocr_layout', 'papermeister.figures', 'papermeister.pd
 assert not {'PyQt6', 'peewee'} & set(sys.modules), 'Qt or peewee pulled in'
 print('smoke ok:', json.dumps(body))
 PY
+# The assistant role's model CLIs start (no login needed for --version).
+"${DOCKER[@]}" exec -u 1000 -e HOME=/tmp "$NAME" sh -c 'claude --version && codex --version'
 
 # The entrypoint's two guards, as the deployment will meet them:
 # without the DB mount it must refuse (64) rather than start on an empty DB …

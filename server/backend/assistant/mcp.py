@@ -9,11 +9,17 @@ transport allows that, and none of these tools streams — so there are no
 sessions and no SSE: GET is refused with 405, as the spec asks of a server that
 offers no stream. Sign-in is the API's: `X-PM-User: <ID>` (library.auth). A
 custom header is one another site's page cannot make a browser send, so no CSRF.
+
+A web chat turn (stage 2) also sends `X-PM-Turn: <id>`: its calls are counted on the
+turn, and past settings.ASSISTANT_TOOL_BUDGET each is refused with a message telling
+the model to answer with what it has — one stop that works under any CLI.
 """
 import json
 import logging
 import time
 
+from django.conf import settings
+from django.db.models import F
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
@@ -21,6 +27,7 @@ from library.auth import HEADER, find_user
 from pmserver.version import __version__
 
 from . import tools
+from .models import Turn
 
 log = logging.getLogger('pmserver.assistant')
 
@@ -40,6 +47,24 @@ def _result(rid, result) -> JsonResponse:
 
 def _error(rid, code: int, message: str, status: int = 200) -> JsonResponse:
     return JsonResponse({'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}}, status=status)
+
+
+TURN_HEADER = 'HTTP_X_PM_TURN'
+
+
+def _over_budget(request, user) -> str:
+    """Count this call on the asking turn; the refusal text once its budget is spent."""
+    raw = request.META.get(TURN_HEADER, '')
+    if not raw.isdigit():
+        return ''
+    turn = Turn.objects.filter(pk=int(raw), conversation__user=user, status=Turn.RUNNING)
+    if not turn.update(tool_calls=F('tool_calls') + 1):
+        return ''
+    used = turn.values_list('tool_calls', flat=True).first() or 0
+    if used > settings.ASSISTANT_TOOL_BUDGET:
+        return (f'Tool budget for this question used up ({settings.ASSISTANT_TOOL_BUDGET} calls). '
+                'Do not call any more tools: answer now with what you have found, and say what is left unchecked.')
+    return ''
 
 
 def tool_content(out: dict) -> list[dict]:
@@ -82,6 +107,9 @@ def endpoint(request):
         return _result(rid, {'tools': tools.catalogue()})
     if method == 'tools/call':
         name, args = params.get('name', ''), params.get('arguments') or {}
+        refused = _over_budget(request, user)
+        if refused:
+            return _result(rid, {'content': [{'type': 'text', 'text': refused}], 'isError': True})
         ctx = tools.Context(user=user, url=request.build_absolute_uri)
         started = time.monotonic()
         try:

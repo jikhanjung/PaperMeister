@@ -1,0 +1,205 @@
+{% extends "library/base.html" %}
+{% block title %}조수{% endblock %}
+{% block style %}
+  main { padding: 0; }
+  .chat { display: grid; grid-template-columns: 15rem minmax(22rem, 1.1fr) minmax(20rem, 1fr); height: calc(100vh - 3.4rem); }
+  .chat > * { min-width: 0; overflow: auto; }
+  .convs { background: var(--panel); border-right: 1px solid var(--line); padding: .6rem .5rem 2rem; font-size: .9rem; }
+  .convs a.new { display: block; margin: 0 .2rem .6rem; text-align: center; }
+  .convs a.c { display: block; padding: .25rem .4rem; border-radius: .25rem; color: var(--text);
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .convs a.c.on { background: #12304f; }
+  .convs .when { color: var(--muted); font-size: .75rem; padding: 0 .4rem; }
+  .talk { display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); }
+  .turns { flex: 1; overflow: auto; padding: 1rem 1.2rem 2rem; }
+  .turn { margin-bottom: 1.6rem; }
+  .q { background: #12304f; border-radius: .5rem; padding: .5rem .8rem; white-space: pre-wrap; margin-left: 2rem; }
+  .q .by { color: var(--muted); font-size: .75rem; display: block; }
+  .a { margin-top: .6rem; line-height: 1.6; overflow-wrap: anywhere; }
+  .a h1, .a h2, .a h3, .a h4 { font-size: 1.02rem; margin: 1rem 0 .35rem; }
+  .a h1, .a h2 { font-size: 1.1rem; }
+  .a p, .a ul, .a ol { margin: 0 0 .6rem; }
+  .a table { font-size: .88rem; margin: .4rem 0 .8rem; display: block; overflow-x: auto; }
+  .a code { font-size: .88em; background: #12304f; padding: 0 .2rem; border-radius: .2rem; }
+  .a hr { border: 0; border-top: 1px solid var(--line); }
+  .a a.cite { font-size: .78rem; padding: 0 .3rem; border-radius: .25rem; border: 1px solid #2a4a6e; white-space: nowrap; }
+  .a a.cite:hover { background: #12304f; text-decoration: none; }
+  .figstrip { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .5rem; margin-top: .8rem;
+              border-top: 1px solid var(--line); padding-top: .8rem; }
+  .figstrip .thumb { display: block; background: #fff; border-radius: .3rem; overflow: hidden; position: relative; }
+  .figstrip img { width: 100%; height: 7.5rem; object-fit: contain; display: block; }
+  .figstrip span { position: absolute; left: 0; bottom: 0; font-size: .7rem; background: rgba(11,26,46,.8); color: var(--text); padding: 0 .3rem; }
+  .progress { color: var(--muted); font-size: .85rem; margin-top: .5rem; }
+  .progress ol { margin: .2rem 0 0; padding-left: 1.4rem; max-height: 12rem; overflow: auto; }
+  .progress details > summary { cursor: pointer; }
+  .meta { color: var(--muted); font-size: .78rem; margin-top: .3rem; display: flex; gap: .8rem; align-items: center; }
+  .err { color: var(--bad); margin-top: .5rem; }
+  .compose { border-top: 1px solid var(--line); padding: .7rem 1rem; background: var(--panel); }
+  .compose textarea { width: 100%; min-height: 4.2rem; max-height: 14rem; resize: vertical; padding: .5rem .6rem; border-radius: .35rem;
+                      border: 1px solid #334155; background: var(--bg); color: var(--text); font: inherit; }
+  .compose .row { display: flex; gap: .6rem; align-items: center; margin-top: .4rem; }
+  .compose .row .grow { flex: 1; color: var(--muted); font-size: .8rem; }
+  .empty { color: var(--muted); padding: 2rem 0; }
+  .empty li { margin: .3rem 0; cursor: pointer; } .empty li:hover { color: var(--text); }
+  .detail iframe { border: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
+  .detail .none { padding: 2rem 1.5rem; }
+  @keyframes pulse { 50% { opacity: .4; } }
+  .working { animation: pulse 1.6s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
+  @media (max-width: 1000px) { .chat { grid-template-columns: 1fr; height: auto; } .convs { max-height: 12rem; }
+    .talk { height: 85vh; } .detail { height: 80vh; } }
+{% endblock %}
+{% block main %}
+<div class="chat">
+  <aside class="convs">
+    <a class="btn new" href="{% url 'ask' %}">+ 새 대화</a>
+    {% for c in conversations %}
+      <a class="c {% if current and current.pk == c.pk %}on{% endif %}" href="{% url 'ask' %}?c={{ c.pk }}" title="{{ c.title }}">{{ c.title }}</a>
+      <div class="when">{{ c.updated_at|date:"m-d H:i" }}</div>
+    {% empty %}<p class="muted small">아직 대화가 없습니다.</p>{% endfor %}
+  </aside>
+
+  <section class="talk">
+    <div class="turns" id="turns">
+      {% for t in turns %}
+        <div class="turn" data-turn="{{ t.turn.pk }}" data-state="{{ t.state }}">
+          <div class="q"><span class="by">{{ t.turn.get_backend_display }} · {{ t.turn.created_at|date:"m-d H:i" }}</span>{{ t.turn.question }}</div>
+          <div class="a"></div>
+        </div>
+      {% empty %}
+        <div class="empty">
+          <p>라이브러리의 논문을 찾아 읽고 출처를 달아 답합니다. 예:</p>
+          <ul id="examples">
+            <li>Redlichia 도판들을 모아서 보여줘. 종별로 묶어 주고, 어느 논문 몇 쪽인지도 같이.</li>
+            <li>남극 횡단산맥의 캄브리아기 지질학적 역사를 Byrd Group과 Shackleton Limestone을 중심으로 정리해줘.</li>
+            <li>Estaingia라는 속명은 누가 언제 처음 세웠어? 모식종은 뭐야?</li>
+            <li>Hyolith의 계통 위치에 대한 견해 변화를 정리해줘.</li>
+          </ul>
+          <p class="small">답 속의 <span class="badge">doc 123 p.4</span> 같은 출처를 누르면 오른쪽에 그 쪽이 열립니다. 한 질문에 보통 1–3분 걸립니다.</p>
+        </div>
+      {% endfor %}
+    </div>
+    <form class="compose" id="compose">{% csrf_token %}
+      <input type="hidden" name="conversation" value="{{ current.pk|default:'' }}">
+      <textarea name="question" placeholder="질문 (Enter 보내기 · Shift+Enter 줄바꿈)" required maxlength="4000"></textarea>
+      <div class="row">
+        <select name="backend" aria-label="모델">
+          {% for value, label in backends %}<option value="{{ value }}"{% if value == backend %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <span class="grow" id="status"></span>
+        {% if current %}<button type="submit" form="del" title="이 대화를 지웁니다">대화 지우기</button>{% endif %}
+        <button class="primary" type="submit">보내기</button>
+      </div>
+    </form>
+    {% if current %}<form id="del" method="post" action="{% url 'ask-delete' current.pk %}" onsubmit="return confirm('이 대화를 지울까요?')">{% csrf_token %}</form>{% endif %}
+  </section>
+
+  <section class="detail">
+    <iframe name="detail" title="문서" hidden></iframe>
+    <p class="none muted">답 속의 출처나 도판을 누르면 여기에 열립니다.</p>
+  </section>
+</div>
+<script>
+(function () {
+  var turnsEl = document.getElementById('turns'), form = document.getElementById('compose');
+  var statusEl = document.getElementById('status'), box = form.question;
+  var frame = document.querySelector('.detail iframe'), none = document.querySelector('.detail .none');
+  var TURN = '{% url "ask-turn" 0 %}', CANCEL = '{% url "ask-cancel" 0 %}', SEND = '{% url "ask-send" %}';
+  var csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
+  var waiting = false;
+
+  // Links aimed at the right-hand pane show it.
+  document.addEventListener('click', function (ev) {
+    var a = ev.target.closest('a[target=detail]');
+    if (a) { frame.hidden = false; none.hidden = true; }
+  });
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function secs(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + '분 ' + (s % 60) + '초' : s + '초'; }
+
+  function render(turnEl, st) {
+    var a = turnEl.querySelector('.a');
+    var prog = turnEl.querySelector('.progress');
+    if (!prog) {
+      prog = el('div', 'progress');
+      prog.innerHTML = '<details><summary></summary><ol></ol></details>';
+      a.before(prog);
+    }
+    var ol = prog.querySelector('ol'), sum = prog.querySelector('summary');
+    (st.events || []).forEach(function (e) { ol.append(el('li', null, e.text)); turnEl.dataset.seq = e.seq; });
+    var n = ol.children.length;
+    var live = st.status === 'queued' || st.status === 'running';
+    if (st.status === 'queued') sum.textContent = '대기 중' + (st.ahead ? ' — 앞에 ' + st.ahead + '개' : '') + '…';
+    else if (st.status === 'running') sum.textContent = n ? '도서관을 뒤지는 중 — 도구 ' + n + '번: ' + ol.lastChild.textContent : '생각하는 중…';
+    else sum.textContent = '도구 ' + n + '번 사용';
+    sum.classList.toggle('working', live);
+    prog.hidden = !live && n === 0;
+    if (live && !turnEl.querySelector('.meta')) {
+      var m = el('div', 'meta'); var b = el('button', null, '취소'); b.type = 'button';
+      b.addEventListener('click', function () { cancel(turnEl.dataset.turn); });
+      m.append(b); prog.after(m);
+    }
+    if (!live) {
+      var old = turnEl.querySelector('.meta'); if (old) old.remove();
+      if (st.status === 'done') {
+        a.innerHTML = st.html;      // cleaned on the server (assistant/render.py)
+        var meta = el('div', 'meta', (st.backend === 'codex' ? 'Codex' : 'Claude') + ' · ' + secs(st.seconds) + ' · 도구 ' + st.tool_calls + '번');
+        a.after(meta);
+      } else {
+        a.replaceChildren(el('div', 'err', st.error || '실패했습니다.'));
+      }
+    }
+    return live;
+  }
+
+  function poll(turnEl) {
+    var id = turnEl.dataset.turn;
+    fetch(TURN.replace('/0', '/' + id) + '?after=' + (turnEl.dataset.seq || 0), {credentials: 'same-origin'})
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (st) {
+        var nearBottom = turnsEl.scrollHeight - turnsEl.scrollTop - turnsEl.clientHeight < 80;
+        var live = render(turnEl, st);
+        if (nearBottom) turnsEl.scrollTop = turnsEl.scrollHeight;
+        if (live) setTimeout(function () { poll(turnEl); }, 1500);
+        else { waiting = false; statusEl.textContent = ''; }
+      }, function () { setTimeout(function () { poll(turnEl); }, 5000); });
+  }
+
+  function cancel(id) {
+    fetch(CANCEL.replace('/0/', '/' + id + '/'), {method: 'POST', credentials: 'same-origin', headers: {'X-CSRFToken': csrf}});
+  }
+
+  document.querySelectorAll('.turn[data-state]').forEach(function (t) {
+    var st = JSON.parse(t.dataset.state);
+    if (render(t, st)) { waiting = true; poll(t); }
+  });
+  turnsEl.scrollTop = turnsEl.scrollHeight;
+
+  var ex = document.getElementById('examples');
+  if (ex) ex.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) { box.value = li.textContent; box.focus(); } });
+
+  box.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (waiting) { statusEl.textContent = '앞 질문의 답을 기다리는 중입니다.'; return; }
+    var q = box.value.trim(); if (!q) return;
+    statusEl.textContent = '보내는 중…';
+    fetch(SEND, {method: 'POST', credentials: 'same-origin', body: new FormData(form)})
+      .then(function (r) { return r.json().then(function (j) { return r.ok ? j : Promise.reject(j.error || r.status); }); })
+      .then(function (j) {
+        if (form.conversation.value !== String(j.conversation)) {   // a new conversation: its own page, then poll there
+          location.href = j.url; return;
+        }
+        var empty = turnsEl.querySelector('.empty'); if (empty) empty.remove();
+        var t = el('div', 'turn'); t.dataset.turn = j.turn.id;
+        var qd = el('div', 'q'); qd.append(el('span', 'by', form.backend.selectedOptions[0].textContent + ' · 방금'), q);
+        t.append(qd, el('div', 'a')); turnsEl.append(t);
+        box.value = ''; statusEl.textContent = ''; waiting = true;
+        render(t, j.turn); turnsEl.scrollTop = turnsEl.scrollHeight; poll(t);
+      }, function (err) { statusEl.textContent = typeof err === 'string' ? err : '보내지 못했습니다 (' + err + ').'; });
+  });
+})();
+</script>
+{% endblock %}

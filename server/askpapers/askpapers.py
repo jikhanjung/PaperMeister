@@ -34,7 +34,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SERVER = os.environ.get('PAPERMEISTER_URL', 'http://172.16.116.98/PaperMeister')
-SYSTEM = (HERE / 'system_prompt.md').read_text(encoding='utf-8')
+# One prompt for this runner and the web chat: the server app keeps it.
+SYSTEM = (HERE.parent / 'backend' / 'assistant' / 'system_prompt.md').read_text(encoding='utf-8')
 API_URL = 'https://api.anthropic.com/v1/messages'
 DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen', 'codex': ''}   # '' = Codex's own default
 QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/completions')

@@ -3,6 +3,7 @@
 #
 #   web     migrate, then gunicorn on :8000
 #   worker  wait until web has applied the migrations, then the pipeline worker
+#   assistant  the same wait, then the web chat's turn runner (claude -p / codex exec)
 #   other   run it as the service user (e.g. `python manage.py adduser kim`)
 #
 # Starts as root only to check the mounts and fix ownership, then drops to the
@@ -61,14 +62,23 @@ case "$role" in
             --workers "${GUNICORN_WORKERS:-3}" --timeout "${GUNICORN_TIMEOUT:-120}" \
             --access-logfile - --no-control-socket
         ;;
-    worker)
+    worker|assistant)
         # Only web migrates; two containers migrating one SQLite file at once is
         # how databases get corrupted.
         until as_service python manage.py migrate --check >/dev/null 2>&1; do
             echo "entrypoint: waiting for web to apply migrations"
             sleep 5
         done
-        exec gosu "$uid:$gid" env HOME=/tmp python manage.py pipeline_worker
+        if [ "$role" = worker ]; then
+            exec gosu "$uid:$gid" env HOME=/tmp python manage.py pipeline_worker
+        fi
+        # Codex keeps its ChatGPT login (auth.json, refreshed in place) on the data
+        # mount, so it survives a new container. Claude Code reads its login from
+        # CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) and keeps nothing.
+        : "${CODEX_HOME:=$PMSERVER_DATA_DIR/assistant/codex}"
+        mkdir -p "$CODEX_HOME"
+        chown "$uid:$gid" "$CODEX_HOME" "$(dirname "$CODEX_HOME")"
+        exec gosu "$uid:$gid" env HOME=/tmp CODEX_HOME="$CODEX_HOME" python manage.py assistant_worker
         ;;
     *)
         exec gosu "$uid:$gid" env HOME=/tmp "$@"

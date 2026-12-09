@@ -58,6 +58,7 @@
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">내 라이브러리</a>
     <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">전체</a>
     <a href="{% url 'web-upload' %}" class="{% if section == 'upload' %}on{% endif %}">올리기</a>
+    <a href="{% url 'ask' %}" class="{% if section == 'ask' %}on{% endif %}">조수</a>
     {% if user.is_staff %}<a href="{% url 'web-status' %}" class="{% if section == 'status' %}on{% endif %}">처리 현황</a>{% endif %}
   </nav>
   <form class="q" action="{% url 'web-search' %}" method="get">

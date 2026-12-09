@@ -41,3 +41,28 @@ services:
     stop_grace_period: 30s
     depends_on:
       - web
+
+  # The web chat's turn runner (stage 2): claude -p / codex exec over the MCP tools,
+  # which it reaches at http://web:8000/mcp. Its logins stay out of the other two:
+  #   .env.assistant  CLAUDE_CODE_OAUTH_TOKEN=…  (claude setup-token, the lab account)
+  #   ${PMSERVER_STORAGE}/data/assistant/codex/auth.json  (codex login, copied in)
+  assistant:
+    image: honestjung/papermeister-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    command: ["assistant"]
+    env_file:
+      - .env.django
+      - path: .env.assistant     # optional: without it only codex can answer
+        required: false
+    environment:
+      PMSERVER_ROLE: assistant
+    volumes:
+      - ${PMSERVER_STORAGE:-.}/db:/app/hostdb
+      - ${PMSERVER_STORAGE:-.}/data:/app/data
+    # From this network one of chatgpt.com's addresses times out; codex works pinned
+    # to this one (2026-12-09). If codex stops answering, look here first.
+    extra_hosts:
+      - "chatgpt.com:104.18.32.47"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      - web

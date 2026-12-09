@@ -30,7 +30,7 @@ python3 askpapers.py -v "…"                                             # 도�
 | `qwen` | ocrserver Qwen4(요청당 128K, 이미지 가능). 대화가 60K를 넘으면 오래된 결과를 접는다. 도구 없이 답하면 다시 묻고, 같은 호출 반복은 막고, 도구 40회 예산 | `qwen` | 없음 |
 | `api` | Messages API 도구 루프를 여기서 돈다. 도판 이미지는 이미지 블록으로 모델에 간다 | `claude-opus-5-5` | API 토큰 |
 
-시스템 프롬프트는 두 백엔드가 같은 [`system_prompt.md`](system_prompt.md)를 쓴다.
+시스템 프롬프트는 두 백엔드가 같은 [`system_prompt.md`](../backend/assistant/system_prompt.md)를 쓴다(웹 채팅과 같은 파일).
 
 ## 3. 평가 — `questions.json`
 

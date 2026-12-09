@@ -1,0 +1,137 @@
+"""A turn's answer as HTML for the chat page.
+
+The model writes Markdown; it becomes HTML through python-markdown and an nh3
+allow-list (no scripts, no styles, no event handlers — the answer quotes text from
+papers and tool results, which nobody vetted). Then, on the cleaned HTML:
+
+- links to this site lose their scheme and host — the CLI reached the tools at
+  the compose address (http://web:8000/…), which a browser can't open;
+- links to a document open in the right-hand pane (`target=detail`, `embed=1`);
+- `[doc N p.M]` becomes a chip that opens that page of the text, `[fig N]` one that
+  opens the figure; the figures cited are also listed as a strip of thumbnails.
+"""
+from __future__ import annotations
+
+import html
+import json
+import re
+
+import markdown
+import nh3
+from django.conf import settings
+from django.urls import reverse
+
+from library.models import Document, Figure
+
+TAGS = {'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'b', 'i', 'code', 'pre',
+        'blockquote', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'sup', 'sub', 'del'}
+ATTRIBUTES = {'a': {'href', 'title'}, 'th': {'align'}, 'td': {'align'}}
+
+DOC_CITE = re.compile(r'\[doc\s+(\d+)((?:[^\[\]<]{0,60}?))\]')
+FIG_CITE = re.compile(r'\[fig\.?\s+(\d+)\]', re.IGNORECASE)
+PAGE = re.compile(r'p\.?\s*(\d+)')
+HREF = re.compile(r'href="([^"]*)"')
+MAX_FIGURE_STRIP = 60
+
+
+def _prefix() -> str:
+    return settings.FORCE_SCRIPT_NAME or ''
+
+
+def _local(href: str) -> str:
+    """An absolute link to one of our own pages, as a path; anything else unchanged."""
+    m = re.match(r'https?://[^/]+(/.*)$', href)
+    if not m:
+        return href
+    path = m.group(1)
+    p = _prefix()
+    if p and not path.startswith(p + '/'):
+        return href
+    rest = path[len(p):]
+    return path if rest.startswith('/d/') else href
+
+
+def _rewrite_links(markup: str) -> str:
+    def one(m: re.Match) -> str:
+        href = _local(html.unescape(m.group(1)))
+        path = href[len(_prefix()):] if href.startswith(_prefix() + '/') else ''
+        attrs = f'href="{html.escape(href, quote=True)}"'
+        if re.match(r'^/d/[0-9a-f]{64}$', path):
+            attrs = f'href="{html.escape(href + "?embed=1", quote=True)}" target="detail"'
+        elif path.startswith('/d/'):
+            attrs += ' target="detail"'
+        else:
+            attrs += ' target="_blank" rel="noopener"'
+        return attrs
+    return HREF.sub(one, markup)
+
+
+def _cited(answer: str) -> tuple[dict[int, str], dict[int, Figure]]:
+    doc_ids = {int(m.group(1)) for m in DOC_CITE.finditer(answer)}
+    fig_ids = {int(m.group(1)) for m in FIG_CITE.finditer(answer)}
+    docs = dict(Document.objects.filter(pk__in=doc_ids).values_list('pk', 'sha256'))
+    figs = {f.pk: f for f in Figure.objects.filter(pk__in=fig_ids).select_related('document')}
+    return docs, figs
+
+
+def figure_url(fig: Figure) -> str:
+    return reverse('web-figure', args=[fig.document.sha256, fig.page, *json.loads(fig.bbox_page_1000)])
+
+
+def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
+    base = reverse('web-document', args=['SHA'])
+
+    def doc_chip(m: re.Match) -> str:
+        sha = docs.get(int(m.group(1)))
+        label = html.unescape(m.group(0))
+        if not sha:
+            return m.group(0)
+        page = PAGE.search(m.group(2) or '')
+        href = base.replace('SHA', sha) + '?embed=1' + (f'&tab=text&at={page.group(1)}' if page else '')
+        return (f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail">'
+                f'{html.escape(label.strip("[]"))}</a>')
+
+    def fig_chip(m: re.Match) -> str:
+        fig = figs.get(int(m.group(1)))
+        if fig is None:
+            return m.group(0)
+        return (f'<a class="cite fig" href="{html.escape(figure_url(fig), quote=True)}" target="detail" '
+                f'data-fig="{fig.pk}">fig {fig.pk}</a>')
+
+    # Only in text, never inside a tag: split on tags and touch the text between them.
+    # Not inside a link, and not inside code.
+    parts = re.split(r'(<[^>]+>)', markup)
+    depth = 0
+    for i, part in enumerate(parts):
+        if part.startswith('<'):
+            if re.match(r'<(a|code|pre)\b', part):
+                depth += 1
+            elif re.match(r'</(a|code|pre)>', part):
+                depth = max(0, depth - 1)
+            continue
+        if not depth:
+            parts[i] = FIG_CITE.sub(fig_chip, DOC_CITE.sub(doc_chip, part))
+    return ''.join(parts)
+
+
+def _strip(figs: dict[int, Figure], order: list[int]) -> str:
+    shown = [figs[i] for i in order if i in figs][:MAX_FIGURE_STRIP]
+    if not shown:
+        return ''
+    cells = []
+    for fig in shown:
+        url = html.escape(figure_url(fig), quote=True)
+        who = html.escape(f'fig {fig.pk} · {(fig.document.title or "")[:60]} p.{fig.page + 1}')
+        cells.append(f'<a class="thumb" href="{url}" target="detail" title="{who}" data-fig="{fig.pk}">'
+                     f'<img loading="lazy" src="{url}" alt="{who}"><span>fig {fig.pk}</span></a>')
+    return '<div class="figstrip">' + ''.join(cells) + '</div>'
+
+
+def answer_html(answer: str) -> str:
+    markup = nh3.clean(markdown.markdown(answer or '', extensions=['tables', 'sane_lists']),
+                       tags=TAGS, attributes=ATTRIBUTES, url_schemes={'http', 'https'},
+                       link_rel=None)
+    markup = _rewrite_links(markup)
+    docs, figs = _cited(answer or '')
+    order = list(dict.fromkeys(int(m.group(1)) for m in FIG_CITE.finditer(answer or '')))
+    return _chips(markup, docs, figs) + _strip(figs, order)

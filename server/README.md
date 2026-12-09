@@ -138,6 +138,32 @@ streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE �
 `figure_entry_fts`(항목 라벨·표본번호·설명)를 0007에서 만들었고 트리거로 따라간다(`passage_fts`와 같은 모양,
 직접 쓰지 말 것). 모델 쪽(Claude Code, `claude -p`, API 러너)과 평가 질문은 [`askpapers/`](askpapers/README.md).
 
+## 조수 — 웹 채팅 (P01 2단계, 0.13.0)
+
+`/ask` — 질문하면 모델이 위 MCP 도구로 라이브러리를 뒤져 출처를 달아 답한다. 모델은 질문마다 고른다: **Claude**(`claude -p`,
+연구실 계정 로그인) 또는 **Codex**(`codex exec`, ChatGPT 로그인). 둘 다 이미지에 들어 있는 CLI다(Dockerfile `clis` 단계, 버전 고정).
+
+- **흐름**: 웹은 질문을 `Turn`(queued)으로 저장만 한다. `assistant` 컨테이너(`manage.py assistant_worker`)가 꺼내 CLI를 돌리고,
+  CLI는 `http://web:8000/mcp`로 도구를 부른다(그래서 `ALLOWED_HOSTS`에 `web`이 늘 있다). 도구 호출은 `TurnEvent`로 남고 페이지가
+  1.5초마다 폴링한다 — 웹 워커는 모델을 기다리지 않는다.
+- **한도**: 질문당 도구 호출 `PMSERVER_ASSISTANT_TOOL_BUDGET`(기본 120). CLI가 `X-PM-Turn` 헤더를 보내면 MCP가 세고, 넘으면
+  "지금 답하라"는 오류를 돌려준다(어느 CLI에서나 같은 방법). 시간 `PMSERVER_ASSISTANT_TIMEOUT`(기본 900초), 동시 실행
+  `PMSERVER_ASSISTANT_CONCURRENCY`(기본 2), 대화당 한 번에 한 질문.
+- **대화**: 앞 질문 4개와 답(각 6,000자까지)을 다음 질문 앞에 붙인다. 취소·대화 지우기는 실행 중인 CLI를 죽인다. 워커가 재시작되면
+  돌던 질문은 실패로 표시된다(이어 돌릴 수 없다).
+- **답 표시**: Markdown → nh3 허용 목록(`assistant/render.py`). `[doc N p.M]`은 오른쪽 패널에 그 쪽 Text를, `[fig N]`은 도판을 연다.
+  인용한 도판은 답 아래에 썸네일로 모인다. CLI가 만든 `http://web:8000/…` 링크는 이 사이트 경로로 바꾼다.
+- **로그인(호스트에서 한 번)**
+  - Claude: 아무 기계에서 연구실 계정으로 `claude setup-token` → `/srv/pmserver/.env.assistant`에
+    `CLAUDE_CODE_OAUTH_TOKEN=…` (chmod 600). 이 파일은 `assistant` 컨테이너만 읽는다(없어도 스택은 뜬다).
+  - Codex: `codex login`한 기계의 `~/.codex/auth.json`을 `${PMSERVER_STORAGE}/data/assistant/codex/auth.json`으로 복사
+    (서비스 사용자 소유, 600). Codex가 토큰을 그 자리에서 갱신한다.
+  - 이 망에서 `chatgpt.com`의 한 주소가 시간 초과라 compose가 `extra_hosts`로 104.18.32.47에 고정한다. Codex가 갑자기 답을 못
+    하면 여기부터 본다.
+- 테스트 단계의 결정이다: 구독 로그인 하나를 여럿이 쓴다. 정식 운영은 API 키(사용자별 사용량·상한)로 옮긴다(P01 결정 절).
+- 환경 변수: `PMSERVER_ASSISTANT_BACKENDS`(기본 `claude,codex`), `PMSERVER_ASSISTANT_CLAUDE_MODEL`(기본 `opus`),
+  `PMSERVER_ASSISTANT_CODEX_MODEL`(기본 비움 = Codex 기본), `PMSERVER_ASSISTANT_MCP_URL`.
+
 ## 웹 화면 (S4)
 
 ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임워크는 쓰지 않는다(`library/pages.py`, `library/templates/library/`).
@@ -151,6 +177,7 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 | `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
 | `/upload` | PDF 하나를 내 Uploads에 올린다(OCR 우선순위 맨 앞) |
 | `/status` | 관리자: 워커 상태, 멈춤 스위치, 단계별 개수, 실패와 [다시] |
+| `/ask[?c=N]` | 조수(웹 채팅). 왼쪽 대화 목록, 가운데 대화, 오른쪽 출처 패널. 위 "조수 — 웹 채팅" 절 |
 
 - Text 탭의 HTML은 OCR 모델이 만든 것이므로 nh3 허용 목록으로 거른다. 스크립트·스타일·이벤트 속성은 빠지고, 그림은 서버 자신의 crop URL만 남는다.
 - 제목의 Zotero 서식(`<i>`·`<b>`·`<sub>`·`<sup>`)은 서식으로 보인다. 나머지 태그는 걷고 글자만 남긴다(`library/templatetags/rich.py`).

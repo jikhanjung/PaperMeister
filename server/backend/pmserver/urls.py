@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import include, path
 
-from assistant import mcp
+from assistant import chat, mcp
 from library import web
 
 from .health import healthz
@@ -14,6 +14,11 @@ urlpatterns = [
     path('sign-out', web.sign_out, name='sign-out'),
     path('api/v1/', include('library.urls')),
     path('mcp', mcp.endpoint, name='mcp'),
+    path('ask', chat.page, name='ask'),
+    path('ask/send', chat.send, name='ask-send'),
+    path('ask/turn/<int:pk>', chat.turn_status, name='ask-turn'),
+    path('ask/turn/<int:pk>/cancel', chat.cancel, name='ask-cancel'),
+    path('ask/c/<int:pk>/delete', chat.delete, name='ask-delete'),
     path('', include('library.web_urls')),
     path('admin/', admin.site.urls),
 ]

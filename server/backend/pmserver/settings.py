@@ -31,8 +31,9 @@ if not SECRET_KEY:
     from django.core.management.utils import get_random_secret_key
     SECRET_KEY = get_random_secret_key()
 
-# localhost is always allowed: /healthz is probed from inside the container.
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', *_env_list('DJANGO_ALLOWED_HOSTS')]
+# localhost is always allowed: /healthz is probed from inside the container. `web` is
+# the compose service name: the assistant container reaches the MCP tools there.
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'web', *_env_list('DJANGO_ALLOWED_HOSTS')]
 CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 
 # Mounted under a sub-path of a shared nginx block (paleoserver: /PaperMeister on
@@ -204,6 +205,19 @@ STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
 }
+
+# The web chat (assistant app, stage 2). The assistant container runs the turns with a
+# model CLI; the CLI reaches the tools at ASSISTANT_MCP_URL (inside compose: the web
+# service directly, past nginx).
+ASSISTANT_MCP_URL = os.environ.get('PMSERVER_ASSISTANT_MCP_URL', 'http://web:8000/mcp')
+ASSISTANT_BACKENDS = _env_list('PMSERVER_ASSISTANT_BACKENDS') or ['claude', 'codex']
+ASSISTANT_CLAUDE_MODEL = os.environ.get('PMSERVER_ASSISTANT_CLAUDE_MODEL', 'opus')
+ASSISTANT_CODEX_MODEL = os.environ.get('PMSERVER_ASSISTANT_CODEX_MODEL', '')   # '' = Codex's own default
+ASSISTANT_CONCURRENCY = int(os.environ.get('PMSERVER_ASSISTANT_CONCURRENCY', '2'))
+ASSISTANT_TIMEOUT = float(os.environ.get('PMSERVER_ASSISTANT_TIMEOUT', '900'))
+# Tool calls one question may make. Claude used 5–40 over the stage 1 questions; Codex
+# once used 587 where Claude used 14.
+ASSISTANT_TOOL_BUDGET = int(os.environ.get('PMSERVER_ASSISTANT_TOOL_BUDGET', '120'))
 
 LOGGING = {
     'version': 1,
