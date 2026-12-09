@@ -45,3 +45,8 @@
 3. 한국어 답에 한자·중국어가 섞인다.
 고친 뒤 Hyolith: 25회·90 s, 원문(Sun 2018, Liu 2020) 근거로 4단계 정리 — 쓸 만하지만 같은 쪽을 겹쳐 읽고 용어 번역이 어색하다.
 러너는 서버의 `exceed_context_size_error`에서 실제 n_ctx를 읽어 맞춘다(기본 32K 가정). ocrserver에 `LLM_PARALLEL=2`(요청당 32K)를 요청했다(12-09, 미적용).
+
+## Codex 백엔드 (`--backend codex`, codex-cli 0.165, ChatGPT 로그인)
+- 이 서버에서는 `chatgpt.com`의 한 주소(172.64.155.209)로 가는 요청이 시간 초과 — 사용자가 `/etc/hosts`에 `104.18.32.47 chatgpt.com`을 넣어 풀었다(주소가 바뀌면 다시 끊길 수 있음).
+- `approval_policy="never"`만으로는 exec가 MCP 호출을 전부 거절한다 → `mcp_servers.papermeister.default_tools_approval_mode="approve"`.
+- 4문항: C02 216 s·587회(`read_pages` 365 — `cited_by` 대신 참고문헌을 직접 읽음, 인용 91편), F01 232 s·119회(도판 39개, `get_figure` 53), R01 93 s·31회, S05 100 s·37회. 인용 전부 도구 결과에 있음(지어낸 것 0). 입력 토큰 32만–75만(대부분 캐시).
