@@ -318,7 +318,7 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                     out = {'content': [{'type': 'text', 'text': str(exc)}], 'isError': True}
             seen.add(key)
             text = _compact(out)
-            log({'type': 'tool', 'name': name, 'input': arguments, 'result': [text[:2000]]})
+            log({'type': 'tool', 'name': name, 'input': arguments, 'result': [text]})
             messages.append({'role': 'tool', 'tool_call_id': tc.get('id', ''), 'content': text})
             picture = next((c for c in out.get('content', []) if c.get('type') == 'image'), None)
             if picture and images:
