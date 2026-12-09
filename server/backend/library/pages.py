@@ -30,6 +30,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from pipeline.models import StageRun, WorkerHeartbeat
 from pipeline.ocr_stage import enqueue, load_json
+from pmserver import admin_gate
 
 from . import blobs, figure_rows, refs
 from .blobs import BlobError, store
@@ -57,8 +58,16 @@ FIGURES_PER_VIEW = 40
 PAUSE_NAME = 'pipeline.stop'      # the worker's pause file (pipeline_worker.PAUSE_NAME)
 
 
+def _reach(request):
+    """The documents a reader may open: those in anyone's list — and, for an admin past
+    the admin password (pmserver.admin_gate), also those no list holds any more."""
+    if request.user.is_staff and admin_gate.unlocked(request):
+        return Document.objects
+    return visible_documents(request.user, ALL)
+
+
 def _visible(request, sha256: str) -> Document:
-    base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+    base = _reach(request)
     doc = base.filter(sha256=sha256.lower()).first()
     if doc is None:
         raise Http404('no such document')
@@ -206,11 +215,10 @@ def search_page(request):
 
 # ── one document ────────────────────────────────────────────────────────────
 
-def refs_page(user, doc) -> dict:
+def refs_page(request, doc) -> dict:
     ids = set(Reference.objects.filter(citing=doc, resolved__isnull=False).values_list('resolved_id', flat=True))
     ids |= set(Reference.objects.filter(resolved=doc).values_list('citing_id', flat=True))
-    base = Document.objects if user.is_staff else visible_documents(user, ALL)
-    visible = set(base.filter(pk__in=ids).values_list('pk', flat=True))
+    visible = set(_reach(request).filter(pk__in=ids).values_list('pk', flat=True))
     return refs.for_document(doc, visible)
 
 
@@ -245,7 +253,7 @@ def document(request, sha256: str):
                 ctx['windows'] = [{'first': w + 1, 'last': min(w + PAGES_PER_VIEW, total), 'on': w == start}
                                   for w in range(0, total, PAGES_PER_VIEW)]
     if tab == 'refs':
-        ctx.update(refs_page(request.user, doc))
+        ctx.update(refs_page(request, doc))
     if tab == 'figs':
         ctx.update(figures_page(doc, request.GET.get('at', '1'), request.GET.get('fig', '')))
     return render(request, 'library/document.html', ctx)

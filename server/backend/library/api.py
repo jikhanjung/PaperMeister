@@ -189,9 +189,9 @@ class DocumentListView(APIView):
 
 class DocumentDetailView(APIView):
     def get(self, request, sha256: str):
-        # Same reach as the "all" list: a Document no live item points at is kept
-        # but shown only to the admin.
-        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        # Same reach as the "all" list, for the admin too: the API takes an ID alone,
+        # so the admin's wider reach (documents no list holds) is the web's, behind its password.
+        base = visible_documents(request.user, ALL)
         doc = base.filter(sha256=sha256.lower()).first()
         if doc is None:
             return Response({'error': 'not_found'}, status=404)
@@ -351,12 +351,12 @@ class DocumentReferencesView(APIView):
     the server where found) and which documents on the server cite it."""
 
     def get(self, request, sha256: str):
-        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        base = visible_documents(request.user, ALL)
         doc = base.filter(sha256=sha256.lower()).first()
         if doc is None:
             return Response({'error': 'not_found'}, status=404)
         from .pages import refs_page
-        page = refs_page(request.user, doc)
+        page = refs_page(request, doc)
 
         def ref(d, linked):
             return {'sha256': d.sha256, 'title': d.title, 'year': d.year} if d is not None and linked else None
@@ -373,7 +373,7 @@ class DocumentFiguresView(APIView):
     entries, and panels (figure-image boxes, with the entry orders each shows)."""
 
     def get(self, request, sha256: str):
-        base = Document.objects if request.user.is_staff else visible_documents(request.user, ALL)
+        base = visible_documents(request.user, ALL)
         doc = base.filter(sha256=sha256.lower()).first()
         if doc is None:
             return Response({'error': 'not_found'}, status=404)

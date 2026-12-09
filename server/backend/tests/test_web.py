@@ -135,7 +135,11 @@ def test_metadata_pdf_and_who_may_see_what(data_dir, web, api):
     assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 404
     alice.is_staff = True
     alice.save()
+    # The admin's wider reach is behind the admin password, and never over the API (an ID alone).
+    assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 404
+    unlock_admin(as_(alice))
     assert as_(alice).get(f'/d/{sha256(orphan)}').status_code == 200
+    assert api('alice').get(f'/api/v1/documents/{sha256(orphan)}').status_code == 404
 
 
 def test_upload_page(data_dir, web):
