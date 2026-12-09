@@ -23,6 +23,7 @@
   header { display: flex; align-items: center; gap: 1.25rem; padding: .6rem 1.25rem; border-bottom: 1px solid var(--line);
            background: var(--panel); position: sticky; top: 0; z-index: 2; }
   header .brand { font-weight: 700; color: var(--text); }
+  header .brand .ver { font-weight: 400; font-size: .72rem; color: var(--muted); margin-left: .3rem; }
   header nav { display: flex; gap: 1rem; }
   header nav a { color: var(--muted); } header nav a.on { color: var(--text); font-weight: 600; }
   header form.q { flex: 1; display: flex; max-width: 34rem; }
@@ -53,7 +54,7 @@
 </head>
 <body{% if embed %} class="embed"{% endif %}>
 {% if not embed %}<header>
-  <a class="brand" href="{% url 'web-library' %}">PaperMeister</a>
+  <a class="brand" href="{% url 'web-library' %}">PaperMeister<span class="ver">{{ pm_version }}</span></a>
   <nav>
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">{% translate "My library" %}</a>
     <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">{% translate "All" %}</a>

@@ -39,9 +39,15 @@
   .fig ol.entries b { color: var(--text); margin-right: .3rem; }
   .fig .spec { color: var(--muted); font-size: .85rem; margin-left: .3rem; }
   .why { font-size: .75rem; margin-right: .25rem; }
+  /* In a pane (embed), the title and the tabs stay in view; anchors land below them. */
+  body.embed .dochead { position: sticky; top: 0; z-index: 3; background: var(--bg); margin: -.6rem -.9rem 1rem; padding: .6rem .9rem 0; }
+  body.embed .dochead h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  body.embed .dochead .tabs { margin-bottom: 0; }
+  html { scroll-padding-top: var(--head-h, 0px); }
 {% endblock %}
 {% block main %}
-<h1>{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="{% translate "Open in a new window" %}">↗</a>{% endif %}</h1>
+<div class="dochead">
+<h1 title="{{ doc.title|default:doc.sha256|plain }}">{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="{% translate "Open in a new window" %}">↗</a>{% endif %}</h1>
 <div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
   <a href="?{{ eq }}tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
@@ -50,6 +56,14 @@
   <a href="?{{ eq }}tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
   <a href="?{{ eq }}tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures</a>
 </div>
+</div>
+{% if embed %}<script>
+(function () {   // the sticky head's height, so a page anchor scrolls to just below it
+  var head = document.querySelector('.dochead');
+  function set() { document.documentElement.style.setProperty('--head-h', (head.offsetHeight + 8) + 'px'); }
+  set(); window.addEventListener('resize', set);
+})();
+</script>{% endif %}
 
 {% if tab == 'figs' %}
   {% if figure_windows %}<div class="windows muted">{% blocktranslate trimmed with n=figure_count %}{{ n }} figures{% endblocktranslate %} ·

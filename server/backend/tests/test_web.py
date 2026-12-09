@@ -258,3 +258,14 @@ def test_the_list_sorts_by_column_and_scrolls_on(data_dir, web, api, monkeypatch
     assert order(sort='year', dir='desc') == ['Alpha', 'beta', 'delta', 'gamma']  # … either way
     page = c.get('/library', {'scope': 'all', 'sort': 'year'}).content.decode()
     assert 'sort=year&dir=desc">연도 ▲' in page and 'sort=title&dir=asc">제목<' in page
+
+
+def test_the_version_shows_and_an_embedded_document_keeps_its_head(data_dir, web, api):
+    from pmserver.version import __version__
+    as_, alice, _bob = web
+    page = as_(alice).get('/library').content.decode()
+    assert f'<span class="ver">{__version__}</span>' in page
+    doc, _ = put_doc(api, 'alice', 'head')
+    page = as_(alice).get(f'/d/{doc.sha256}?embed=1&tab=text').content.decode()
+    assert '<div class="dochead">' in page and "setProperty('--head-h'" in page
+    assert "setProperty('--head-h'" not in as_(alice).get(f'/d/{doc.sha256}').content.decode()   # a whole page has its own header
