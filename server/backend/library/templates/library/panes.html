@@ -39,6 +39,15 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   .detail iframe[hidden] { display: none; }
   .detail .none { padding: 2rem 1.5rem; }
   @media (max-width: 1100px) { .panes { grid-template-columns: var(--w-tree, 13rem) 5px var(--w-list, 1fr) 5px minmax(16rem, 1fr); } }
+  /* The tree folds away (the button at the top of the list; remembered like the widths). */
+  .list .tree-toggle { float: left; margin: .05rem .5rem 0 0; padding: 0 .45rem; font-size: .85rem; line-height: 1.5rem;
+                       color: var(--muted); background: transparent; }
+  .list .tree-toggle:hover { color: var(--text); background: #12304f; }
+  @media (min-width: 801px) {
+    .panes.no-tree { grid-template-columns: 0 0 var(--w-list, minmax(20rem, 1fr)) 5px minmax(20rem, 1.25fr); }
+    .panes.no-tree > .tree, .panes.no-tree > .gutter:first-of-type { visibility: hidden; }
+  }
+  @media (max-width: 800px) { .panes.no-tree > .tree { display: none; } }
   @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .panes > .gutter { display: none; } .detail { height: 80vh; } }
   {% block pane_style %}{% endblock %}
 {% endblock %}
@@ -61,6 +70,7 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   <div class="gutter" data-var="--w-tree" title="끌어서 폭 조절 · 두 번 눌러 되돌리기"></div>
 
   <section class="list">
+  <button class="tree-toggle" type="button" title="트리 접기 (\)" aria-label="트리 접기">◀</button>
   {% block list %}{% endblock %}
   </section>
 
@@ -78,6 +88,19 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
   Object.keys(saved).forEach(function (v) { if (MIN[v]) panes.style.setProperty(v, saved[v] + 'px'); });
   function store() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} }
+  var toggle = panes.querySelector('.tree-toggle');
+  function fold(off) {
+    panes.classList.toggle('no-tree', off);
+    toggle.textContent = off ? '▶' : '◀';
+    toggle.title = (off ? '트리 펴기' : '트리 접기') + ' (\\)';
+    toggle.setAttribute('aria-label', off ? '트리 펴기' : '트리 접기');
+    toggle.setAttribute('aria-expanded', String(!off));
+  }
+  fold(!!saved.noTree);
+  toggle.addEventListener('click', function () { saved.noTree = !saved.noTree; if (!saved.noTree) delete saved.noTree; fold(!!saved.noTree); store(); });
+  document.addEventListener('keydown', function (e) {   // "\\" toggles, outside text fields
+    if (e.key === '\\' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) toggle.click();
+  });
   panes.querySelectorAll('.gutter').forEach(function (g) {
     var v = g.dataset.var, pane = g.previousElementSibling;
     g.addEventListener('pointerdown', function (ev) {
