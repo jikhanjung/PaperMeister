@@ -29,8 +29,11 @@ TAGS = {'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'b'
         'blockquote', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'sup', 'sub', 'del'}
 ATTRIBUTES = {'a': {'href', 'title'}, 'th': {'align'}, 'td': {'align'}}
 
-DOC_CITE = re.compile(r'\[doc\s+(\d+)((?:[^\[\]<]{0,60}?))\]')
-FIG_CITE = re.compile(r'\[fig\.?\s+(\d+)\]', re.IGNORECASE)
+# A bracket may hold several sources: [doc 1777 p.9; doc 1600 p.3], [fig 12, fig 15], [fig 12, 15].
+DOC_CITE = re.compile(r'\[(doc\s+\d+[^\[\]<]{0,300}?)\]')
+DOC_PART = re.compile(r'doc\s+(\d+)(.*?)(?=[;,]?\s*\bdoc\s+\d|$)', re.S)
+FIG_CITE = re.compile(r'\[(figs?\.?\s+\d+(?:\s*[,;]\s*(?:figs?\.?\s+)?\d+)*)\]', re.IGNORECASE)
+NUMBER = re.compile(r'\d+')
 PAGE = re.compile(r'p\.?\s*(\d+)')
 HREF = re.compile(r'href="([^"]*)"')
 CROP = re.compile(r'/d/([0-9a-f]{64})/fig/(\d+)/(\d+)/(\d+)/(\d+)/(\d+)$')
@@ -98,8 +101,8 @@ def _rewrite_links(markup: str) -> str:
 
 
 def _cited(answer: str) -> tuple[dict[int, str], dict[int, Figure]]:
-    doc_ids = {int(m.group(1)) for m in DOC_CITE.finditer(answer)}
-    fig_ids = {int(m.group(1)) for m in FIG_CITE.finditer(answer)}
+    doc_ids = {int(p.group(1)) for m in DOC_CITE.finditer(answer) for p in DOC_PART.finditer(m.group(1))}
+    fig_ids = {int(n) for m in FIG_CITE.finditer(answer) for n in NUMBER.findall(m.group(1))}
     docs = dict(Document.objects.filter(pk__in=doc_ids).values_list('pk', 'sha256'))
     figs = {f.pk: f for f in Figure.objects.filter(pk__in=fig_ids).select_related('document')}
     return docs, figs
@@ -112,24 +115,29 @@ def figure_url(fig: Figure) -> str:
 def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
     base = reverse('web-document', args=['SHA'])
 
-    def doc_chip(m: re.Match) -> str:
-        sha = docs.get(int(m.group(1)))
-        label = html.unescape(m.group(0))
+    def one_doc(p: re.Match) -> str:
+        label = html.unescape(p.group(0)).strip(' ;,')
+        sha = docs.get(int(p.group(1)))
         if not sha:
-            return m.group(0)
-        page = PAGE.search(m.group(2) or '')
+            return html.escape(f'[{label}]')
+        page = PAGE.search(p.group(2) or '')
         # The Text tab shows the window of pages holding `at`; the anchor scrolls to the page itself.
         href = base.replace('SHA', sha) + '?embed=1' + (
             f'&tab=text&at={page.group(1)}#pm-page-{max(0, int(page.group(1)) - 1)}' if page else '')
-        return (f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail">'
-                f'{html.escape(label.strip("[]"))}</a>')
+        return f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail">{html.escape(label)}</a>'
+
+    def doc_chip(m: re.Match) -> str:     # one chip per document in the bracket
+        if not any(int(p.group(1)) in docs for p in DOC_PART.finditer(m.group(1))):
+            return m.group(0)
+        return ' '.join(one_doc(p) for p in DOC_PART.finditer(m.group(1)))
 
     def fig_chip(m: re.Match) -> str:
-        fig = figs.get(int(m.group(1)))
-        if fig is None:
+        ids = [int(n) for n in NUMBER.findall(m.group(1))]
+        if not any(i in figs for i in ids):
             return m.group(0)
-        return (f'<a class="cite fig" href="{html.escape(figure_view(fig), quote=True)}" target="detail" '
-                f'data-fig="{fig.pk}">fig {fig.pk}</a>')
+        return ' '.join(
+            f'<a class="cite fig" href="{html.escape(figure_view(figs[i]), quote=True)}" target="detail" '
+            f'data-fig="{i}">fig {i}</a>' if i in figs else f'[fig {i}]' for i in ids)
 
     # Only in text, never inside a tag: split on tags and touch the text between them.
     # Not inside a link, and not inside code.
@@ -167,5 +175,5 @@ def answer_html(answer: str) -> str:
                        link_rel=None)
     markup = _rewrite_links(markup)
     docs, figs = _cited(answer or '')
-    order = list(dict.fromkeys(int(m.group(1)) for m in FIG_CITE.finditer(answer or '')))
+    order = list(dict.fromkeys(int(n) for m in FIG_CITE.finditer(answer or '') for n in NUMBER.findall(m.group(1))))
     return _chips(markup, docs, figs) + _strip(figs, order)

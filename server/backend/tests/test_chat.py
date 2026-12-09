@@ -222,3 +222,16 @@ def test_render_leaves_unknown_citations_and_links_in_code_alone(db):
     html = render.answer_html('[doc 999999 p.1] and `[doc 1]` and [fig 424242]')
     assert '[doc 999999 p.1]' in html and 'class="cite"' not in html and 'figstrip' not in html
     assert TurnEvent.objects.count() == 0
+
+
+def test_a_bracket_of_several_sources_makes_a_chip_each(data_dir, users, api):
+    a = add_doc(api, 'alice', 'one', [PAGE_1])
+    b = add_doc(api, 'alice', 'two', [PAGE_1, PAGE_1])
+    f1, f2 = add_figure(a, 'x'), add_figure(b, 'y', name='Fig. 2')
+    html = render.answer_html(f'see [doc {a.pk} p.1; doc {b.pk} p.2] and [doc {a.pk}, doc 999999 p.3] '
+                              f'and [fig {f1.pk}, fig {f2.pk}] and [fig {f1.pk}, {f2.pk}]')
+    assert f'at=1#pm-page-0" target="detail">doc {a.pk} p.1</a> <a class="cite"' in html
+    assert f'at=2#pm-page-1" target="detail">doc {b.pk} p.2</a>' in html
+    assert '[doc 999999 p.3]' in html                    # unknown: plain text beside the known chip
+    assert html.count(f'data-fig="{f2.pk}">fig {f2.pk}</a>') == 2
+    assert html.count('class="thumb"') == 2
