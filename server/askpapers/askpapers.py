@@ -7,6 +7,8 @@ on them, two ways:
   --backend claude   `claude -p` with the server as its only MCP server and no built-in
                      tools (Claude Code's own harness; a Claude subscription's usage)
   --backend api      the Messages API in a tool loop here (ANTHROPIC_API_KEY; billed per token)
+  --backend qwen     ocrserver's local LLM (OpenAI-compatible /llm, free). A 16K context:
+                     tool results are cut short and old ones folded away; no images
 
     askpapers.py "Redlichia 도판을 모아 보여줘"
     askpapers.py --backend api --model claude-opus-5-5 "…"
@@ -32,7 +34,15 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_SERVER = os.environ.get('PAPERMEISTER_URL', 'http://172.16.116.98/PaperMeister')
 SYSTEM = (HERE / 'system_prompt.md').read_text(encoding='utf-8')
 API_URL = 'https://api.anthropic.com/v1/messages'
-DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5'}
+DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen'}
+QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/completions')
+QWEN_CONTEXT = 16384
+QWEN_ANSWER_TOKENS = 3000
+QWEN_RESULT_CHARS = 5000        # one tool result as the model sees it
+QWEN_NOTE = '''
+Your context window is small (16K tokens). Ask for few results at a time (limit 5-10), read at most
+2-3 pages per read_pages call (max_chars 5000), and do not repeat a search you have already made.
+Earlier tool results may be folded away to make room: note what you need from a result when you get it.'''
 MAX_TURNS = 40
 
 
@@ -132,6 +142,98 @@ def ask_api(question: str, lib: Library, model: str, log) -> dict:
     return {'answer': '(stopped: too many turns)', 'tool_calls': calls, 'usage': usage}
 
 
+# ── backend: ocrserver Qwen (OpenAI-compatible) ─────────────────────────────
+
+def _post_json(url: str, body: dict, timeout: int = 600) -> dict:
+    if not url.startswith(('http://', 'https://')):
+        raise SystemExit(f'not an http(s) URL: {url!r}')
+    req = urllib.request.Request(url, json.dumps(body).encode(),  # noqa: S310 — checked above
+                                 {'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+            return json.load(r)
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f'{url}: {exc.code} {exc.read()[:500]!r}') from None
+
+
+def _compact(result: dict) -> str:
+    """A tool result for a 16K model: text only, document URLs dropped, cut at QWEN_RESULT_CHARS."""
+    text = ' '.join(c['text'] for c in result.get('content', []) if c['type'] == 'text')
+    try:
+        data = json.loads(text)
+
+        def strip(o):
+            if isinstance(o, dict):
+                return {k: strip(v) for k, v in o.items() if k != 'url'}
+            if isinstance(o, list):
+                return [strip(v) for v in o]
+            return o
+        text = json.dumps(strip(data), ensure_ascii=False)
+    except ValueError:
+        pass
+    if len(text) > QWEN_RESULT_CHARS:
+        text = text[:QWEN_RESULT_CHARS] + ' …[cut: ask for fewer results or fewer pages]'
+    return text
+
+
+def _fold(messages: list, prompt_tokens: int) -> None:
+    """Fold the oldest tool results until the next prompt should fit (≈ 3 chars a token)."""
+    budget = QWEN_CONTEXT - QWEN_ANSWER_TOKENS - 1000
+    over = prompt_tokens - budget
+    for m in messages:
+        if over <= 0:
+            break
+        if m['role'] == 'tool' and not m['content'].startswith('[folded'):
+            over -= len(m['content']) // 3
+            m['content'] = '[folded: an earlier result, removed to make room]'
+
+
+def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> dict:
+    tools = [{'type': 'function', 'function': {'name': t['name'], 'description': t['description'],
+                                               'parameters': t['inputSchema']}}
+             for t in lib.tools]
+    messages: list = [{'role': 'system', 'content': SYSTEM + QWEN_NOTE}, {'role': 'user', 'content': question}]
+    usage: dict = {}
+    calls, last_prompt = 0, 0
+    for _ in range(MAX_TURNS):
+        _fold(messages, last_prompt + sum(len(m['content'] or '') // 3 for m in messages[-3:]))
+        resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'tools': tools,
+                                     'max_tokens': QWEN_ANSWER_TOKENS, 'temperature': 0.3,
+                                     'chat_template_kwargs': {'enable_thinking': thinking}})
+        u = resp.get('usage') or {}
+        last_prompt = u.get('prompt_tokens', last_prompt)
+        for k in ('prompt_tokens', 'completion_tokens'):
+            usage[k] = usage.get(k, 0) + u.get(k, 0)
+        msg = resp['choices'][0]['message']
+        tool_calls = msg.get('tool_calls') or []
+        messages.append({'role': 'assistant', 'content': msg.get('content') or '',
+                         **({'tool_calls': tool_calls} if tool_calls else {})})
+        log({'type': 'assistant', 'content': msg.get('content'), 'tool_calls': tool_calls,
+             'prompt_tokens': u.get('prompt_tokens')})
+        if not tool_calls:
+            return {'answer': msg.get('content') or '', 'tool_calls': calls, 'usage': usage}
+        for tc in tool_calls:
+            calls += 1
+            name = tc['function']['name']
+            try:
+                arguments = json.loads(tc['function'].get('arguments') or '{}')
+            except ValueError:
+                arguments = None
+            if name == 'get_figure' and isinstance(arguments, dict):
+                arguments['include_image'] = False          # text-only model
+            if arguments is None:
+                out = {'content': [{'type': 'text', 'text': 'arguments were not valid JSON'}], 'isError': True}
+            else:
+                try:
+                    out = lib.call(name, arguments)
+                except RuntimeError as exc:
+                    out = {'content': [{'type': 'text', 'text': str(exc)}], 'isError': True}
+            text = _compact(out)
+            log({'type': 'tool', 'name': name, 'input': arguments, 'result': [text[:2000]]})
+            messages.append({'role': 'tool', 'tool_call_id': tc.get('id', ''), 'content': text})
+    return {'answer': '(stopped: too many turns)', 'tool_calls': calls, 'usage': usage}
+
+
 # ── backend: claude -p ──────────────────────────────────────────────────────
 
 def ask_claude(question: str, server: str, user: str, model: str, log) -> dict:
@@ -190,6 +292,8 @@ def run_one(question: str, args, lib: Library | None, transcript: Path | None) -
     try:
         if args.backend == 'api':
             out = ask_api(question, lib, args.model, log)
+        elif args.backend == 'qwen':
+            out = ask_qwen(question, lib, args.model, args.thinking, log)
         else:
             out = ask_claude(question, args.server, args.user, args.model, log)
     finally:
@@ -202,7 +306,8 @@ def run_one(question: str, args, lib: Library | None, transcript: Path | None) -
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('question', nargs='?')
-    ap.add_argument('--backend', choices=('claude', 'api'), default='claude')
+    ap.add_argument('--backend', choices=('claude', 'api', 'qwen'), default='claude')
+    ap.add_argument('--thinking', action='store_true', help='qwen: let the model think first (slower)')
     ap.add_argument('--model', help='default: opus (claude) / claude-opus-5-5 (api)')
     ap.add_argument('--server', default=DEFAULT_SERVER, help='PaperMeister server (env PAPERMEISTER_URL)')
     ap.add_argument('--user', default=os.environ.get('PAPERMEISTER_USER', ''),
@@ -215,7 +320,7 @@ def main() -> None:
     if not args.user:
         ap.error('--user (or PAPERMEISTER_USER) is required')
     args.model = args.model or DEFAULT_MODEL[args.backend]
-    lib = Library(args.server, args.user) if args.backend == 'api' else None
+    lib = Library(args.server, args.user) if args.backend in ('api', 'qwen') else None
 
     if not args.eval:
         if not args.question:
