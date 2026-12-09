@@ -6,10 +6,15 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 {% block style %}
   /* Three panes, as the desktop app: collections · list · the selected document. Each scrolls on its own. */
   main { padding: 0; }
-  .panes { display: grid; grid-template-columns: 16rem minmax(20rem, 1fr) minmax(26rem, 1.25fr);
-           height: calc(100vh - 3.4rem); }
+  /* Widths: drag the gutters (remembered in this browser; double-click resets). */
+  .panes { display: grid; height: calc(100vh - 3.4rem);
+           grid-template-columns: var(--w-tree, 16rem) 5px var(--w-list, minmax(20rem, 1fr)) 5px minmax(20rem, 1.25fr); }
   .panes > * { overflow: auto; min-width: 0; }
-  .tree { font-size: .9rem; padding: .6rem .5rem 2rem .8rem; border-right: 1px solid var(--line); background: var(--panel); }
+  .panes > .gutter { overflow: hidden; cursor: col-resize; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+  .panes > .gutter:hover, .panes.dragging > .gutter.on { background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat; }
+  .panes.dragging { cursor: col-resize; user-select: none; }
+  .panes.dragging iframe { pointer-events: none; }   /* else the document swallows the drag */
+  .tree { font-size: .9rem; padding: .6rem .5rem 2rem .8rem; background: var(--panel); }
   .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
   .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a.on { background: #12304f; }
@@ -21,7 +26,7 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
     color: var(--muted); cursor: pointer; padding: .1rem 0; font-size: .8rem; left: var(--d, 0); }
   .tree details[open] > summary::before { content: '▾'; }
   .tree a.c { margin-left: 1.1em; }
-  .list { padding: .6rem .8rem 2rem; border-right: 1px solid var(--line); }
+  .list { padding: .6rem .8rem 2rem; }
   .list h2 { font-size: 1.05rem; margin: .1rem 0 .6rem; }
   .list td { padding: .35rem .4rem; }
   .list .row { cursor: pointer; }
@@ -33,8 +38,8 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   .detail iframe { border: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
   .detail iframe[hidden] { display: none; }
   .detail .none { padding: 2rem 1.5rem; }
-  @media (max-width: 1100px) { .panes { grid-template-columns: 13rem 1fr 1fr; } }
-  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .detail { height: 80vh; } }
+  @media (max-width: 1100px) { .panes { grid-template-columns: var(--w-tree, 13rem) 5px var(--w-list, 1fr) 5px minmax(16rem, 1fr); } }
+  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .panes > .gutter { display: none; } .detail { height: 80vh; } }
   {% block pane_style %}{% endblock %}
 {% endblock %}
 {% block main %}
@@ -53,16 +58,50 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
       {% endfor %}
     {% endfor %}
   </aside>
+  <div class="gutter" data-var="--w-tree" title="끌어서 폭 조절 · 두 번 눌러 되돌리기"></div>
 
   <section class="list">
   {% block list %}{% endblock %}
   </section>
 
+  <div class="gutter" data-var="--w-list" title="끌어서 폭 조절 · 두 번 눌러 되돌리기"></div>
   <section class="detail">
     <iframe name="detail" title="문서" {% if selected %}src="{% url 'web-document' selected %}?embed=1"{% else %}hidden{% endif %}></iframe>
     <p class="none muted"{% if selected %} hidden{% endif %}>왼쪽 목록에서 문서를 고르면 여기에 Metadata · PDF · Text · References · Figures가 나옵니다.</p>
   </section>
 </div>
+<script>
+(function () {   // pane widths: drag a gutter; kept in localStorage, double-click resets
+  var panes = document.querySelector('.panes'), KEY = 'pm.panes';
+  var MIN = {'--w-tree': 140, '--w-list': 260}, DETAIL_MIN = 320;
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  Object.keys(saved).forEach(function (v) { if (MIN[v]) panes.style.setProperty(v, saved[v] + 'px'); });
+  function store() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {} }
+  panes.querySelectorAll('.gutter').forEach(function (g) {
+    var v = g.dataset.var, pane = g.previousElementSibling;
+    g.addEventListener('pointerdown', function (ev) {
+      ev.preventDefault();
+      g.setPointerCapture(ev.pointerId);
+      var x0 = ev.clientX, w0 = pane.getBoundingClientRect().width;
+      var total = panes.getBoundingClientRect().width;
+      var room = v === '--w-tree' ? total * 0.4      // the list and the document keep the rest
+               : total - pane.previousElementSibling.previousElementSibling.getBoundingClientRect().width - 10 - DETAIL_MIN;
+      panes.classList.add('dragging'); g.classList.add('on');
+      function move(e) {
+        var w = Math.round(Math.max(MIN[v], Math.min(room, w0 + e.clientX - x0)));
+        panes.style.setProperty(v, w + 'px'); saved[v] = w;
+      }
+      function up() {
+        g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+        panes.classList.remove('dragging'); g.classList.remove('on'); store();
+      }
+      g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+    });
+    g.addEventListener('dblclick', function () { panes.style.removeProperty(v); delete saved[v]; store(); });
+  });
+})();
+</script>
 <script>
 (function () {
   var frame = document.querySelector('.detail iframe'), none = document.querySelector('.detail .none');
