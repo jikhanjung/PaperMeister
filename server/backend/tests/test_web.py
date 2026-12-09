@@ -205,3 +205,13 @@ def test_the_library_is_three_panes_and_the_document_embeds(data_dir, users, api
     assert '<header>' not in embedded and 'class="embed"' in embedded
     assert '<a href="?embed=1&amp;tab=refs" class="">References</a>' in embedded      # tabs stay embedded
     assert '<header>' in client.get(f'/d/{sha}').content.decode()
+
+
+def test_each_tab_shows_only_itself(data_dir, web, api):
+    """The text branch once caught every other tab: Figures and References ended in 'no OCR yet (done)'."""
+    as_, alice, _ = web
+    doc, _ = put_doc(api, 'alice', 'tabs', {'pages': [{'page': 0, 'markdown': STRUCTURED}]})
+    for tab in ('metadata', 'pdf', 'refs', 'figs'):
+        page = as_(alice).get(f'/d/{doc.sha256}?tab={tab}').content.decode()
+        assert '아직 OCR 결과가 없습니다' not in page and 'Systematic palaeontology' not in page, tab
+    assert 'Systematic palaeontology' in as_(alice).get(f'/d/{doc.sha256}?tab=text').content.decode()

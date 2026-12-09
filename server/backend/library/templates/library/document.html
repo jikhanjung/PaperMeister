@@ -143,8 +143,7 @@
         <td>{{ r.source|default:"—" }}</td><td>{{ r.attempts }}</td><td class="small">{{ r.error|default:"" }}</td>
         <td class="small">{{ r.updated_at|date:"Y-m-d H:i" }}</td></tr>
       {% empty %}<tr><td colspan="6" class="muted">아직 없음</td></tr>{% endfor %}
-    </table>
-    <p class="muted small" style="margin:.6rem 0 0">Figures는 다음 단계(S8)에서 들어옵니다.</p></div>
+    </table></div>
   <div class="card"><h3>파일</h3>
     <dl class="kv">
       <dt>sha256</dt><dd class="small">{{ doc.sha256 }}</dd>
@@ -155,7 +154,7 @@
 {% elif tab == 'pdf' %}
   <p class="small"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">새 창으로 열기</a></p>
   <iframe class="pdf" src="{% url 'web-pdf' doc.sha256 %}" title="PDF"></iframe>
-{% else %}
+{% elif tab == 'text' %}
   {% if text_html %}
     {% if not structured %}<p class="muted small">이 문서의 OCR은 예전 형식(마크다운)이라 그림과 구조가 없습니다.</p>{% endif %}
     {% if windows %}<p class="small windows">쪽: {% for w in windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=text&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
