@@ -37,8 +37,16 @@ from .blobs import BlobError, store
 from .display import format_creators
 from .documents import add_upload, document_for
 from .models import Collection, Document, Item, ItemFile, Reference, Source, Stage
-from .queries import ALL, MINE, my_item_files, visible_documents
-from .search import search, subtree_ids
+from .queries import (
+    ALL,
+    MINE,
+    hidden_collection_ids,
+    my_item_files,
+    peer_ids,
+    visible_collections,
+    visible_documents,
+)
+from .search import collection_documents, search, shown_subtree, subtree_ids
 from .text_view import (
     PAGES_PER_VIEW,
     document_html,
@@ -74,27 +82,31 @@ def _visible(request, sha256: str) -> Document:
     return doc
 
 
-def _tree(user, selected: Collection | None = None) -> list[dict]:
-    """My sources, each with its live collections depth-first, by name. Each entry says
-    whether it has children (a foldable <details>), whether it starts open (on the way
-    to the selected collection) and how many <details> close after it."""
+def _tree(sources, selected: Collection | None = None, hidden: frozenset = frozenset()) -> list[dict]:
+    """These sources, each with its live collections depth-first, by name — leaving out
+    `hidden` ones (a group member's private collections). Each entry says whether it has
+    children (a foldable <details>), whether it starts open (on the way to the selected
+    collection), whether it is private (itself or under a private one) and how many
+    <details> close after it."""
     open_ids: set = set()
     c = selected
     while c is not None:
         open_ids.add(c.pk)
         c = c.parent
     out = []
-    for source in Source.objects.filter(user=user).order_by('kind', 'name'):
-        colls = list(Collection.objects.filter(source=source, removed_at__isnull=True).order_by('name'))
+    for source in sources:
+        colls = [c for c in Collection.objects.filter(source=source, removed_at__isnull=True).order_by('name')
+                 if c.pk not in hidden]
+        private = hidden_collection_ids([source.user_id])
         children: dict = {}
         for c in colls:
             children.setdefault(c.parent_id, []).append(c)
         flat: list = []
 
-        def walk(parent_id, depth, children=children, flat=flat):
+        def walk(parent_id, depth, children=children, flat=flat, private=private):
             for c in children.get(parent_id, []):
                 flat.append({'collection': c, 'depth': depth, 'branch': c.pk in children,
-                             'open': c.pk in open_ids})
+                             'open': c.pk in open_ids, 'private': c.pk in private})
                 walk(c.pk, depth + 1)
         walk(None, 0)
         for i, e in enumerate(flat):
@@ -104,14 +116,34 @@ def _tree(user, selected: Collection | None = None) -> list[dict]:
     return out
 
 
+def _shared_tree(user, selected: Collection | None = None) -> list[dict]:
+    """My groups' sources and their collections, private ones left out."""
+    peers = peer_ids(user)
+    sources = Source.objects.filter(user_id__in=peers).select_related('user').order_by('user__username', 'kind', 'name')
+    return _tree(sources, selected, frozenset(hidden_collection_ids(peers)))
+
+
 def _my_collection(request) -> Collection | None:
+    """The selected collection: one of mine, or (in "all") one my groups share."""
     cid = request.GET.get('collection', '')
     if not cid:
         return None
-    c = Collection.objects.filter(pk=cid if cid.isdigit() else 0, source__user=request.user).first()
+    c = visible_collections(request.user).filter(pk=cid if cid.isdigit() else 0).select_related('source').first()
+    if c is None:
+        raise Http404('no such collection')
+    return c
+
+
+@login_required
+@require_POST
+def collection_private(request, pk: int):
+    """The owner marks a collection private (only me) or shared with their groups again."""
+    c = Collection.objects.filter(pk=pk, source__user=request.user).first()
     if c is None:
         raise Http404('no such collection of yours')
-    return c
+    c.private = request.POST.get('private') == '1'
+    c.save(update_fields=['private'])
+    return redirect(reverse('web-library') + f'?scope=mine&collection={c.pk}')
 
 
 # ── list ────────────────────────────────────────────────────────────────────
@@ -121,11 +153,14 @@ def _my_collection(request) -> Collection | None:
 def library(request):
     scope = request.GET.get('scope', MINE)
     scope = scope if scope in (ALL, MINE) else MINE
-    collection = _my_collection(request) if scope == MINE else None
+    collection = _my_collection(request)
+    if collection is not None and scope == MINE and collection.source.user_id != request.user.id:
+        scope = ALL                       # a group member's collection lists documents, not my items
     source_id = request.GET.get('source', '')
     selected = request.GET.get('d', '').lower()
     ctx = {'scope': scope, 'section': scope, 'collection': collection,
-           'tree': _tree(request.user, collection),
+           'tree': _tree(Source.objects.filter(user=request.user).order_by('kind', 'name'), collection),
+           'shared_tree': _shared_tree(request.user, collection),
            'selected': selected if SHA256_RE.fullmatch(selected) else ''}
 
     sort = request.GET.get('sort', 'title')
@@ -143,6 +178,7 @@ def library(request):
         items = Item.objects.live().filter(source__user=request.user)
         if collection is not None:
             items = items.filter(collections__in=subtree_ids(collection)).distinct()
+            ctx['private_from'] = _private_ancestor(collection)
         elif source_id.isdigit():
             items = items.filter(source_id=int(source_id))
             ctx['source_id'] = int(source_id)
@@ -156,13 +192,26 @@ def library(request):
         ctx['rows'] = [{'item': it, 'creators': format_creators(it.creators_json),
                         'docs': [f.document for f in it.files.all() if f.document]} for it in page]
     else:
-        docs = _sorted(visible_documents(request.user, ALL), sort, direction)
+        docs = visible_documents(request.user, ALL)
+        if collection is not None:
+            docs = docs.filter(pk__in=collection_documents(collection, shown_subtree(request.user, collection)))
+        docs = _sorted(docs, sort, direction)
         page = Paginator(docs, PAGE_SIZE).get_page(request.GET.get('page'))
         ctx['documents'] = page
     ctx['page'] = page
     if request.GET.get('part'):          # endless scrolling asks for the next rows only
         return render(request, 'library/_rows.html', ctx)
     return render(request, 'library/list.html', ctx)
+
+
+def _private_ancestor(collection: Collection) -> Collection | None:
+    """The collection itself if private, else the nearest private one above it."""
+    c = collection
+    while c is not None:
+        if c.private:
+            return c
+        c = c.parent
+    return None
 
 
 def _sorted(qs, field, direction):
@@ -192,7 +241,10 @@ def search_page(request):
     if q:
         # Endless scrolling asks again for each 50; a common word takes seconds, so the ranked
         # list is kept a while (a file cache the gunicorn workers share).
-        key = 'search:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk)).encode()).hexdigest()
+        # Who I share with and what they keep private are part of the key: a change shows at once.
+        peers = sorted(peer_ids(request.user))
+        sharing = (peers, sorted(hidden_collection_ids(peers)))
+        key = 'search:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk, sharing)).encode()).hexdigest()
         cached = cache.get(key)
         if cached is None:
             started = time.monotonic()
@@ -210,7 +262,8 @@ def search_page(request):
     return render(request, 'library/search.html', {
         'q': q, 'scope': scope, 'section': scope, 'collection': collection, 'results': hits,
         'page': page, 'total': len(results), 'capped': len(results) >= SEARCH_CAP, 'took': took,
-        'tree': _tree(request.user, collection), 'selected': selected if SHA256_RE.fullmatch(selected) else ''})
+        'tree': _tree(Source.objects.filter(user=request.user).order_by('kind', 'name'), collection),
+        'shared_tree': _shared_tree(request.user, collection), 'selected': selected if SHA256_RE.fullmatch(selected) else ''})
 
 
 # ── one document ────────────────────────────────────────────────────────────

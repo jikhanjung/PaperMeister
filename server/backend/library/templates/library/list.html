@@ -13,10 +13,19 @@
   table.docs th a.sort { color: var(--muted); display: block; } table.docs th a.sort:hover { color: var(--text); text-decoration: none; }
   table.docs th a.sort.on { color: var(--text); }
   table.docs tr.more td { text-align: center; padding: .8rem; }
+  .privacy { font-size: .85rem; margin: -.2rem 0 .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 {% endblock %}
 {% block list %}
-    <h2>{% if scope == 'all' %}{% translate "All documents" %}{% elif collection %}{{ collection.name }}{% else %}{% translate "My library" %}{% endif %}
+    <h2>{% if collection %}{{ collection.name }}{% if collection.source.user != user %} <span class="muted small">· {{ collection.source.user.get_full_name|default:collection.source.user.username }}</span>{% endif %}{% elif scope == 'all' %}{% translate "All documents" %}{% else %}{% translate "My library" %}{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
+    {% if collection and collection.source.user == user %}
+    <form class="privacy" method="post" action="{% url 'web-collection-private' collection.pk %}">{% csrf_token %}
+      {% if collection.private %}<input type="hidden" name="private" value="0">
+        <span>🔒 {% translate "Private: only you see this collection and those under it." %}</span> <button type="submit" class="small">{% translate "Share with my groups" %}</button>
+      {% elif private_from %}<span class="muted">🔒 {% blocktranslate trimmed with name=private_from.name %}Private, because “{{ name }}” above it is private.{% endblocktranslate %}</span>
+      {% else %}<input type="hidden" name="private" value="1">
+        <span class="muted">{% translate "Shared with my groups." %}</span> <button type="submit" class="small">{% translate "Make private" %}</button>{% endif %}
+    </form>{% endif %}
     <table class="docs">
       <colgroup><col class="c-t"><col class="c-a"><col class="c-y"></colgroup>
       <thead><tr>{% for key, label in sort_columns %}<th{% if key == 'year' %} class="y"{% endif %}><a class="sort keep{% if key == sort %} on{% endif %}" href="?{{ qs_base }}sort={{ key }}&dir={% if key == sort and dir == 'asc' %}desc{% else %}asc{% endif %}">{{ label }}{% if key == sort %} {% if dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a></th>{% endfor %}</tr></thead>

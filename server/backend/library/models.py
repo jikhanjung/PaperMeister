@@ -97,6 +97,10 @@ class Collection(models.Model):
     # Set when a snapshot no longer has it (gone from Zotero, folder deleted);
     # cleared if it comes back. Rows are not deleted, like items.
     removed_at = models.DateTimeField(null=True, blank=True)
+    # Set by its owner on the web: the items in it, and in every collection under it,
+    # are not shown to the owner's groups (library.queries). The server's own flag:
+    # a snapshot never touches it.
+    private = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['source', 'key'], name='collection_key_per_source')]

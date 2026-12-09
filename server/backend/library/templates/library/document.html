@@ -126,7 +126,7 @@
   <div class="card"><h3>{% blocktranslate trimmed with n=cites|length %}Cites · {{ n }}{% endblocktranslate %}</h3>
     {% if cites %}<ol>{% for c in cites %}
       <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title|rich }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
-        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">{% translate "on the server" %}</a>{% else %}<span class="held badge" title="{% translate "A document no one has in a list" %}">{% translate "on the server (in no list)" %}</span>{% endif %}
+        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">{% translate "on the server" %}</a>{% else %}<span class="held badge" title="{% translate "In no list you can see" %}">{% translate "on the server (not shared with you)" %}</span>{% endif %}
         {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
     {% endfor %}</ol>
     {% else %}<p class="muted">{% if doc.refs_state == 'done' %}{% translate "No reference section." %}{% else %}{% blocktranslate trimmed with state=doc.refs_state %}Not read yet (References {{ state }}).{% endblocktranslate %}{% endif %}</p>{% endif %}

@@ -1,0 +1,85 @@
+"""Groups and private collections (12-09): who sees whose documents."""
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.management import call_command
+
+from assistant import tools
+from library.models import Collection
+from library.queries import visible_collections, visible_documents
+from library.search import search
+
+from .conftest import unlock_admin
+from .test_web import put_doc
+
+
+def _ids(user):
+    return set(visible_documents(user).values_list('sha256', flat=True))
+
+
+def test_groups_share_and_private_collections_dont(data_dir, users, api):
+    alice, bob = users
+    call_command('adduser', 'carol', verbosity=0)
+    carol = get_user_model().objects.get(username='carol')
+    pub, _ = put_doc(api, 'alice', 'pub', collection='Trilobites')
+    sec, _ = put_doc(api, 'alice', 'sec', collection='Drafts')
+    loose, _ = put_doc(api, 'alice', 'loose')
+    mine, _ = put_doc(api, 'carol', 'carol')
+    every = {pub.sha256, sec.sha256, loose.sha256}
+    assert _ids(bob) >= every                               # same group: everything
+    assert _ids(carol) == {mine.sha256}                     # no group: only her own
+    assert not (_ids(alice) & {mine.sha256})
+
+    drafts = Collection.objects.get(name='Drafts')
+    child = Collection.objects.create(source=drafts.source, parent=drafts, key='child', name='Child')
+    Collection.objects.filter(pk=drafts.pk).update(private=True)
+    assert sec.sha256 not in _ids(bob) and {pub.sha256, loose.sha256} <= _ids(bob)
+    assert sec.sha256 in _ids(alice)                        # the owner still sees it
+    assert set(visible_collections(bob).values_list('name', flat=True)) & {'Drafts', 'Child'} == set()
+    assert {'Drafts', 'Child'} <= set(visible_collections(alice).values_list('name', flat=True))
+    assert child.pk not in set(visible_collections(bob).values_list('pk', flat=True))
+
+    # Search and the assistant's tools follow the same rule.
+    assert sec.pk not in {r['document'].pk for r in search(bob, 'sec')}
+    ctx = tools.Context(user=bob, url=lambda p: 'http://x' + p)
+    assert 'Drafts' not in tools.list_collections(ctx)['tree'] and 'Trilobites' in tools.list_collections(ctx)['tree']
+
+    # Carol joins the lab: she sees Alice's shared documents, and Alice sees hers.
+    carol.groups.add(Group.objects.get(name='lab'))
+    assert {pub.sha256, loose.sha256} <= _ids(carol) and sec.sha256 not in _ids(carol)
+    assert mine.sha256 in _ids(alice)
+
+
+def test_the_owner_toggles_private_and_others_see_the_tree(client, data_dir, users, api):
+    alice, bob = users
+    put_doc(api, 'alice', 'pub', collection='Trilobites')
+    coll = Collection.objects.get(name='Trilobites')
+    client.force_login(bob)
+    page = client.get('/library?scope=all').content.decode()
+    assert '내 그룹의 공유' in page and f'collection={coll.pk}' in page
+    assert client.post(f'/collections/{coll.pk}/private', {'private': '1'}).status_code == 404   # not his
+    client.force_login(alice)
+    page = client.get(f'/library?scope=mine&collection={coll.pk}').content.decode()
+    assert '비공개로' in page
+    client.post(f'/collections/{coll.pk}/private', {'private': '1'})
+    coll.refresh_from_db()
+    assert coll.private
+    assert '🔒' in client.get(f'/library?scope=mine&collection={coll.pk}').content.decode()
+    client.force_login(bob)
+    assert f'collection={coll.pk}' not in client.get('/library?scope=all').content.decode()
+
+
+def test_admin_manages_groups(client, users):
+    alice, bob = users
+    alice.is_staff = alice.is_superuser = True
+    alice.save()
+    client.force_login(alice)
+    unlock_admin(client)
+    client.post('/users/groups/add', {'name': 'Paleo'})
+    paleo = Group.objects.get(name='Paleo')
+    client.post('/users/groups/add', {'name': 'paleo'})
+    assert Group.objects.filter(name__iexact='paleo').count() == 1
+    client.post(f'/users/{bob.pk}', {'what': 'groups', 'group': [str(paleo.pk)]})
+    assert list(bob.groups.values_list('name', flat=True)) == ['Paleo']
+    assert 'Paleo · 1' in client.get('/users').content.decode()
+    client.post(f'/users/groups/{paleo.pk}/delete')
+    assert not Group.objects.filter(name='Paleo').exists() and bob.groups.count() == 0

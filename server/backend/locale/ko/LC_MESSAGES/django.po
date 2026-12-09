@@ -42,8 +42,8 @@ msgstr "(본문에 없어 표시 서지에 쓰지 않음)"
 msgid "(the first %(total)s)"
 msgstr "(앞 %(total)s건까지)"
 
-msgid "A document no one has in a list"
-msgstr "아무도 목록에 두지 않은 문서"
+msgid "In no list you can see"
+msgstr "내가 볼 수 있는 어느 목록에도 없는 문서"
 
 msgid "A paper PDF library made searchable — the lab server edition"
 msgstr "논문 PDF 라이브러리를 검색 가능한 지식 기반으로 — 연구실 서버판"
@@ -264,8 +264,8 @@ msgstr "아직 읽지 않았습니다(References %(state)s)."
 msgid "on the server"
 msgstr "서버에 있음"
 
-msgid "on the server (in no list)"
-msgstr "서버에 있음(목록 밖)"
+msgid "on the server (not shared with you)"
+msgstr "서버에 있음(볼 수 없음)"
 
 msgid "One at a time, up to %(max_mb)s MB. An uploaded PDF goes into Uploads in your library and becomes searchable once OCR is done (usually a few minutes). A PDF the server already has is not processed again."
 msgstr "한 번에 하나, %(max_mb)s MB까지. 올린 PDF는 내 라이브러리의 Uploads에 들어가고, OCR이 끝나면(보통 몇 분) 검색됩니다. 같은 PDF가 서버에 이미 있으면 다시 처리하지 않습니다."
@@ -580,3 +580,60 @@ msgstr "관리자 페이지는 비밀번호를 한 번 더 묻습니다. 마지�
 
 msgid "Open"
 msgstr "열기"
+
+msgid "Private: only you see this collection and those under it."
+msgstr "비공개: 이 컬렉션과 그 아래 컬렉션은 나만 봅니다."
+
+msgid "Share with my groups"
+msgstr "내 그룹과 공유"
+
+msgid "Shared with my groups."
+msgstr "내 그룹과 공유 중입니다."
+
+msgid "Make private"
+msgstr "비공개로"
+
+msgid "Private, because “%(name)s” above it is private."
+msgstr "위의 “%(name)s”가 비공개라 이것도 비공개입니다."
+
+msgid "Private: only you see it"
+msgstr "비공개: 나만 봄"
+
+msgid "Shared in my groups"
+msgstr "내 그룹의 공유"
+
+msgid "Groups"
+msgstr "그룹"
+
+msgid "People in a group see each other's documents and collections, except collections their owner made private. Someone in no group sees only their own."
+msgstr "같은 그룹 사람끼리는 서로의 문서와 컬렉션을 봅니다. 주인이 비공개로 한 컬렉션은 빼고요. 그룹이 없는 사람은 자기 것만 봅니다."
+
+msgid "Delete group"
+msgstr "그룹 지우기"
+
+msgid "No groups yet."
+msgstr "아직 그룹이 없습니다."
+
+msgid "New group"
+msgstr "새 그룹"
+
+msgid "Add group"
+msgstr "그룹 추가"
+
+msgid "Delete the group %(name)s?"
+msgstr "%(name)s 그룹을 지울까요?"
+
+msgid "Write a group name."
+msgstr "그룹 이름을 적어 주세요."
+
+msgid "Deleted the group %(name)s; its members no longer share through it."
+msgstr "%(name)s 그룹을 지웠습니다. 그 구성원들은 이제 이 그룹으로 공유하지 않습니다."
+
+msgid "There is already a group %(name)s."
+msgstr "%(name)s 그룹이 이미 있습니다."
+
+msgid "Made the group %(name)s."
+msgstr "%(name)s 그룹을 만들었습니다."
+
+msgid "Saved the groups of %(id)s."
+msgstr "%(id)s의 그룹을 저장했습니다."

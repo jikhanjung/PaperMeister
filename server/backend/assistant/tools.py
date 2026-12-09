@@ -25,7 +25,7 @@ from django.urls import reverse
 
 from library import search as library_search
 from library.models import Collection, Document, Figure, FigureEntry, InfoExtraction, Reference
-from library.queries import visible_documents
+from library.queries import visible_collections, visible_documents
 from library.text_view import figure_crop, page_texts
 from papermeister import ocr_layout
 from papermeister.figure_store import PAGE
@@ -99,11 +99,11 @@ def _brief(ctx: Context, doc: Document) -> dict:
             'year': doc.year, 'journal': doc.journal, 'url': ctx.url(reverse('web-document', args=[doc.sha256]))}
 
 
-def _collection(collection_id) -> Collection | None:
+def _collection(ctx: Context, collection_id) -> Collection | None:
     if collection_id in (None, ''):
         return None
     try:
-        return Collection.objects.get(pk=int(collection_id), removed_at__isnull=True)
+        return visible_collections(ctx.user).select_related('source').get(pk=int(collection_id))
     except (Collection.DoesNotExist, TypeError, ValueError):
         raise ToolError(f'no collection {collection_id!r} (list_collections gives the ids)') from None
 
@@ -125,7 +125,7 @@ def _in_years(doc: Document, year_from, year_to) -> bool:
 def search(ctx: Context, query: str, collection_id=None, year_from=None, year_to=None,
            limit: int = 20) -> dict:
     limit = max(1, min(int(limit or 20), 50))
-    found = library_search.search(ctx.user, query, collection=_collection(collection_id),
+    found = library_search.search(ctx.user, query, collection=_collection(ctx, collection_id),
                                   limit=limit if year_from is None and year_to is None else 1000)
     results = []
     for r in found:
@@ -139,9 +139,10 @@ def search(ctx: Context, query: str, collection_id=None, year_from=None, year_to
     return {'query': query, 'count': len(results), 'results': results}
 
 
-def _collection_paths(doc: Document) -> list[str]:
+def _collection_paths(ctx: Context, doc: Document) -> list[str]:
+    """Where the document sits, in the collections this user may see."""
     paths = set()
-    for c in Collection.objects.filter(items__files__document=doc, removed_at__isnull=True).distinct():
+    for c in visible_collections(ctx.user).filter(items__files__document=doc).distinct():
         names, node = [], c
         while node is not None:
             names.append(node.name)
@@ -177,7 +178,7 @@ def get_document(ctx: Context, doc_id) -> dict:
         'pages': doc.page_count or (len(page_texts(raw)) if raw else None),
         'abstract': clip(info.abstract, 3000) if info else '',
         'language': info.language if info else '',
-        'collections': _collection_paths(doc),
+        'collections': _collection_paths(ctx, doc),
         'figures': Figure.objects.filter(document=doc, dismissed=False).exclude(assembly=PAGE).count(),
         'references': Reference.objects.filter(citing=doc).count(),
         'cited_by_in_library': Reference.objects.filter(resolved=doc).values('citing').distinct().count(),
@@ -261,9 +262,10 @@ def find_figures(ctx: Context, query: str, collection_id=None, year_from=None, y
         entry_ids.setdefault(fid, []).append(eid)
 
     allowed = _visible(ctx)
-    coll = _collection(collection_id)
+    coll = _collection(ctx, collection_id)
     if coll is not None:
-        allowed = allowed.filter(pk__in=library_search.collection_documents(coll))
+        allowed = allowed.filter(pk__in=library_search.collection_documents(
+            coll, library_search.shown_subtree(ctx.user, coll)))
     figs = (Figure.objects.filter(pk__in=list(rank), dismissed=False, document__in=allowed)
             .exclude(assembly=PAGE).select_related('document'))
     figs = [f for f in figs if _in_years(f.document, year_from, year_to)]
@@ -347,7 +349,7 @@ def cited_by(ctx: Context, doc_id, limit: int = 100) -> dict:
 def list_collections(ctx: Context, under=None, depth: int = 2) -> dict:
     """The collection trees as indented text: `id  name  (items)`."""
     depth = max(1, min(int(depth or 2), 6))
-    live = Collection.objects.filter(removed_at__isnull=True).select_related('source', 'source__user')
+    live = visible_collections(ctx.user).select_related('source', 'source__user')
     counts = dict(live.annotate(n=Count('items', filter=Q(items__trashed=False, items__removed_at__isnull=True)))
                   .values_list('pk', 'n'))
     kids: dict = {}
@@ -362,7 +364,7 @@ def list_collections(ctx: Context, under=None, depth: int = 2) -> dict:
                 walk(c.pk, level + 1)
 
     if under not in (None, ''):
-        root = _collection(under)
+        root = _collection(ctx, under)
         lines.append(f'{root.pk}  {root.name}  ({counts.get(root.pk, 0)})')
         walk(root.pk, 1)
     else:

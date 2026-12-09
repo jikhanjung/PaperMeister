@@ -9,26 +9,43 @@
   table.users tr.off td { opacity: .5; }
   table.users form { display: inline; margin: 0; }
   table.users input[name=name] { width: 12rem; }
+  .groups { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .4rem 0 1.4rem; }
+  .groups form { display: inline-flex; gap: .2rem; align-items: center; margin: 0; }
+  .groups button.x { padding: 0 .4rem; }
+  .gsel label { margin-right: .6rem; white-space: nowrap; font-size: .88rem; }
   .add { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 1rem 0 1.6rem; }
 {% endblock %}
 {% block main %}
+<script>document.addEventListener('submit', function (e) { var m = e.target.dataset && e.target.dataset.confirm; if (m && !confirm(m)) e.preventDefault(); });</script>
 <h2>{% translate "Users" %}</h2>
 <form method="post" action="{% url 'admin-lock' %}" style="float:right">{% csrf_token %}<button type="submit" class="small">{% translate "Lock admin pages" %}</button></form>
 {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
 <p class="muted small">{% translate "An ID is all it takes to sign in, so anyone who knows an ID can use it. Nobody is deleted: switching a user off stops their sign-in and keeps their lists and uploads." %}</p>
+<h3 class="muted" style="font-weight:500">{% translate "Groups" %}</h3>
+<p class="muted small">{% translate "People in a group see each other's documents and collections, except collections their owner made private. Someone in no group sees only their own." %}</p>
+<div class="groups">
+  {% for g in groups %}<form method="post" action="{% url 'web-groups-delete' g.pk %}" data-confirm="{% blocktranslate trimmed with name=g.name %}Delete the group {{ name }}?{% endblocktranslate %}">{% csrf_token %}
+    <span class="badge">{{ g.name }} · {{ g.members }}</span><button type="submit" class="small x" title="{% translate "Delete group" %}">×</button></form>
+  {% empty %}<span class="muted small">{% translate "No groups yet." %}</span>{% endfor %}
+  <form method="post" action="{% url 'web-groups-add' %}">{% csrf_token %}<input type="text" name="name" placeholder="{% translate "New group" %}" maxlength="150" required>
+    <button type="submit">{% translate "Add group" %}</button></form>
+</div>
+<h3 class="muted" style="font-weight:500">{% translate "Users" %}</h3>
 <form class="add" method="post" action="{% url 'web-users-add' %}">{% csrf_token %}
   <input type="text" name="user_id" placeholder="{% translate "ID" %}" required maxlength="150" autocomplete="off">
   <input type="text" name="name" placeholder="{% translate "Name (optional)" %}" maxlength="300">
   <button type="submit" class="primary">{% translate "Add user" %}</button>
 </form>
 <table class="users">
-  <tr><th>{% translate "ID" %}</th><th>{% translate "Name" %}</th><th>{% translate "Items" %}</th><th>{% translate "Questions" %}</th>
+  <tr><th>{% translate "ID" %}</th><th>{% translate "Name" %}</th><th>{% translate "Groups" %}</th><th>{% translate "Items" %}</th><th>{% translate "Questions" %}</th>
       <th>{% translate "Last sign-in" %}</th><th>{% translate "Joined" %}</th><th>{% translate "Admin" %}</th><th>{% translate "Sign-in" %}</th></tr>
   {% for u in rows %}
   <tr class="{% if not u.is_active %}off{% endif %}">
     <td><b>{{ u.username }}</b>{% if u == user %} <span class="muted small">({% translate "you" %})</span>{% endif %}</td>
     <td><form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="name">
       <input type="text" name="name" value="{{ u.get_full_name }}" maxlength="300" onchange="this.form.submit()"></form></td>
+    <td><form method="post" action="{% url 'web-users-change' u.pk %}" class="gsel">{% csrf_token %}<input type="hidden" name="what" value="groups">
+      {% for g in groups %}<label><input type="checkbox" name="group" value="{{ g.pk }}"{% if g in u.groups.all %} checked{% endif %} onchange="this.form.submit()"> {{ g.name }}</label>{% empty %}<span class="muted small">—</span>{% endfor %}</form></td>
     <td class="n">{{ u.items }}</td><td class="n">{{ u.questions }}</td>
     <td class="small">{{ u.last_login|date:"Y-m-d H:i"|default:"—" }}</td>
     <td class="small">{{ u.date_joined|date:"Y-m-d" }}</td>

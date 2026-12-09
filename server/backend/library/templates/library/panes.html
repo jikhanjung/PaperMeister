@@ -20,6 +20,8 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a.on { background: #12304f; }
   .tree .top { margin-bottom: .2rem; }
+  .tree .lock { font-size: .7rem; margin-right: .25rem; }
+  .tree .shared-head { margin: 1.4rem 0 .1rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--text); font-size: .82rem; font-weight: 600; }
   /* Collections with sub-collections fold: the triangle toggles, the name opens the collection. */
   .tree summary { list-style: none; position: relative; }
   .tree summary::-webkit-details-marker { display: none; }
@@ -53,6 +55,7 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   {% block pane_style %}{% endblock %}
 {% endblock %}
 {% block main %}
+{% translate "Private: only you see it" as t_private %}
 <div class="panes">
   <aside class="tree">
     <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q %}on{% endif %}">{% translate "All documents" %}</a>
@@ -62,6 +65,17 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
       {% for c in s.collections %}
         {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
         <a href="{% url 'web-library' %}?scope=mine&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
+           class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}{% if c.private %} · {{ t_private }}{% endif %}">{% if c.private %}<span class="lock">🔒</span>{% endif %}{{ c.collection.name }}</a>
+        {% if c.branch %}</summary>{% endif %}
+        {% for _ in c.closes %}</details>{% endfor %}
+      {% endfor %}
+    {% endfor %}
+    {% if shared_tree %}<div class="shared-head">{% translate "Shared in my groups" %}</div>{% endif %}
+    {% for s in shared_tree %}
+      <div class="src">{{ s.source.user.get_full_name|default:s.source.user.username }} · {{ s.source.name }}</div>
+      {% for c in s.collections %}
+        {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
+        <a href="{% url 'web-library' %}?scope=all&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
            class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}">{{ c.collection.name }}</a>
         {% if c.branch %}</summary>{% endif %}
         {% for _ in c.closes %}</details>{% endfor %}

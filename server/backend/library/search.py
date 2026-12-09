@@ -12,7 +12,7 @@ from django.db import connection
 from papermeister.search_rank import query_terms, title_tier
 
 from .models import Collection, Document, ItemFile
-from .queries import visible_documents
+from .queries import ALL, hidden_collection_ids, visible_documents
 
 SNIPPETS_PER_DOCUMENT = 5
 
@@ -27,9 +27,17 @@ def subtree_ids(collection: Collection) -> set[int]:
     return ids
 
 
-def collection_documents(collection: Collection) -> set[int]:
-    """Documents of the live items in this collection and every one under it."""
+def shown_subtree(user, collection: Collection) -> set[int]:
+    """The collection and those under it, less any its owner keeps private from `user`."""
     ids = subtree_ids(collection)
+    if collection.source.user_id != user.id:
+        ids -= hidden_collection_ids([collection.source.user_id])
+    return ids
+
+
+def collection_documents(collection: Collection, ids: set[int] | None = None) -> set[int]:
+    """Documents of the live items in this collection and every one under it (or in `ids`)."""
+    ids = subtree_ids(collection) if ids is None else ids
     return set(ItemFile.objects.filter(item__collections__in=ids, item__trashed=False,
                                        item__removed_at__isnull=True, document__isnull=False)
                .values_list('document_id', flat=True))
@@ -60,8 +68,12 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
     query = (query or '').strip()
     if not query:
         return []
-    allowed = (collection_documents(collection) if collection is not None
-               else set(visible_documents(user, scope).values_list('pk', flat=True)))
+    if collection is None:
+        allowed = set(visible_documents(user, scope).values_list('pk', flat=True))
+    elif collection.source.user_id == user.id:
+        allowed = collection_documents(collection)
+    else:     # a group member's: not what they keep private, and only what I may see
+        allowed = collection_documents(collection, shown_subtree(user, collection)) & set(visible_documents(user, ALL).values_list('pk', flat=True))
     if not allowed:
         return []
     try:

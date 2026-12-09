@@ -37,7 +37,13 @@ def users(db):
     call_command('adduser', 'alice', verbosity=0)
     call_command('adduser', 'bob', verbosity=0)
     User = get_user_model()
-    return User.objects.get(username='alice'), User.objects.get(username='bob')
+    alice, bob = User.objects.get(username='alice'), User.objects.get(username='bob')
+    # One lab: they see each other's documents (library.queries), as everyone did before groups.
+    from django.contrib.auth.models import Group
+    lab = Group.objects.create(name='lab')
+    alice.groups.add(lab)
+    bob.groups.add(lab)
+    return alice, bob
 
 
 @pytest.fixture

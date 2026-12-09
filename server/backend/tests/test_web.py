@@ -56,7 +56,11 @@ def test_my_library_lists_my_items_and_narrows_by_collection(data_dir, web, api)
     assert narrowed.count('href="/d/') == 1 and a.sha256 in narrowed
     everyone = as_(alice).get('/library?scope=all').content.decode()
     assert c.sha256 in everyone and everyone.count('href="/d/') == 3
-    assert as_(bob).get(f'/library?scope=mine&collection={coll}').status_code == 404
+    # Bob shares a group with Alice: her collection lists its documents for him — until she makes it private.
+    shared = as_(bob).get(f'/library?scope=mine&collection={coll}').content.decode()
+    assert shared.count('href="/d/') == 1 and a.sha256 in shared
+    Collection.objects.filter(pk=coll).update(private=True)
+    assert as_(bob).get(f'/library?scope=all&collection={coll}').status_code == 404
 
 
 def test_search_shows_clean_marked_snippets(data_dir, web, api):
