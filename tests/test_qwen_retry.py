@@ -120,3 +120,18 @@ def test_timeout_retries_honor_the_retries_arg(qwen):
     assert qwen([requests.exceptions.Timeout(), _Resp(200, 'refs')],
                 retries=1) == 'refs'
     assert len(qwen.calls) == 2
+
+
+@pytest.mark.unit
+def test_the_served_model_is_the_label(qwen, monkeypatch):
+    """The endpoint is always called "qwen" and ocrserver swaps the model behind
+    it (Qwen3-32B → Qwen4-35B-A3B on 2026-12-08): the label stored with a result
+    is what the answer says, and the constant only until there is an answer."""
+    monkeypatch.setitem(biblio._qwen_served, 'model', '')
+    assert biblio.qwen_model_version('qwen3-32b') == 'qwen3-32b'
+
+    resp = _Resp(200, 'refs')
+    resp.json = lambda: {'model': 'Qwen4-35B-A3B-Q4_K_M',
+                         'choices': [{'message': {'content': 'refs'}}]}
+    assert qwen([resp]) == 'refs'
+    assert biblio.qwen_model_version('qwen3-32b') == 'qwen4-35b-a3b-q4_k_m'

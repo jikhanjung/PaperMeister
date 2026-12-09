@@ -331,10 +331,23 @@ def _wait_for_server(url: str, tag: str, max_wait: int = _REFS_RECOVERY_MAX_WAIT
     return False
 
 
+#: The model name the /llm endpoint last answered with (its response's `model`).
+#: The endpoint is always called as "qwen" and ocrserver swaps what is behind it
+#: (Qwen3-32B → Qwen4-35B-A3B on 2026-12-08), so the label stored with a result
+#: comes from the answer, not from a constant here. Shared by threads: the value
+#: is the same for all of them, and a str assignment is atomic.
+_qwen_served = {'model': ''}
+
+
+def qwen_model_version(fallback: str) -> str:
+    """What the /llm endpoint said it was, lower-cased; `fallback` before any answer."""
+    return _qwen_served['model'].lower() or fallback
+
+
 def _call_qwen(prompt: str, base_url: str, max_tokens: int = 2048,
                read_timeout: int = 180, retries: int = 0, label: str = '',
                server_retries: int = 2) -> str:
-    """Call Qwen3 via OpenAI-compatible API. Returns raw text output.
+    """Call the ocrserver /llm endpoint (OpenAI-compatible). Returns raw text output.
 
     `read_timeout` is the per-attempt read timeout (connect is fixed at 10s).
     `retries` extra attempts on a timeout / connection drop (the server may be
@@ -382,6 +395,8 @@ def _call_qwen(prompt: str, base_url: str, max_tokens: int = 2048,
             logger.error('Qwen %d: %s', resp.status_code, resp.text[:500])
         resp.raise_for_status()
         data = resp.json()
+        if data.get('model'):
+            _qwen_served['model'] = str(data['model'])
         return data['choices'][0]['message']['content'].strip()
     # The loop only breaks out here after an attempt set last_exc; the `or`
     # is a provably-non-None fallback that also satisfies the type checker.
@@ -490,7 +505,7 @@ def extract_biblio_from_pages(
             raise RuntimeError('Qwen base URL not given')
         raw = _call_qwen(prompt, base_url, read_timeout=read_timeout)
         source = 'llm-qwen'
-        model_version = QWEN_BIBLIO_MODEL_VERSION
+        model_version = qwen_model_version(QWEN_BIBLIO_MODEL_VERSION)
     else:
         raw = _call_claude(prompt)
         source = 'llm-sonnet'
@@ -1393,6 +1408,8 @@ def extract_references_from_pages(
 
     if not complete:
         logger.warning('%srefs done: PARTIAL — %s', tag, describe_skips(skipped))
+    if backend == 'qwen':
+        model_version = qwen_model_version(model_version)
     return parsed, source, model_version, complete, skipped
 
 
