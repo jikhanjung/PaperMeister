@@ -252,3 +252,6 @@ def test_citations_read_as_author_year_and_prose_mentions_link(data_dir, users, 
     assert f'class="ref" href="/d/{a.sha256}?embed=1&amp;tab=text&amp;at=9#pm-page-8"' in html
     assert '>Pocock (1964)</a>' in html and '>Dai and Zhang, 2012</a>' in html and '>Myrow et al. (2002)</a>' in html
     assert 'Pocock 1970 is' in html                       # not a paper the answer cites
+    # A reference list entry already written out: the bracket becomes an arrow, not a second citation.
+    entry = render.answer_html(f'- Pocock, K. J. 1964. Estaingia, a new trilobite genus. Palaeontology 7. [doc {a.pk}]')
+    assert 'class="cite go"' in entry and '>↗</a>' in entry and 'Pocock 1964</a>' not in entry

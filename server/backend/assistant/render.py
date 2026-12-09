@@ -160,9 +160,19 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
                 f'title="{html.escape(tip, quote=True)}">{html.escape(label)}</a>')
 
     def doc_chip(m: re.Match) -> str:     # one chip per document in the bracket
-        if not any(int(p.group(1)) in docs for p in DOC_PART.finditer(m.group(1))):
+        found = list(DOC_PART.finditer(m.group(1)))
+        if not any(int(p.group(1)) in docs for p in found):
             return m.group(0)
-        return ' '.join(one_doc(p) for p in DOC_PART.finditer(m.group(1)))
+        if len(found) == 1 and (doc := docs.get(int(found[0].group(1)))) and not (found[0].group(2) or '').strip(' ,;'):
+            # A reference-list entry ending in [doc N]: the reference is already written out, so just an arrow.
+            before = html.unescape(m.string[max(0, m.start() - 400):m.start()])
+            year = re.search(r'\d{4}', doc.year or '')
+            first = next((n for n in (doc.authors or '').split(';') if n.strip()), '')
+            surname = _surname(first) if first else ''
+            if year and year.group() in before and surname and surname.lower() in before.lower():
+                return (f'<a class="cite go" href="{html.escape(base.replace("SHA", doc.sha256) + "?embed=1", quote=True)}" '
+                        f'target="detail" title="{html.escape(f"doc {doc.pk} · {doc.title or ''}"[:300], quote=True)}">↗</a>')
+        return ' '.join(one_doc(p) for p in found)
 
     def fig_chip(m: re.Match) -> str:
         ids = [int(n) for n in NUMBER.findall(m.group(1))]

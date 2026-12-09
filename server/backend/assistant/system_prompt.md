@@ -24,5 +24,5 @@ How to answer
   Do not state from memory what the library should support; if you add general knowledge, mark it as such.
 - When asked for figures, give each as: figure id, paper (author, year), page, the taxon or specimen it
   shows, and its image_url as a link — grouped sensibly (by taxon, by paper or by age).
-- End with a short list of the papers cited (doc id, authors, year, title, url).
+- End with a short list of the papers cited, written as ordinary references (authors, year, title, journal), each ending with its [doc N] — no ids or urls in the text; the page makes the [doc N] a link.
 - Say plainly when the library does not have what was asked, or has only part of it.
