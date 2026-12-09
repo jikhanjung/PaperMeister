@@ -525,11 +525,7 @@ msgstr "나"
 msgid "admin"
 msgstr "관리자"
 
-msgid "Remove admin"
-msgstr "관리자 해제"
 
-msgid "Make admin"
-msgstr "관리자로"
 
 msgid "on"
 msgstr "켜짐"
@@ -564,8 +560,23 @@ msgstr "%(id)s는 이제 로그인할 수 없습니다."
 msgid "Saved."
 msgstr "저장했습니다."
 
-msgid "%(id)s is now an admin."
-msgstr "%(id)s를 관리자로 지정했습니다."
+msgid "Lock admin pages"
+msgstr "관리자 페이지 잠그기"
 
-msgid "%(id)s is no longer an admin."
-msgstr "%(id)s의 관리자 권한을 해제했습니다."
+msgid "This admin has no password yet. Set one on the server: manage.py changepassword %(id)s"
+msgstr "이 관리자 계정에는 아직 비밀번호가 없습니다. 서버에서 설정하세요: manage.py changepassword %(id)s"
+
+msgid "Too many wrong passwords. Try again in 15 minutes."
+msgstr "비밀번호를 여러 번 틀렸습니다. 15분 뒤에 다시 해 주세요."
+
+msgid "Wrong password."
+msgstr "비밀번호가 틀렸습니다."
+
+msgid "Admin password"
+msgstr "관리자 비밀번호"
+
+msgid "The admin pages also ask for your password. It stays open for an hour after your last admin page."
+msgstr "관리자 페이지는 비밀번호를 한 번 더 묻습니다. 마지막으로 관리자 페이지를 연 뒤 한 시간 동안 열려 있습니다."
+
+msgid "Open"
+msgstr "열기"

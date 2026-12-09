@@ -64,7 +64,9 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 ## 사용자와 API (S1)
 
 - **인증은 사용자 ID 하나다**(12-08 결정). API는 모든 요청에 `X-PM-User: <ID>` 헤더, 웹은 `/sign-in`의 ID 폼으로 세션을 연다.
-- **사용자 관리**(0.15.0): 관리자(`is_staff`)는 웹 `/users`에서 사용자를 추가하고, 끄고 켜고(지우지 않는다 — 끄면 로그인·API·MCP가 막히고 열린 세션도 다음 요청에서 끝난다), 관리자로 지정·해제하고, 이름을 고친다. 자기 계정의 켜기·관리자는 여기서 못 바꾼다(잠김 방지). `manage.py adduser`도 그대로 쓴다.
+- **사용자 관리**(0.15): 관리자는 웹 `/users`에서 사용자를 추가하고, 끄고 켜고(지우지 않는다 — 끄면 로그인·API·MCP가 막히고 열린 세션도 다음 요청에서 끝난다), 이름을 고친다. 자기 계정은 끌 수 없다.
+- **관리자는 jikhanjung 하나**(12-09 결정). 웹에서 관리자를 만들거나 해제하지 않는다 — 서버의 `manage.py adduser --admin`뿐.
+- **관리자 페이지 비밀번호**(`pmserver/admin_gate.py`): `/status`·`/users`·`/admin/`은 ID 로그인에 더해 관리자 비밀번호를 한 번 묻고, 마지막 관리자 페이지에서 한 시간 동안 열린다(`/users`의 "잠그기"로 바로 닫음). 5번 틀리면 15분 잠긴다. 비밀번호는 Django 계정 비밀번호다 — 바꾸려면 `docker exec -it pmserver-web-1 python manage.py changepassword jikhanjung`. 그 밖의 화면과 API는 여전히 ID만 받는다.
   등록되지 않았거나 비활성인 ID는 401이다. `/healthz`만 ID 없이 열린다.
 - 등록은 관리자가 한다: `docker compose run --rm web python manage.py adduser <ID> [--name "이름"] [--admin]`.
   `--admin`은 Django admin(`/admin/`)용 비밀번호를 `changepassword <ID>`로 따로 정해야 한다.

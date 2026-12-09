@@ -66,3 +66,13 @@ def _fresh_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+def unlock_admin(client):
+    """Past the admin pages' password (pmserver.admin_gate), as if it had been typed."""
+    import time
+
+    from pmserver import admin_gate
+    session = client.session
+    session[admin_gate.SESSION_KEY] = time.time() + 600
+    session.save()

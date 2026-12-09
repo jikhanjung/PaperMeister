@@ -5,6 +5,7 @@ from django.views.i18n import set_language
 from assistant import chat, mcp
 from library import web
 
+from . import admin_gate
 from .health import healthz
 from .home import home
 
@@ -14,6 +15,8 @@ urlpatterns = [
     path('lang', set_language, name='set-language'),
     path('sign-in', web.sign_in, name='sign-in'),
     path('sign-out', web.sign_out, name='sign-out'),
+    path('admin-unlock', admin_gate.unlock, name='admin-unlock'),
+    path('admin-lock', admin_gate.lock, name='admin-lock'),
     path('api/v1/', include('library.urls')),
     path('mcp', mcp.endpoint, name='mcp'),
     path('ask', chat.page, name='ask'),

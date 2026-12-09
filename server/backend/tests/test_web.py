@@ -6,7 +6,7 @@ from library.models import Collection, Document
 from pipeline import ocr_stage
 from pipeline.models import StageRun
 
-from .conftest import make_pdf, sha256
+from .conftest import make_pdf, sha256, unlock_admin
 
 STRUCTURED = ('<div data-bbox="100 80 900 120" data-label="Section-Header"><h1>Systematic palaeontology</h1></div>'
               '<div data-bbox="100 150 900 400" data-label="Text"><p>Agnostus pisiformis is common.</p>'
@@ -157,6 +157,8 @@ def test_the_status_page_is_for_admins_and_pauses_and_retries(data_dir, web, api
     assert as_(bob).get('/status').status_code == 302
     alice.is_staff = True
     alice.save()
+    assert as_(alice).get('/status')['Location'].startswith('/admin-unlock?next=/status')   # the password first
+    unlock_admin(as_(alice))
     page = as_(alice).get('/status').content.decode()
     assert 'boom' in page and 'heartbeat 없음' in page
     as_(alice).post('/status/pause', {'pause': '1'})
