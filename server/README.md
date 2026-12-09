@@ -121,6 +121,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 | `PMSERVER_FIGURE_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | 도판 서버(ocrserver wrapper의 `/figures`) 주소. 비면 Figures 단계가 꺼진다 |
 | `PMSERVER_FIGS_MAX_JOBS` | `2` | 도판 서버에 작업을 내놓은 문서 수. 데스크톱 도판 큐와 시간당 ~10항목을 나눠 쓰므로 작게 둔다 |
+| `PMSERVER_REFS_MAX_JOBS` | `3` | 참고문헌을 동시에 파싱하는 문서 수(데스크톱 `refs_workers`). Qwen을 Info와 함께 쓴다 |
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).

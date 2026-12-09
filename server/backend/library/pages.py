@@ -180,7 +180,7 @@ def search_page(request):
     results, took = [], None
     if q:
         # Endless scrolling asks again for each 50; a common word takes seconds, so the ranked
-        # list is kept a while (per gunicorn worker — a miss only searches again).
+        # list is kept a while (a file cache the gunicorn workers share).
         key = 'search:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk)).encode()).hexdigest()
         cached = cache.get(key)
         if cached is None:

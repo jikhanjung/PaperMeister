@@ -51,10 +51,11 @@ def parse(settings, monkeypatch):
     monkeypatch.setattr(biblio, 'references_server_alive', lambda *a, **k: fake.alive)
     monkeypatch.setattr(refs_stage, 'EXECUTOR', InlineExecutor())
     monkeypatch.setattr(refs, 'SWEEP_EVERY', 0)
-    refs_stage._job.update(run=None, future=None)
+    settings.PMSERVER_REFS_MAX_JOBS = 1
+    refs_stage._jobs.clear()
     refs.reset_cache()
     yield fake
-    refs_stage._job.update(run=None, future=None)
+    refs_stage._jobs.clear()
 
 
 def put(api, user, tag, title='', text='Some body text of the paper. ' * 10):
@@ -166,3 +167,38 @@ def test_sweeps_are_spaced(data_dir, users, api, parse, monkeypatch):
     StageRun.objects.filter(document=held, stage='refs').update(state='done')
     assert refs_stage.run_pass()['swept'] == 0                  # too soon for another
     assert Reference.objects.get(citing=citing, order_index=0).resolved_id is None
+
+
+class HeldExecutor:
+    """Parses that finish only when the test says so — as Qwen does, minutes later."""
+
+    def __init__(self):
+        self.futures = []
+
+    def submit(self, fn, *args):
+        fut = Future()
+        fut.set_running_or_notify_cancel()
+        self.futures.append((fut, fn, args))
+        return fut
+
+    def finish_all(self):
+        for fut, fn, args in self.futures:
+            if not fut.done():
+                fut.set_result(fn(*args))
+
+
+def test_several_papers_are_parsed_at_once(data_dir, users, api, parse, settings, monkeypatch):
+    settings.PMSERVER_REFS_MAX_JOBS = 3
+    held = HeldExecutor()
+    monkeypatch.setattr(refs_stage, 'EXECUTOR', held)
+    docs = [put(api, 'alice', f'm{i}') for i in range(4)]
+    assert refs_stage.run_pass()['started'] == 3 and refs_stage.busy()
+    assert refs_stage.run_pass()['started'] == 0                            # full: none twice, none more
+    started = {fut_args[2][1] for fut_args in held.futures}
+    assert len(started) == 3
+    held.finish_all()
+    counts = refs_stage.run_pass()
+    assert counts['done'] == 3 and counts['started'] == 1                    # the fourth takes a freed place
+    held.finish_all()
+    assert refs_stage.run_pass()['done'] == 1 and not refs_stage.busy()
+    assert {r.state for r in StageRun.objects.filter(stage='refs', document__in=docs)} == {'done'}

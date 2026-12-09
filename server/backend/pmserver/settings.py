@@ -77,6 +77,8 @@ PMSERVER_LLM_URL = (os.environ.get('PMSERVER_LLM_URL') or PMSERVER_OCR_WRAPPER_U
 # with a job out.
 PMSERVER_FIGURE_URL = (os.environ.get('PMSERVER_FIGURE_URL') or PMSERVER_OCR_WRAPPER_URL).rstrip('/')
 PMSERVER_FIGS_MAX_JOBS = int(os.environ.get('PMSERVER_FIGS_MAX_JOBS', '2'))
+#: Papers parsed for references at once — Qwen is shared with Info and the desktop (refs_workers 4).
+PMSERVER_REFS_MAX_JOBS = int(os.environ.get('PMSERVER_REFS_MAX_JOBS', '3'))
 
 #: The worker heartbeat older than this makes /healthz report `degraded`.
 WORKER_STALE_SECONDS = int(os.environ.get('PMSERVER_WORKER_STALE_SECONDS', '120'))
@@ -179,6 +181,10 @@ REST_FRAMEWORK = {
 
 # Multipart uploads spill to disk beside the blobs, so storing them stays on one filesystem.
 FILE_UPLOAD_TEMP_DIR = str(PMSERVER_DATA_DIR / 'tmp')
+
+# Shared by the gunicorn workers (search keeps a ranked list while the reader scrolls).
+CACHES = {'default': {'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+                      'LOCATION': str(PMSERVER_DATA_DIR / 'cache'), 'OPTIONS': {'MAX_ENTRIES': 2000}}}
 
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Seoul'

@@ -2,8 +2,8 @@
 
 Finding the section, splitting it and the LLM parsing are the desktop's
 (papermeister.biblio.extract_references_from_pages). One paper can take minutes
-(a nomenclator has 2,000 entries), so the parse runs on a thread of its own, one
-paper at a time; the worker's main loop keeps beating, OCR and Info keep going,
+(a nomenclator has 2,000 entries), so each parse runs on a thread of its own,
+up to PMSERVER_REFS_MAX_JOBS papers at once (the desktop's refs_workers); the worker's main loop keeps beating, OCR and Info keep going,
 and the database is written only from the main thread — the thread gets the page
 texts and returns entries, as on the desktop (`refs_workers`).
 
@@ -62,7 +62,7 @@ class DaemonExecutor:
 
 
 EXECUTOR = DaemonExecutor()
-_job: dict = {'run': None, 'future': None}
+_jobs: list[dict] = []          # {'run', 'future'} for each parse in flight
 
 
 def enqueue(doc: Document, priority: int = StageRun.SYNC) -> StageRun:
@@ -79,7 +79,7 @@ def configured() -> bool:
 
 
 def busy() -> bool:
-    return _job['future'] is not None
+    return bool(_jobs)
 
 
 def _parse(pages: list, label: str):
@@ -90,21 +90,21 @@ def _parse(pages: list, label: str):
 
 
 def run_pass(now: datetime | None = None) -> dict:
-    """Collect a finished parse; start the next one if none is running; sweep."""
+    """Collect finished parses; start more while there is room; sweep."""
     if not configured():
         return {}
     now = now or timezone.now()
     counts = {'done': 0, 'partial': 0, 'failed': 0, 'started': 0, 'swept': 0}
+    room = max(1, settings.PMSERVER_REFS_MAX_JOBS)
     for _ in range(2):          # collect, start; an executor that finishes at once collects again
-        fut = _job['future']
-        if fut is not None and fut.done():
-            outcome = collect(_job['run'], fut, now)
-            _job.update(run=None, future=None)
+        for job in [j for j in _jobs if j['future'].done()]:
+            _jobs.remove(job)
+            outcome = collect(job['run'], job['future'], now)
             if outcome in counts:
                 counts[outcome] += 1
-        if _job['future'] is None and start(now):
+        while len(_jobs) < room and start(now):
             counts['started'] += 1
-        if _job['future'] is None or not _job['future'].done():
+        if not any(j['future'].done() for j in _jobs):
             break
     counts['swept'] = refs.sweep()
     return counts
@@ -114,6 +114,7 @@ def start(now: datetime) -> bool:
     due = (StageRun.objects.filter(Q(next_check_at__isnull=True) | Q(next_check_at__lte=now),
                                    stage=StageRun.REFS, state=StageRun.PENDING,
                                    document__ocr_state=Stage.DONE)
+           .exclude(id__in=[j['run'].id for j in _jobs])
            .select_related('document').order_by('priority', 'id'))
     for run in due[:5]:
         raw = load_json(run.document)
@@ -121,7 +122,7 @@ def start(now: datetime) -> bool:
         if not any(pages):
             _set(run, StageRun.FAILED, 'no_text: no OCR pages', Stage.FAILED)
             continue
-        _job.update(run=run, future=EXECUTOR.submit(_parse, pages, f'doc {run.document_id}'))
+        _jobs.append({'run': run, 'future': EXECUTOR.submit(_parse, pages, f'doc {run.document_id}')})
         return True
     return False
 
