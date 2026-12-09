@@ -169,7 +169,7 @@
 - **S5 백업·배포 끝**(12-08, [130](./devlog/20261208_130_Server_S5_Backups_And_Deploy.md), 서버 0.6.x):
   - 배포는 이제 `/srv/pmserver/bin/deploy.sh X.Y.Z`(배포 전 사본 → IMAGE_TAG → smoke). 호스트 스크립트는 `server/deploy/host/` → `/srv/pmserver/bin/`에 설치
   - 백업: 매시 :50 검증 사본(`/data/pmserver/db/backup/`), 매일 01:20 NAS(`/nfs/temp-share/PaperMeister/server-backup/`, 세션 지움). `/healthz`가 나이·실패·`INTEGRITY_FAIL` 깃발을 본다
-  - 되살리기 연습 통과. 가이드 cron 시간표에 두 줄을 더했다(12-09, kopri-devdocs). **점검 503**(12-09): 페이지·`deploy.sh` 깃발은 설치됐고, nginx 조각 반영(sudo)이 남았다. limit_req는 미뤘다(내부망 몇 명, pmsync 대량 업로드와 부딪힘)
+  - 되살리기 연습 통과. 가이드 cron 시간표에 두 줄을 더했다(12-09, kopri-devdocs). **점검 503**(12-09): 페이지·`deploy.sh` 깃발·nginx 조각 모두 반영, 두 깃발 다 503 페이지가 뜨는 것 확인(점검 중엔 `/healthz`도 503). limit_req는 미뤘다(내부망 몇 명, pmsync 대량 업로드와 부딪힘)
   - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0)
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
