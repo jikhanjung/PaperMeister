@@ -36,11 +36,14 @@ SYSTEM = (HERE / 'system_prompt.md').read_text(encoding='utf-8')
 API_URL = 'https://api.anthropic.com/v1/messages'
 DEFAULT_MODEL = {'claude': 'opus', 'api': 'claude-opus-5-5', 'qwen': 'qwen'}
 QWEN_URL = os.environ.get('QWEN_URL', 'http://172.16.112.150:8080/llm/v1/chat/completions')
-QWEN_CONTEXT = 16384
+#: Per-request context of the /llm slot; corrected from the server's own error when it differs
+#: (llama.cpp divides LLM_CTX among LLM_PARALLEL slots). Env QWEN_CONTEXT to start elsewhere.
+QWEN_CONTEXT = int(os.environ.get('QWEN_CONTEXT', '32768'))
 QWEN_ANSWER_TOKENS = 3000
 QWEN_RESULT_CHARS = 5000        # one tool result as the model sees it
+QWEN_TOOL_BUDGET = 25           # tool calls; past it the model must answer with what it has
 QWEN_NOTE = '''
-Your context window is small (16K tokens). Ask for few results at a time (limit 5-10), read at most
+Your context window is small (16-32K tokens). Ask for few results at a time (limit 5-10), read at most
 2-3 pages per read_pages call (max_chars 5000), and do not repeat a search you have already made.
 Earlier tool results may be folded away to make room: note what you need from a result when you get it.'''
 MAX_TURNS = 40
@@ -144,6 +147,12 @@ def ask_api(question: str, lib: Library, model: str, log) -> dict:
 
 # ── backend: ocrserver Qwen (OpenAI-compatible) ─────────────────────────────
 
+class ContextExceeded(Exception):
+    def __init__(self, n_ctx: int):
+        super().__init__(n_ctx)
+        self.n_ctx = n_ctx
+
+
 def _post_json(url: str, body: dict, timeout: int = 600) -> dict:
     if not url.startswith(('http://', 'https://')):
         raise SystemExit(f'not an http(s) URL: {url!r}')
@@ -153,7 +162,15 @@ def _post_json(url: str, body: dict, timeout: int = 600) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
             return json.load(r)
     except urllib.error.HTTPError as exc:
-        raise SystemExit(f'{url}: {exc.code} {exc.read()[:500]!r}') from None
+        raw = exc.read()
+        if exc.code == 400:
+            try:
+                err = json.loads(raw)['error']
+            except (ValueError, KeyError, TypeError):
+                err = {}
+            if err.get('type') == 'exceed_context_size_error' and err.get('n_ctx'):
+                raise ContextExceeded(int(err['n_ctx'])) from None
+        raise SystemExit(f'{url}: {exc.code} {raw[:500]!r}') from None
 
 
 def _compact(result: dict) -> str:
@@ -176,9 +193,9 @@ def _compact(result: dict) -> str:
     return text
 
 
-def _fold(messages: list, prompt_tokens: int) -> None:
+def _fold(messages: list, prompt_tokens: int, context: int) -> None:
     """Fold the oldest tool results until the next prompt should fit (≈ 3 chars a token)."""
-    budget = QWEN_CONTEXT - QWEN_ANSWER_TOKENS - 1000
+    budget = context - QWEN_ANSWER_TOKENS - 1000
     over = prompt_tokens - budget
     for m in messages:
         if over <= 0:
@@ -194,12 +211,35 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
              for t in lib.tools]
     messages: list = [{'role': 'system', 'content': SYSTEM + QWEN_NOTE}, {'role': 'user', 'content': question}]
     usage: dict = {}
-    calls, last_prompt = 0, 0
+    calls, last_prompt, context, nudges = 0, 0, QWEN_CONTEXT, 0
+    seen: set = set()
     for _ in range(MAX_TURNS):
-        _fold(messages, last_prompt + sum(len(m['content'] or '') // 3 for m in messages[-3:]))
-        resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'tools': tools,
-                                     'max_tokens': QWEN_ANSWER_TOKENS, 'temperature': 0.3,
-                                     'chat_template_kwargs': {'enable_thinking': thinking}})
+        if calls >= QWEN_TOOL_BUDGET:
+            # Folding makes it forget what it read, and it reads it again, round and round:
+            # a budget, then an answer with no tools on offer.
+            messages.append({'role': 'user', 'content': 'You have used your tool budget. Answer now from '
+                                                       'what you found, citing it; say what you could not check.'})
+            _fold(messages, last_prompt + 1000, context)
+            resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'max_tokens': QWEN_ANSWER_TOKENS,
+                                         'temperature': 0.3, 'chat_template_kwargs': {'enable_thinking': thinking}})
+            text = resp['choices'][0]['message'].get('content') or ''
+            log({'type': 'assistant', 'content': text, 'budget': True})
+            return {'answer': text, 'tool_calls': calls, 'usage': usage}
+        while True:
+            _fold(messages, last_prompt + sum(len(m['content'] or '') // 3 for m in messages[-3:]), context)
+            try:
+                # It answered from memory, with invented [doc N] citations, when left to choose.
+                # 'required' is not enforced by llama.cpp, but it tips the odds; see the nudge below.
+                resp = _post_json(QWEN_URL, {'model': model, 'messages': messages, 'tools': tools,
+                                             'tool_choice': 'required' if calls == 0 else 'auto',
+                                             'max_tokens': QWEN_ANSWER_TOKENS, 'temperature': 0.3,
+                                             'chat_template_kwargs': {'enable_thinking': thinking}})
+                break
+            except ContextExceeded as exc:
+                if exc.n_ctx >= context and last_prompt > context:
+                    raise SystemExit('the conversation no longer fits, even folded') from None
+                context, last_prompt = exc.n_ctx, max(last_prompt, exc.n_ctx)   # fold harder, retry
+                log({'type': 'context', 'n_ctx': context})
         u = resp.get('usage') or {}
         last_prompt = u.get('prompt_tokens', last_prompt)
         for k in ('prompt_tokens', 'completion_tokens'):
@@ -210,6 +250,13 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                          **({'tool_calls': tool_calls} if tool_calls else {})})
         log({'type': 'assistant', 'content': msg.get('content'), 'tool_calls': tool_calls,
              'prompt_tokens': u.get('prompt_tokens')})
+        if not tool_calls and calls == 0 and nudges < 2:
+            # Answered without looking (tool_choice=required is not enforced by llama.cpp):
+            # drop the answer and send it to the library.
+            nudges += 1
+            messages[-1:] = [{'role': 'user', 'content': 'Do not answer from memory. Search the library with '
+                                                       'the tools first, then answer only from what you find.'}]
+            continue
         if not tool_calls:
             return {'answer': msg.get('content') or '', 'tool_calls': calls, 'usage': usage}
         for tc in tool_calls:
@@ -221,13 +268,19 @@ def ask_qwen(question: str, lib: Library, model: str, thinking: bool, log) -> di
                 arguments = None
             if name == 'get_figure' and isinstance(arguments, dict):
                 arguments['include_image'] = False          # text-only model
+            key = json.dumps([name, arguments], sort_keys=True, ensure_ascii=False)
             if arguments is None:
                 out = {'content': [{'type': 'text', 'text': 'arguments were not valid JSON'}], 'isError': True}
+            elif key in seen:
+                out = {'content': [{'type': 'text', 'text': 'You already made exactly this call. Do not repeat '
+                                    'it: use what you noted from it, try something different, or answer.'}],
+                       'isError': True}
             else:
                 try:
                     out = lib.call(name, arguments)
                 except RuntimeError as exc:
                     out = {'content': [{'type': 'text', 'text': str(exc)}], 'isError': True}
+            seen.add(key)
             text = _compact(out)
             log({'type': 'tool', 'name': name, 'input': arguments, 'result': [text[:2000]]})
             messages.append({'role': 'tool', 'tool_call_id': tc.get('id', ''), 'content': text})
