@@ -482,3 +482,90 @@ msgstr "「%(q)s」 %(total)s건"
 
 msgid "All %(n)s figures of this document"
 msgstr "이 문서의 도판 %(n)s개 모두 보기"
+
+msgid "Users"
+msgstr "사용자"
+
+msgid "An ID is all it takes to sign in, so anyone who knows an ID can use it. Nobody is deleted: switching a user off stops their sign-in and keeps their lists and uploads."
+msgstr "ID만으로 들어오므로 ID를 아는 사람은 누구나 그 계정을 쓸 수 있습니다. 사용자는 지우지 않습니다. 끄면 로그인만 막히고 목록과 올린 파일은 남습니다."
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Name (optional)"
+msgstr "이름(선택)"
+
+msgid "Admin"
+msgstr "관리자"
+
+msgid "Add user"
+msgstr "사용자 추가"
+
+msgid "Name"
+msgstr "이름"
+
+msgid "Items"
+msgstr "항목"
+
+msgid "Questions"
+msgstr "질문"
+
+msgid "Last sign-in"
+msgstr "마지막 로그인"
+
+msgid "Joined"
+msgstr "등록일"
+
+msgid "Sign-in"
+msgstr "로그인"
+
+msgid "you"
+msgstr "나"
+
+msgid "admin"
+msgstr "관리자"
+
+msgid "Remove admin"
+msgstr "관리자 해제"
+
+msgid "Make admin"
+msgstr "관리자로"
+
+msgid "on"
+msgstr "켜짐"
+
+msgid "off"
+msgstr "꺼짐"
+
+msgid "Switch off"
+msgstr "끄기"
+
+msgid "Switch on"
+msgstr "켜기"
+
+msgid "You cannot change your own account here."
+msgstr "자기 계정은 여기서 바꿀 수 없습니다."
+
+msgid "An ID is one word, at most %(n)d characters."
+msgstr "ID는 띄어쓰기 없는 한 단어, %(n)d자까지입니다."
+
+msgid "%(id)s is already registered."
+msgstr "%(id)s는 이미 등록되어 있습니다."
+
+msgid "Registered %(id)s."
+msgstr "%(id)s를 등록했습니다."
+
+msgid "%(id)s can sign in again."
+msgstr "%(id)s가 다시 로그인할 수 있습니다."
+
+msgid "%(id)s can no longer sign in."
+msgstr "%(id)s는 이제 로그인할 수 없습니다."
+
+msgid "Saved."
+msgstr "저장했습니다."
+
+msgid "%(id)s is now an admin."
+msgstr "%(id)s를 관리자로 지정했습니다."
+
+msgid "%(id)s is no longer an admin."
+msgstr "%(id)s의 관리자 권한을 해제했습니다."

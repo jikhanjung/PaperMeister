@@ -1,0 +1,46 @@
+{% extends "library/base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Users" %}{% endblock %}
+{% block style %}
+  .msg { padding: .4rem .7rem; border-radius: .35rem; margin: .5rem 0; border: 1px solid var(--line); }
+  .msg.error { color: var(--bad); border-color: #6b3434; } .msg.success { color: var(--ok); border-color: #2f5f45; }
+  table.users td, table.users th { padding: .35rem .7rem; text-align: left; vertical-align: middle; }
+  table.users td.n { text-align: right; }
+  table.users tr.off td { opacity: .5; }
+  table.users form { display: inline; margin: 0; }
+  table.users input[name=name] { width: 12rem; }
+  .add { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 1rem 0 1.6rem; }
+{% endblock %}
+{% block main %}
+<h2>{% translate "Users" %}</h2>
+{% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
+<p class="muted small">{% translate "An ID is all it takes to sign in, so anyone who knows an ID can use it. Nobody is deleted: switching a user off stops their sign-in and keeps their lists and uploads." %}</p>
+<form class="add" method="post" action="{% url 'web-users-add' %}">{% csrf_token %}
+  <input type="text" name="user_id" placeholder="{% translate "ID" %}" required maxlength="150" autocomplete="off">
+  <input type="text" name="name" placeholder="{% translate "Name (optional)" %}" maxlength="300">
+  <label><input type="checkbox" name="admin" value="1"> {% translate "Admin" %}</label>
+  <button type="submit" class="primary">{% translate "Add user" %}</button>
+</form>
+<table class="users">
+  <tr><th>{% translate "ID" %}</th><th>{% translate "Name" %}</th><th>{% translate "Items" %}</th><th>{% translate "Questions" %}</th>
+      <th>{% translate "Last sign-in" %}</th><th>{% translate "Joined" %}</th><th>{% translate "Admin" %}</th><th>{% translate "Sign-in" %}</th></tr>
+  {% for u in rows %}
+  <tr class="{% if not u.is_active %}off{% endif %}">
+    <td><b>{{ u.username }}</b>{% if u == user %} <span class="muted small">({% translate "you" %})</span>{% endif %}</td>
+    <td><form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="name">
+      <input type="text" name="name" value="{{ u.get_full_name }}" maxlength="300" onchange="this.form.submit()"></form></td>
+    <td class="n">{{ u.items }}</td><td class="n">{{ u.questions }}</td>
+    <td class="small">{{ u.last_login|date:"Y-m-d H:i"|default:"—" }}</td>
+    <td class="small">{{ u.date_joined|date:"Y-m-d" }}</td>
+    <td>{% if u.is_staff %}<span class="ok">{% translate "admin" %}</span>{% endif %}
+      {% if u != user %}<form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="admin">
+        <input type="hidden" name="on" value="{% if u.is_staff %}0{% else %}1{% endif %}">
+        <button type="submit" class="small">{% if u.is_staff %}{% translate "Remove admin" %}{% else %}{% translate "Make admin" %}{% endif %}</button></form>{% endif %}</td>
+    <td>{% if u.is_active %}<span class="ok">{% translate "on" %}</span>{% else %}<span class="bad">{% translate "off" %}</span>{% endif %}
+      {% if u != user %}<form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="active">
+        <input type="hidden" name="on" value="{% if u.is_active %}0{% else %}1{% endif %}">
+        <button type="submit" class="small">{% if u.is_active %}{% translate "Switch off" %}{% else %}{% translate "Switch on" %}{% endif %}</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}
