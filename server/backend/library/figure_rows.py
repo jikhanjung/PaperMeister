@@ -53,12 +53,18 @@ def view(fig: Figure) -> dict:
     entries = sorted(fig.entries.all(), key=lambda e: e.order)
     panels = sorted(fig.panels.all(), key=lambda p: p.order)
     box = json.loads(fig.bbox_page_1000)
+    by_order = {e.order: e for e in entries}
     out_panels = []
     for p in panels:
         x0, y0, x1, y1 = json.loads(p.bbox_figure_1000)
         orders = json.loads(p.entry_orders_json or '[]')
+        # The panel's tooltip: the caption entries it shows (label, description, specimen), else its label.
+        lines = [' '.join(x for x in (e.label, e.description, f'({e.specimen_number})'
+                                      if e.specimen_number and e.specimen_number not in (e.description or '') else '') if x)
+                 for e in (by_order[o] for o in orders if o in by_order)]
         out_panels.append({'label': p.label, 'bbox_figure_1000': [x0, y0, x1, y1],
-                           'entries': orders, 'entries_attr': ' '.join(map(str, orders)), 'annotation': p.annotation, 'confidence': p.confidence,
+                           'entries': orders, 'entries_attr': ' '.join(map(str, orders)),
+                           'tip': '\n'.join(lines) or p.label or '', 'annotation': p.annotation, 'confidence': p.confidence,
                            # CSS percentages over the figure image
                            'style': f'left:{x0 / 10:.1f}%;top:{y0 / 10:.1f}%;'
                                     f'width:{(x1 - x0) / 10:.1f}%;height:{(y1 - y0) / 10:.1f}%'})

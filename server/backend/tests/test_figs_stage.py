@@ -268,6 +268,7 @@ def test_figures_tab_and_api_show_boxes_and_entries(data_dir, users, api, server
     assert '<a href="?tab=figs" class="on">Figures</a>' in page
     assert 'PLATE 2. Oistodus aff. breviconus.' in page and 'YSUG 00288' in page
     assert f'/d/{doc.sha256}/fig/2/' in page and 'left:52.0%' in page
+    assert 'title="2 Posterior view, YSUG 00288"' in page      # a panel's tooltip: what the caption says of it
     data = api('alice').get(f'/api/v1/documents/{doc.sha256}/figures').json()
     assert data['state'] == 'done'
     [f] = data['figures']
