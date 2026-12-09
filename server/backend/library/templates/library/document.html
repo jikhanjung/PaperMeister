@@ -39,6 +39,9 @@
   .fig ol.entries b { color: var(--text); margin-right: .3rem; }
   .fig .spec { color: var(--muted); font-size: .85rem; margin-left: .3rem; }
   .why { font-size: .75rem; margin-right: .25rem; }
+  .pmtip { position: fixed; z-index: 10; max-width: 26rem; pointer-events: none; white-space: pre-line;
+           background: #0b1220; color: var(--text); border: 1px solid #3b5b85; border-radius: .35rem;
+           padding: .35rem .55rem; font: .85rem/1.45 system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
   /* In a pane (embed), the title and the tabs stay in view; anchors land below them. */
   body.embed .dochead { position: sticky; top: 0; z-index: 3; background: var(--bg); margin: -.6rem -.9rem 1rem; padding: .6rem .9rem 0; }
   body.embed .dochead h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -75,7 +78,7 @@
       {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}</h3>
     <div class="fig">
       <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
-        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" title="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}</span>{% endfor %}</div>
+        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}</span>{% endfor %}</div>
       <div class="cap">
         {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">{% translate "No caption found yet." %}</p>{% endif %}
         {% if f.entries %}<ol class="entries">{% for e in f.entries %}
@@ -98,6 +101,23 @@
     boxes.forEach(function (b) { b.addEventListener('mouseenter', function () { light(b.dataset.e ? b.dataset.e.split(' ') : []); }); b.addEventListener('mouseleave', function () { light(null); }); });
     items.forEach(function (li) { li.addEventListener('mouseenter', function () { light([li.dataset.o]); }); li.addEventListener('mouseleave', function () { light(null); }); });
   });
+  // A panel's caption entries, shown at once beside the pointer (not the browser's delayed title).
+  (function () {
+    var tip = document.createElement('div'); tip.className = 'pmtip'; tip.hidden = true; document.body.appendChild(tip);
+    function place(ev) {
+      var x = ev.clientX + 14, y = ev.clientY + 16, w = tip.offsetWidth, h = tip.offsetHeight;
+      if (x + w > window.innerWidth - 6) x = Math.max(6, ev.clientX - w - 10);
+      if (y + h > window.innerHeight - 6) y = Math.max(6, ev.clientY - h - 12);
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }
+    document.querySelectorAll('.fig .box[data-tip]').forEach(function (b) {
+      if (!b.dataset.tip) return;
+      b.addEventListener('mouseenter', function (ev) { tip.textContent = b.dataset.tip; tip.hidden = false; place(ev); });
+      b.addEventListener('mousemove', place);
+      b.addEventListener('mouseleave', function () { tip.hidden = true; });
+    });
+    window.addEventListener('scroll', function () { tip.hidden = true; }, true);
+  })();
   </script>
 {% endif %}
 
