@@ -105,6 +105,7 @@ def test_the_text_tab_is_sanitised_and_crops_figures(data_dir, web, api):
     assert f'<img loading="lazy" src="{fig}"' in page
     r = as_(alice).get(fig)
     assert r.status_code == 200 and r['Content-Type'] == 'image/png'
+    assert r['X-Frame-Options'] == 'SAMEORIGIN'      # the chat opens a figure in its source pane
     png = b''.join(r.streaming_content)
     assert png.startswith(b'\x89PNG')
     assert as_(alice).get(f'/d/{doc.sha256}/fig/0/900/450/100/800').status_code == 404   # bad box

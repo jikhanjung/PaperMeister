@@ -284,6 +284,8 @@ def document_pdf(request, sha256: str):
     return response
 
 
+# The chat's source pane opens a figure on its own in an <iframe>: same origin may frame it.
+@xframe_options_sameorigin
 @login_required
 @require_GET
 def document_figure(request, sha256: str, page: int, x0: int, y0: int, x1: int, y1: int):
