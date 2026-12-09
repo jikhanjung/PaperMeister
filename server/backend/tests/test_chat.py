@@ -77,7 +77,7 @@ def test_a_turn_runs_and_its_answer_renders(client, data_dir, users, api):
     assert client.get(f"/ask/turn/{turn.pk}?after=1").json()['events'][0]['seq'] == 2
     html = st['html']
     assert '<script>' not in html and '<strong>Redlichia</strong>' in html
-    assert f'href="/d/{doc.sha256}?embed=1&amp;tab=text&amp;at=1#pm-page-0" target="detail">doc {doc.pk} p.1</a>' in html
+    assert f'href="/d/{doc.sha256}?embed=1&amp;tab=text&amp;at=1#pm-page-0" target="detail" title="doc {doc.pk} p.1 · {doc.title}">{render.short_cite(doc.authors, doc.year)}, p.1</a>' in html
     assert f'href="/d/{doc.sha256}?embed=1" target="detail"' in html          # the CLI's compose address, made local
     assert 'href="https://example.org/x" target="_blank"' in html
     assert f'data-fig="{fig.pk}"' in html and 'class="figstrip"' in html
@@ -230,8 +230,25 @@ def test_a_bracket_of_several_sources_makes_a_chip_each(data_dir, users, api):
     f1, f2 = add_figure(a, 'x'), add_figure(b, 'y', name='Fig. 2')
     html = render.answer_html(f'see [doc {a.pk} p.1; doc {b.pk} p.2] and [doc {a.pk}, doc 999999 p.3] '
                               f'and [fig {f1.pk}, fig {f2.pk}] and [fig {f1.pk}, {f2.pk}]')
-    assert f'at=1#pm-page-0" target="detail">doc {a.pk} p.1</a> <a class="cite"' in html
-    assert f'at=2#pm-page-1" target="detail">doc {b.pk} p.2</a>' in html
+    assert html.count('#pm-page-0" target="detail" title="doc ') == 1 and '#pm-page-1" target="detail" title="doc ' in html
+    assert ', p.1</a> <a class="cite"' in html
     assert '[doc 999999 p.3]' in html                    # unknown: plain text beside the known chip
-    assert html.count(f'data-fig="{f2.pk}">fig {f2.pk}</a>') == 2
+    assert html.count(f'title="fig {f2.pk}" data-fig="{f2.pk}">') == 2
     assert html.count('class="thumb"') == 2
+
+
+def test_citations_read_as_author_year_and_prose_mentions_link(data_dir, users, api):
+    from library.models import Document
+    a = add_doc(api, 'alice', 'one', [PAGE_1] * 10)
+    Document.objects.filter(pk=a.pk).update(authors='POCOCK, K. J.', year='1964')
+    b = add_doc(api, 'alice', 'two', [PAGE_1])
+    Document.objects.filter(pk=b.pk).update(authors='Dai, Tao; Zhang, Xingliang', year='2012')
+    c = add_doc(api, 'alice', 'three', [PAGE_1])
+    Document.objects.filter(pk=c.pk).update(authors='Myrow, Paul; Pope, M.; Goodge, J.', year='2002')
+    assert render.short_cite('김, 덕성', '1987') == '김덕성 1987'
+    html = render.answer_html(f'Pocock (1964) named it; Dai and Zhang, 2012 agreed, as did Myrow et al. (2002) '
+                              f'[doc {a.pk} p.9; doc {b.pk} p.3; doc {c.pk}]. Pocock 1970 is another paper.')
+    assert '>Pocock 1964, p.9</a>' in html and '>Dai &amp; Zhang 2012, p.3</a>' in html and '>Myrow et al. 2002</a>' in html
+    assert f'class="ref" href="/d/{a.sha256}?embed=1&amp;tab=text&amp;at=9#pm-page-8"' in html
+    assert '>Pocock (1964)</a>' in html and '>Dai and Zhang, 2012</a>' in html and '>Myrow et al. (2002)</a>' in html
+    assert 'Pocock 1970 is' in html                       # not a paper the answer cites

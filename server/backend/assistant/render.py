@@ -57,6 +57,11 @@ def _local(href: str) -> str:
     return path if rest.startswith('/d/') else href
 
 
+def fig_cite(fig: Figure) -> str:
+    """Pocock 1964, Pl. 75 — or the page when the figure has no name."""
+    return short_cite(fig.document.authors, fig.document.year) + ', ' + (fig.name or f'p. {fig.page + 1}')
+
+
 def figure_view(fig: Figure) -> str:
     """The figure alone in its document's Figures tab: picture, panel boxes, caption, entries."""
     return reverse('web-document', args=[fig.document.sha256]) + f'?embed=1&tab=figs&fig={fig.pk}'
@@ -100,10 +105,33 @@ def _rewrite_links(markup: str) -> str:
     return HREF.sub(one, markup)
 
 
-def _cited(answer: str) -> tuple[dict[int, str], dict[int, Figure]]:
+CJK = re.compile(r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]')
+
+
+def _surname(name: str) -> str:
+    name = name.strip()
+    if CJK.search(name):                    # 張, 文堂 → 張文堂; 김, 덕성 → 김덕성
+        return name.replace(',', '').replace(' ', '')
+    last = name.split(',')[0].strip() if ',' in name else (name.split() or [''])[-1]
+    return last.title() if last.isupper() and len(last) > 1 else last     # POCOCK → Pocock
+
+
+def short_cite(authors: str, year: str) -> str:
+    """An author-year citation: Pocock 1964, Dai & Zhang 2012, Myrow et al. 2002."""
+    names = [_surname(n) for n in (authors or '').split(';') if n.strip()]
+    names = [n for n in names if n]
+    y = re.search(r'\d{4}', year or '')
+    when = y.group() if y else 'n.d.'
+    if not names:
+        return when
+    who = names[0] if len(names) == 1 else f'{names[0]} & {names[1]}' if len(names) == 2 else f'{names[0]} et al.'
+    return f'{who} {when}'
+
+
+def _cited(answer: str) -> tuple[dict[int, Document], dict[int, Figure]]:
     doc_ids = {int(p.group(1)) for m in DOC_CITE.finditer(answer) for p in DOC_PART.finditer(m.group(1))}
     fig_ids = {int(n) for m in FIG_CITE.finditer(answer) for n in NUMBER.findall(m.group(1))}
-    docs = dict(Document.objects.filter(pk__in=doc_ids).values_list('pk', 'sha256'))
+    docs = {d.pk: d for d in Document.objects.filter(pk__in=doc_ids).only('sha256', 'authors', 'year', 'title')}
     figs = {f.pk: f for f in Figure.objects.filter(pk__in=fig_ids).select_related('document')}
     return docs, figs
 
@@ -116,15 +144,20 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
     base = reverse('web-document', args=['SHA'])
 
     def one_doc(p: re.Match) -> str:
-        label = html.unescape(p.group(0)).strip(' ;,')
-        sha = docs.get(int(p.group(1)))
-        if not sha:
-            return html.escape(f'[{label}]')
+        raw = html.unescape(p.group(0)).strip(' ;,')
+        doc = docs.get(int(p.group(1)))
+        if doc is None:
+            return html.escape(f'[{raw}]')
         page = PAGE.search(p.group(2) or '')
         # The Text tab shows the window of pages holding `at`; the anchor scrolls to the page itself.
-        href = base.replace('SHA', sha) + '?embed=1' + (
+        href = base.replace('SHA', doc.sha256) + '?embed=1' + (
             f'&tab=text&at={page.group(1)}#pm-page-{max(0, int(page.group(1)) - 1)}' if page else '')
-        return f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail">{html.escape(label)}</a>'
+        # Read as a citation (Pocock 1964, p. 5); the model's own words ("doc 4126 p.5") stay in the tooltip.
+        where = (p.group(2) or '').strip(' ,;')
+        label = short_cite(doc.authors, doc.year) + (f', {where}' if where else '')
+        tip = f'{raw} · {doc.title or ""}'[:300]
+        return (f'<a class="cite" href="{html.escape(href, quote=True)}" target="detail" '
+                f'title="{html.escape(tip, quote=True)}">{html.escape(label)}</a>')
 
     def doc_chip(m: re.Match) -> str:     # one chip per document in the bracket
         if not any(int(p.group(1)) in docs for p in DOC_PART.finditer(m.group(1))):
@@ -137,10 +170,14 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
             return m.group(0)
         return ' '.join(
             f'<a class="cite fig" href="{html.escape(figure_view(figs[i]), quote=True)}" target="detail" '
-            f'data-fig="{i}">fig {i}</a>' if i in figs else f'[fig {i}]' for i in ids)
+            f'title="fig {i}" data-fig="{i}">{html.escape(fig_cite(figs[i]))}</a>' if i in figs else f'[fig {i}]'
+            for i in ids)
 
-    # Only in text, never inside a tag: split on tags and touch the text between them.
-    # Not inside a link, and not inside code.
+    return _in_text(markup, lambda part: FIG_CITE.sub(fig_chip, DOC_CITE.sub(doc_chip, part)))
+
+
+def _in_text(markup: str, change) -> str:
+    """Apply `change` to the text between tags — not inside a link, and not inside code."""
     parts = re.split(r'(<[^>]+>)', markup)
     depth = 0
     for i, part in enumerate(parts):
@@ -151,8 +188,48 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
                 depth = max(0, depth - 1)
             continue
         if not depth:
-            parts[i] = FIG_CITE.sub(fig_chip, DOC_CITE.sub(doc_chip, part))
+            parts[i] = change(part)
     return ''.join(parts)
+
+
+def _first_pages(answer: str) -> dict[int, int]:
+    """The first page the answer cites for each document."""
+    pages: dict[int, int] = {}
+    for m in DOC_CITE.finditer(answer):
+        for p in DOC_PART.finditer(m.group(1)):
+            page = PAGE.search(p.group(2) or '')
+            if page:
+                pages.setdefault(int(p.group(1)), int(page.group(1)))
+    return pages
+
+
+def _mentions(markup: str, docs: dict[int, Document], pages: dict[int, int]) -> str:
+    """Author-year mentions in the prose — "Öpik (1975)", "Dai & Zhang, 2012", "Myrow et al. 2002" —
+    become links to a document the answer cites by that first author and year."""
+    base = reverse('web-document', args=['SHA'])
+    targets = []
+    for doc in docs.values():
+        names = [n for n in (doc.authors or '').split(';') if n.strip()]
+        y = re.search(r'\d{4}', doc.year or '')
+        surname = _surname(names[0]) if names else ''
+        if not y or len(surname) < 2:
+            continue
+        page = pages.get(doc.pk)
+        href = base.replace('SHA', doc.sha256) + '?embed=1' + (
+            f'&tab=text&at={page}#pm-page-{page - 1}' if page else '')
+        # The surname, up to a few words (co-authors, "et al."), then the year, bare or in brackets.
+        pattern = re.compile(r'(?<![\w])(' + re.escape(surname) + r'(?:[^()\[\]<>\d.;]|\bet al\.){0,40}?[(,\s]*'
+                             + y.group() + r'[a-z]?\)?)', re.IGNORECASE)
+        targets.append((pattern, href, short_cite(doc.authors, doc.year) + (f', p.{page}' if page else '')))
+    if not targets:
+        return markup
+
+    def change(part: str) -> str:
+        for pattern, href, tip in targets:
+            part = pattern.sub(lambda m, h=href, t=tip: f'<a class="ref" href="{html.escape(h, quote=True)}" '
+                               f'target="detail" title="{html.escape(t, quote=True)}">{m.group(1)}</a>', part)
+        return part
+    return _in_text(markup, change)
 
 
 def _strip(figs: dict[int, Figure], order: list[int]) -> str:
@@ -163,9 +240,9 @@ def _strip(figs: dict[int, Figure], order: list[int]) -> str:
     for fig in shown:
         img = html.escape(figure_url(fig), quote=True)
         view = html.escape(figure_view(fig), quote=True)
-        who = html.escape(f'fig {fig.pk} · {(fig.document.title or "")[:60]} p.{fig.page + 1}')
+        who = html.escape(f'{fig_cite(fig)} · {(fig.document.title or "")[:80]} p.{fig.page + 1} · fig {fig.pk}')
         cells.append(f'<a class="thumb" href="{view}" target="detail" title="{who}" data-fig="{fig.pk}">'
-                     f'<img loading="lazy" src="{img}" alt="{who}"><span>fig {fig.pk}</span></a>')
+                     f'<img loading="lazy" src="{img}" alt="{who}"><span>{html.escape(fig_cite(fig))}</span></a>')
     return '<div class="figstrip">' + ''.join(cells) + '</div>'
 
 
@@ -176,4 +253,5 @@ def answer_html(answer: str) -> str:
     markup = _rewrite_links(markup)
     docs, figs = _cited(answer or '')
     order = list(dict.fromkeys(int(n) for m in FIG_CITE.finditer(answer or '') for n in NUMBER.findall(m.group(1))))
-    return _chips(markup, docs, figs) + _strip(figs, order)
+    markup = _chips(markup, docs, figs)
+    return _mentions(markup, docs, _first_pages(answer or '')) + _strip(figs, order)
