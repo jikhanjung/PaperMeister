@@ -16,7 +16,19 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.paginator import Paginator
-from django.db.models import Case, Count, F, IntegerField, Prefetch, TextField, Value, When
+from django.db.models import (
+    Case,
+    Count,
+    F,
+    IntegerField,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    TextField,
+    Value,
+    When,
+)
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Lower
 from django.http import FileResponse, Http404, HttpResponse
@@ -59,6 +71,9 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
+#: Items that carry no bibliography of their own: a folder's PDF ('document'; '' from an older client),
+#: a Zotero PDF with no parent ('attachment').
+BARE_ITEM_TYPES = ('', 'document', 'attachment')
 SORT_COLUMNS = (('title', gettext_lazy('Title')), ('authors', gettext_lazy('Authors')), ('year', gettext_lazy('Year')))
 SORTS = {k for k, _ in SORT_COLUMNS}
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
@@ -193,14 +208,28 @@ def library(request):
         elif source_id.isdigit():
             items = items.filter(source_id=int(source_id))
             ctx['source_id'] = int(source_id)
-        items = _sorted(items.annotate(first_author=Coalesce(KT('creators_json__0__lastName'),
-                                                              KT('creators_json__0__name'), Value(''),
-                                                              output_field=TextField())),
-                        {'title': 'title', 'authors': 'first_author', 'year': 'year'}[sort], direction)
+        # An item with no record of its own — a PDF in a synced folder, a Zotero PDF with no
+        # parent — shows (and sorts by) its document's display bibliography: the Info
+        # extraction once there is one, else the file name (12-10).
+        first_file = ItemFile.objects.filter(item=OuterRef('pk'), document__isnull=False).order_by('key')
+        doc_field = lambda f: Subquery(first_file.values(f'document__{f}')[:1])  # noqa: E731
+        bare = Q(item_type__in=BARE_ITEM_TYPES)
+        items = _sorted(items.annotate(
+            show_title=Case(When(bare, then=Coalesce(doc_field('title'), Value(''))), default=F('title'),
+                            output_field=TextField()),
+            show_year=Case(When(bare, then=Coalesce(doc_field('year'), Value(''))), default=F('year'),
+                           output_field=TextField()),
+            first_author=Case(When(bare, then=Coalesce(doc_field('authors'), Value(''))),
+                              default=Coalesce(KT('creators_json__0__lastName'), KT('creators_json__0__name'),
+                                               Value(''), output_field=TextField()),
+                              output_field=TextField())),
+                        {'title': 'show_title', 'authors': 'first_author', 'year': 'show_year'}[sort], direction)
         items = items.prefetch_related(
             Prefetch('files', queryset=ItemFile.objects.select_related('document').order_by('key')))
         page = Paginator(items, PAGE_SIZE).get_page(request.GET.get('page'))
-        ctx['rows'] = [{'item': it, 'creators': format_creators(it.creators_json),
+        ctx['rows'] = [{'item': it, 'title': it.show_title, 'year': it.show_year,
+                        'creators': (it.first_author if it.item_type in BARE_ITEM_TYPES
+                                     else format_creators(it.creators_json)),
                         'docs': [f.document for f in it.files.all() if f.document]} for it in page]
     else:
         docs = visible_documents(request.user, ALL)
@@ -307,6 +336,7 @@ def document(request, sha256: str):
     if tab == 'metadata':
         mine = list(my_item_files(request.user, doc).prefetch_related('item__collections'))
         ctx['my_items'] = [{'file': f, 'item': f.item, 'creators': format_creators(f.item.creators_json),
+                            'bare': f.item.item_type in BARE_ITEM_TYPES,
                             'collections': [c.name for c in f.item.collections.all()]} for f in mine]
         ctx['holders'] = (ItemFile.objects.filter(document=doc, item__trashed=False, item__removed_at__isnull=True)
                           .values('item__source__user').distinct().count())

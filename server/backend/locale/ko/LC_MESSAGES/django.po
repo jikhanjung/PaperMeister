@@ -709,3 +709,9 @@ msgstr "웹 업로드"
 
 msgid "Zotero"
 msgstr "Zotero"
+
+msgid "Bibliography"
+msgstr "서지"
+
+msgid "None of its own (a PDF without a record) — My library shows the bibliography above."
+msgstr "자체 서지 없음(기록 없이 PDF만 있는 항목) — 내 라이브러리에는 위의 서지가 보입니다."

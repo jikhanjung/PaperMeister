@@ -8,12 +8,12 @@
       {% else %}
         {% for r in rows %}
         <tr class="row{% if r.docs and r.docs.0.sha256 == selected %} sel{% endif %}"{% if r.docs %} data-sha="{{ r.docs.0.sha256 }}"{% endif %}>
-            <td class="t" title="{{ r.item.title|default:r.item.key|plain }}">
-              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.item.title|default:r.item.key|rich:300 }}</a>
-              {% else %}<span class="badge">{% translate "No PDF" %}</span> {{ r.item.title|default:r.item.key|rich:300 }}{% endif %}
+            <td class="t" title="{{ r.title|default:r.item.key|plain }}">
+              {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.title|default:r.item.key|rich:300 }}</a>
+              {% else %}<span class="badge">{% translate "No PDF" %}</span> {{ r.title|default:r.item.key|rich:300 }}{% endif %}
               {% for d in r.docs|slice:"1:" %} <a class="small pdf2" href="{% url 'web-document' d.sha256 %}?embed=1" target="detail" data-sha="{{ d.sha256 }}">[PDF {{ forloop.counter|add:1 }}]</a>{% endfor %}</td>
             <td class="a" title="{{ r.creators }}">{{ r.creators }}</td>
-            <td class="y">{{ r.item.year|default:"" }}</td></tr>
+            <td class="y">{{ r.year|default:"" }}</td></tr>
         {% endfor %}
       {% endif %}
 {% if page.has_next %}<tr class="more" data-next="{{ page.next_page_number }}"><td colspan="3" class="muted small">{% translate "Loading more…" %}</td></tr>{% endif %}

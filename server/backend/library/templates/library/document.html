@@ -152,9 +152,10 @@
   {% for m in my_items %}
   <div class="card"><h3>{% blocktranslate trimmed with source=m.item.source.name %}My item · {{ source }}{% endblocktranslate %}</h3>
     <dl class="kv">
-      <dt>{% translate "Title" %}</dt><dd>{{ m.item.title|default:"—"|rich }}</dd>
+      {% if m.bare %}<dt>{% translate "Bibliography" %}</dt><dd class="muted">{% translate "None of its own (a PDF without a record) — My library shows the bibliography above." %}</dd>
+      {% else %}<dt>{% translate "Title" %}</dt><dd>{{ m.item.title|default:"—"|rich }}</dd>
       <dt>{% translate "Authors" %}</dt><dd>{{ m.creators|default:"—" }}</dd>
-      <dt>{% translate "Year · journal" %}</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>
+      <dt>{% translate "Year · journal" %}</dt><dd>{{ m.item.year|default:"—" }} · {{ m.item.journal|default:"—" }}{% if m.item.volume %} {{ m.item.volume }}{% endif %}{% if m.item.pages %}: {{ m.item.pages }}{% endif %}</dd>{% endif %}
       <dt>{% translate "Collections" %}</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
       <dt>{% translate "File" %}</dt><dd>{{ m.file.filename }}</dd>
       <dt>{% translate "Status" %}</dt><dd>{% if m.item.trashed %}<span class="bad">{% translate "in the trash" %}</span>{% elif m.item.removed_at %}<span class="bad">{% translate "gone from the source" %}</span>{% else %}<span class="ok">{% translate "live" %}</span>{% endif %}</dd>

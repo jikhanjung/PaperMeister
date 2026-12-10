@@ -255,3 +255,24 @@ def test_a_folder_is_its_own_collection_and_opens_and_goes_private(sync, users, 
     client.post(f'/collections/{root.pk}/private', {'private': '1'})
     client.force_login(bob)
     assert 'Papers' not in client.get('/library').content.decode().split('class="tree"')[1].split('</aside>')[0]
+
+
+def test_my_library_shows_a_folder_pdf_by_its_document_bibliography(sync, users, data_dir, client):
+    """A folder's PDF has no record of its own: My library shows its document's display
+    bibliography (from Info once extracted) and sorts by it, not the file path (12-10)."""
+    alice, _bob = users
+    s = sync('alice')
+    src = s.source(name='Papers')
+    a, b = make_pdf(1, 'ba'), make_pdf(1, 'bb')
+    s.snapshot(src, {'collections': [], 'items': [folder_item('zz-scan-001.pdf', a), folder_item('aa-scan-002.pdf', b)]})
+    s.put_blob(a)
+    s.put_blob(b)
+    Document.objects.filter(sha256=sha256(a)).update(title='Alpha trilobites', authors='Kim, A.', year='1990')
+    Document.objects.filter(sha256=sha256(b)).update(title='Zeta brachiopods', authors='Lee, B.', year='2001')
+    client.force_login(alice)
+    page = client.get('/library?scope=mine&sort=title').content.decode()
+    assert 'Alpha trilobites' in page and 'Kim, A.' in page and '>1990<' in page
+    assert page.index('Alpha trilobites') < page.index('Zeta brachiopods')
+    assert 'title="zz-scan-001.pdf"' not in page
+    by_year = client.get('/library?scope=mine&sort=year&dir=desc').content.decode()
+    assert by_year.index('Zeta brachiopods') < by_year.index('Alpha trilobites')
