@@ -83,3 +83,34 @@ def test_admin_manages_groups(client, users):
     assert 'Paleo · 1' in client.get('/users').content.decode()
     client.post(f'/users/groups/{paleo.pk}/delete')
     assert not Group.objects.filter(name='Paleo').exists() and bob.groups.count() == 0
+
+
+def test_a_private_paper_does_not_show_through_citations(client, data_dir, users, api):
+    """Q is shared; P sits in Alice's private collection. Q cites P and P cites Q:
+    Bob sees Q's references without a trace of P — no "on the server", no citing title,
+    no doc id or count from the assistant's tools (12-10)."""
+    from library.models import Reference
+    alice, bob = users
+    q, _ = put_doc(api, 'alice', 'shared paper', collection='Trilobites')
+    p, _ = put_doc(api, 'alice', 'secret paper', collection='Drafts')
+    Document = type(p)
+    Document.objects.filter(pk=p.pk).update(title='Secret Title Xyz')
+    Reference.objects.create(citing=q, order_index=0, raw_text='Someone 2001. A cited work.', source='t', resolved=p)
+    Reference.objects.create(citing=p, order_index=0, raw_text='Q again.', source='t', resolved=q)
+    Collection.objects.filter(name='Drafts').update(private=True)
+
+    client.force_login(bob)
+    page = client.get(f'/d/{q.sha256}?tab=refs').content.decode()
+    assert 'A cited work' in page and 'Secret Title Xyz' not in page and p.sha256 not in page
+    assert 'held badge' not in page
+    ctx = tools.Context(user=bob, url=lambda path: 'http://x' + path)
+    assert 'in_library' not in tools.references(ctx, q.pk)['references'][0]
+    assert tools.get_document(ctx, q.pk)['cited_by_in_library'] == 0
+    assert tools.cited_by(ctx, q.pk)['total'] == 0
+
+    client.force_login(alice)                                 # the owner sees both ways
+    page = client.get(f'/d/{q.sha256}?tab=refs').content.decode()
+    assert 'Secret Title Xyz' in page and 'held badge' in page
+    ctx = tools.Context(user=alice, url=lambda path: 'http://x' + path)
+    assert tools.references(ctx, q.pk)['references'][0]['in_library'] == p.pk
+    assert tools.get_document(ctx, q.pk)['cited_by_in_library'] == 1

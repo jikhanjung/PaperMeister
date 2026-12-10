@@ -126,14 +126,14 @@
   <div class="card"><h3>{% blocktranslate trimmed with n=cites|length %}Cites · {{ n }}{% endblocktranslate %}</h3>
     {% if cites %}<ol>{% for c in cites %}
       <li value="{{ c.n }}" title="{{ c.raw }}">{{ c.authors }}{% if c.year %} ({{ c.year }}){% endif %}{% if c.title %} <span class="t">{{ c.title|rich }}</span>{% endif %}{% if c.where %} <span class="w">{{ c.where }}</span>{% endif %}{% if not c.title and not c.authors %}<span class="w">{{ c.raw|truncatechars:300 }}</span>{% endif %}
-        {% if c.document %}{% if c.linked %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">{% translate "on the server" %}</a>{% else %}<span class="held badge" title="{% translate "In no list you can see" %}">{% translate "on the server (not shared with you)" %}</span>{% endif %}
+        {% if c.document %}<a class="held badge done" href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs" title="{{ c.method }} {{ c.score|default:'' }}">{% translate "on the server" %}</a>
         {% elif c.doi %} <a class="w" href="https://doi.org/{{ c.doi }}" rel="noreferrer">doi</a>{% endif %}</li>
     {% endfor %}</ol>
     {% else %}<p class="muted">{% if doc.refs_state == 'done' %}{% translate "No reference section." %}{% else %}{% blocktranslate trimmed with state=doc.refs_state %}Not read yet (References {{ state }}).{% endblocktranslate %}{% endif %}</p>{% endif %}
   </div>
   <div class="card"><h3>{% blocktranslate trimmed with n=cited_by|length %}Cited by · {{ n }} documents on the server{% endblocktranslate %}</h3>
     {% if cited_by %}<ul>{% for c in cited_by %}
-      <li>{% if c.linked %}<a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256|rich }}</a>{% else %}{{ c.document.title|default:c.document.sha256|rich }} <span class="muted small">{% translate "(in no list)" %}</span>{% endif %}
+      <li><a href="{% url 'web-document' c.document.sha256 %}?{{ eq }}tab=refs">{{ c.document.title|default:c.document.sha256|rich }}</a>
         <span class="muted small">{{ c.document.authors|truncatechars:60 }}{% if c.document.year %} · {{ c.document.year }}{% endif %}</span></li>
     {% endfor %}</ul>{% else %}<p class="muted">{% translate "No document on the server cites this one (as far as we found)." %}</p>{% endif %}
   </div>

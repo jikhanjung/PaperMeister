@@ -181,7 +181,7 @@ def get_document(ctx: Context, doc_id) -> dict:
         'collections': _collection_paths(ctx, doc),
         'figures': Figure.objects.filter(document=doc, dismissed=False).exclude(assembly=PAGE).count(),
         'references': Reference.objects.filter(citing=doc).count(),
-        'cited_by_in_library': Reference.objects.filter(resolved=doc).values('citing').distinct().count(),
+        'cited_by_in_library': _visible(ctx).filter(references__resolved=doc).exclude(pk=doc.pk).distinct().count(),
         'outline': _outline(raw),
     }
 
@@ -325,8 +325,9 @@ def references(ctx: Context, doc_id, limit: int = 150, offset: int = 0) -> dict:
     limit, offset = max(1, min(int(limit or 150), 400)), max(0, int(offset or 0))
     qs = Reference.objects.filter(citing=doc).order_by('order_index')
     total = qs.count()
+    held = set(_visible(ctx).filter(pk__in=qs.exclude(resolved=None).values('resolved')).values_list('pk', flat=True))
     rows = [{'n': r.order_index + 1, 'text': clip(r.raw_text, 300), 'year': r.year,
-             **({'in_library': r.resolved_id} if r.resolved_id else {})}
+             **({'in_library': r.resolved_id} if r.resolved_id in held else {})}
             for r in qs[offset:offset + limit]]
     out = {'doc_id': doc.pk, 'title': doc.title, 'total': total, 'references': rows}
     if offset + limit < total:

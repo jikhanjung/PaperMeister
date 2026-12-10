@@ -168,19 +168,20 @@ def cite_line(r: Reference) -> dict:
 
 def for_document(doc: Document, visible_ids) -> dict:
     """{'cites': [...], 'cited_by': [...]} for the References tab and the API.
-    `visible_ids`: the documents this user may open (a resolved one outside it is
-    named but not linked)."""
+    `visible_ids`: the documents this user may open. Others are left out entirely —
+    a cited one is shown as a plain reference, a citing one not at all — so a private
+    collection's papers don't show through their citations (12-10)."""
     cites = []
     for r in Reference.objects.filter(citing=doc).select_related('resolved').order_by('order_index'):
         line = cite_line(r)
         line.update(n=r.order_index + 1, method=r.match_method, score=r.match_score,
-                    document=r.resolved if r.resolved_id else None,
+                    document=r.resolved if r.resolved_id in visible_ids else None,
                     linked=r.resolved_id in visible_ids)
         cites.append(line)
     cited_by, seen = [], set()
     for r in (Reference.objects.filter(resolved=doc).select_related('citing')
               .order_by('citing__year', 'citing__title', 'order_index')):
-        if r.citing_id in seen:
+        if r.citing_id in seen or r.citing_id not in visible_ids:
             continue
         seen.add(r.citing_id)
         cited_by.append({'document': r.citing, 'linked': r.citing_id in visible_ids, 'method': r.match_method})
