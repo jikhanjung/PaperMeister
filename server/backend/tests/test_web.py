@@ -203,7 +203,9 @@ def test_collections_with_sub_collections_fold(data_dir, web, api):
     trilo = Collection.objects.get(name='Trilobites')
     Collection.objects.create(source=trilo.source, parent=trilo, key='agn', name='Agnostida')
     page = as_(alice).get('/library').content.decode()
-    assert '<details><summary style="--d: 0em">' in page and page.count('<summary style="--d:') == 1
+    assert f'<details data-k="c{trilo.pk}"><summary style="--d: 0em">' in page and page.count('<summary style="--d:') == 1
+    # Every fold has a key, so the browser can keep it folded across pages.
+    assert f'data-k="s{trilo.source.pk}"' in page and 'data-k="mine"' in page and "'pm.tree'" in page
     # Sources hang under "My library", each with its kind; collections under their source.
     tree = page.split('class="tree"')[1].split('</aside>')[0]
     mine = tree.index('?scope=mine"')
@@ -211,7 +213,7 @@ def test_collections_with_sub_collections_fold(data_dir, web, api):
     assert '<span class="kind">' in tree
     agn = Collection.objects.get(name='Agnostida')
     opened = as_(alice).get(f'/library?collection={agn.pk}').content.decode()
-    assert '<details open>' in opened                     # the way to the chosen one stays open
+    assert f'<details open data-k="c{trilo.pk}">' in opened   # the way to the chosen one stays open
 
 
 def test_the_library_is_three_panes_and_the_document_embeds(data_dir, users, api, client):

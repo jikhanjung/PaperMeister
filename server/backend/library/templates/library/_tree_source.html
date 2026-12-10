@@ -3,7 +3,7 @@
 `private` locks only show on my own (a member's private ones are not listed at all).{% endcomment %}
 {% translate "Private: only you see it" as t_private %}
 {% if s.source.kind == 'directory' %}{% translate "folder" as kind %}{% elif s.source.kind == 'upload' %}{% translate "web upload" as kind %}{% else %}{% translate "Zotero" as kind %}{% endif %}
-{% if s.collections %}<details open><summary>{% endif %}
+{% if s.collections %}<details open data-k="s{{ s.source.pk }}"><summary>{% endif %}
 {% if scope == 'mine' %}<a href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
    title="{{ s.source.name }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></a>
 {% else %}<a href="{% url 'web-library' %}?scope=all&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
@@ -11,7 +11,7 @@
 {% if s.collections %}</summary>
 <div class="kids">
 {% for c in s.collections %}
-  {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
+  {% if c.branch %}<details{% if c.open %} open{% endif %} data-k="c{{ c.collection.pk }}"><summary style="--d: {{ c.depth }}em">{% endif %}
   <a href="{% url 'web-library' %}?scope={{ scope }}&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
      class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}{% if c.private %} · {{ t_private }}{% endif %}">{% if c.private and scope == 'mine' %}<span class="lock">🔒</span>{% endif %}{{ c.collection.name }}</a>
   {% if c.branch %}</summary>{% endif %}

@@ -62,14 +62,14 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   <aside class="tree">
     <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q and not collection %}on{% endif %}">{% translate "All documents" %}</a>
     {# My library → its sources (folder, Zotero, uploads) → their collections; the shared ones likewise. #}
-    <details class="root" open><summary>
+    <details class="root" open data-k="mine"><summary>
       <a href="{% url 'web-library' %}?scope=mine" class="top c {% if section == 'mine' and not collection and not source_id and not q %}on{% endif %}">{% translate "My library" %}</a></summary>
       <div class="kids">
       {% for s in tree %}{% include "library/_tree_source.html" with scope="mine" label=s.source.name %}{% endfor %}
       </div>
     </details>
     {% if shared_tree %}
-    <details class="root" open><summary><span class="top c head">{% translate "Shared in my groups" %}</span></summary>
+    <details class="root" open data-k="shared"><summary><span class="top c head">{% translate "Shared in my groups" %}</span></summary>
       <div class="kids">
       {% for s in shared_tree %}{% include "library/_tree_source.html" with scope="all" label=s.source.user.get_full_name|default:s.source.user.username|add:" · "|add:s.source.name %}{% endfor %}
       </div>
@@ -92,6 +92,26 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 {% translate "Unfold the tree" as t_unfold %}{% translate "Fold the tree" as t_fold %}{% translate "Could not load more — scroll to try again" as t_more %}
 <script>
 var TXT = {fold: "{{ t_fold|escapejs }}", unfold: "{{ t_unfold|escapejs }}", more_failed: "{{ t_more|escapejs }}"};
+(function () {   // tree folds: what the reader opened or closed stays so on the next page (this browser)
+  var KEY = 'pm.tree', saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  var all = document.querySelectorAll('.tree details[data-k]');
+  all.forEach(function (d) { if (d.dataset.k in saved) d.open = saved[d.dataset.k]; });
+  // The way to what is selected is always open, whatever was folded.
+  var on = document.querySelector('.tree a.on');
+  for (var d = on && on.parentElement; d; d = d.parentElement) {
+    if (d.tagName === 'DETAILS' && !(d.firstElementChild && d.firstElementChild.contains(on))) d.open = true;
+  }
+  // Toggles queued by the lines above fire before this runs, so only the reader's own clicks are kept.
+  setTimeout(function () {
+    all.forEach(function (d) {
+      d.addEventListener('toggle', function () {
+        saved[d.dataset.k] = d.open;
+        try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
+      });
+    });
+  }, 0);
+})();
 (function () {   // pane widths: drag a gutter; kept in localStorage, double-click resets
   var panes = document.querySelector('.panes'), KEY = 'pm.panes';
   var MIN = {'--w-tree': 140, '--w-list': 260}, DETAIL_MIN = 420;
