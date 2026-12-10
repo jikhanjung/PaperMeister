@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from library.models import Collection, Document, Item, ItemFile
+from library.models import Collection, Document, Item, ItemCollection, ItemFile
 
 from .conftest import make_pdf, sha256
 
@@ -62,7 +62,10 @@ def test_first_sync_lists_missing_files_then_a_second_sync_uploads_nothing(sync,
     snap = {'source_version': 'dir:1', 'collections': [{'key': 'Trilobites', 'name': 'Trilobites'}],
             'items': [folder_item('Trilobites/a.pdf', a, collection='Trilobites'), folder_item('b.pdf', b)]}
     first = s.snapshot(src, snap)
-    assert first['items']['added'] == 2 and first['collections']['added'] == 1
+    assert first['items']['added'] == 2 and first['collections']['added'] == 2      # + the folder itself
+    root = Collection.objects.get(source_id=src, key='/')
+    assert Collection.objects.get(key='Trilobites').parent == root
+    assert set(ItemCollection.objects.filter(collection=root).values_list('item__key', flat=True)) == {'b.pdf'}
     assert {m['sha256'] for m in first['missing']} == {sha256(a), sha256(b)}
 
     for pdf in (a, b):
@@ -229,4 +232,26 @@ def test_source_status_counts(sync, users, data_dir):
     a = make_pdf(1, 'st')
     s.snapshot(src, {'collections': [{'key': 'x', 'name': 'x'}], 'items': [folder_item('x/a.pdf', a, collection='x')]})
     st = s.get(f'/api/v1/sources/{src}/status')
-    assert (st['items'], st['collections'], st['files'], st['files_on_server'], len(st['missing'])) == (1, 1, 1, 0, 1)
+    assert (st['items'], st['collections'], st['files'], st['files_on_server'], len(st['missing'])) == (1, 2, 1, 0, 1)
+
+
+def test_a_folder_is_its_own_collection_and_opens_and_goes_private(sync, users, data_dir, client):
+    """12-10: a folder source's line in the tree is the folder's collection — listing all
+    of it, sub-folders included — and making it private hides the whole folder."""
+    alice, bob = users
+    s = sync('alice')
+    src = s.source(name='Papers')
+    a, b = make_pdf(1, 'fa'), make_pdf(1, 'fb')
+    s.snapshot(src, {'collections': [{'key': 'Sub', 'name': 'Sub'}],
+                     'items': [folder_item('loose.pdf', a), folder_item('Sub/in.pdf', b, collection='Sub')]})
+    root = Collection.objects.get(source_id=src, key='/')
+    client.force_login(alice)
+    page = client.get('/library').content.decode()
+    tree = page.split('class="tree"')[1].split('</aside>')[0]
+    assert f'?scope=mine&collection={root.pk}"' in tree and tree.count('>Papers<') == 1
+    assert tree.index(f'collection={root.pk}"') < tree.index('>Sub<')
+    listed = client.get(f'/library?collection={root.pk}').content.decode()
+    assert listed.count('class="row') == 2                   # the loose PDF and the one in Sub
+    client.post(f'/collections/{root.pk}/private', {'private': '1'})
+    client.force_login(bob)
+    assert 'Papers' not in client.get('/library').content.decode().split('class="tree"')[1].split('</aside>')[0]

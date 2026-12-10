@@ -4,7 +4,9 @@
 {% translate "Private: only you see it" as t_private %}
 {% if s.source.kind == 'directory' %}{% translate "folder" as kind %}{% elif s.source.kind == 'upload' %}{% translate "web upload" as kind %}{% else %}{% translate "Zotero" as kind %}{% endif %}
 {% if s.collections %}<details open data-k="s{{ s.source.pk }}"><summary>{% endif %}
-{% if scope == 'mine' %}<a href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
+{% if s.root %}{# a folder: its line is its own collection #}<a href="{% url 'web-library' %}?scope={{ scope }}&collection={{ s.root.pk }}" class="c{% if collection.pk == s.root.pk %} on{% endif %}"
+   title="{{ label }} · {{ kind }}{% if s.root_private %} · {{ t_private }}{% endif %}">{% if s.root_private and scope == 'mine' %}<span class="lock">🔒</span>{% endif %}{{ label }}<span class="kind">{{ kind }}</span></a>
+{% elif scope == 'mine' %}<a href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
    title="{{ s.source.name }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></a>
 {% else %}<a href="{% url 'web-library' %}?scope=all&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
    title="{{ label }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></a>{% endif %}

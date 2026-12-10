@@ -147,8 +147,26 @@ def _find_document(sha256: str, md5: str) -> Document | None:
     return None
 
 
+#: The key of a folder source's own collection. A client's keys are paths relative to
+#: the folder ("Trilobites/Agnostida"), never "/".
+FOLDER_ROOT = '/'
+
+
+def with_folder_root(snap: dict, name: str) -> dict:
+    """A folder source's snapshot with the folder itself as its top collection (12-10):
+    its loose PDFs go in it and its sub-folders under it. Then the folder can be opened,
+    searched and made private as a whole like any collection. Done here, not in pmsync,
+    so every client — and the folders already synced (migration 0009) — get it."""
+    colls = [{'key': FOLDER_ROOT, 'parent': '', 'name': name or 'Folder'}]
+    colls += [{**c, 'parent': c['parent'] or FOLDER_ROOT} for c in snap['collections'] if c['key'] != FOLDER_ROOT]
+    items = [{**it, 'collections': it['collections'] or [FOLDER_ROOT]} for it in snap['items']]
+    return {**snap, 'collections': colls, 'items': items}
+
+
 def apply(source: Source, payload) -> dict:
     snap = clean(payload)
+    if source.kind == Source.DIRECTORY:
+        snap = with_folder_root(snap, source.name)
     now = timezone.now()
     summary = Summary()
     touched_docs: set[int] = set()

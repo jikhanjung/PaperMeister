@@ -48,8 +48,10 @@ def test_a_folder_syncs_and_a_second_run_uploads_nothing(pmsync, papers, capsys)
     assert 'uploaded 3' in out
     assert Document.objects.count() == 3 and ItemFile.objects.filter(document=None).count() == 0
     assert sorted(Collection.objects.values_list('key', flat=True)) == \
-        ['Brachiopods', 'Trilobites', 'Trilobites/Cambrian']
+        ['/', 'Brachiopods', 'Trilobites', 'Trilobites/Cambrian']        # "/": the folder itself
     assert Collection.objects.get(key='Trilobites/Cambrian').parent.key == 'Trilobites'
+    assert Collection.objects.get(key='Trilobites').parent.key == '/'
+    assert Collection.objects.get(key='/').name == 'Papers'
     assert config.load().source('Papers').server_id is not None
 
     run(pmsync, 'sync')
@@ -78,7 +80,7 @@ def test_a_removed_folder_disappears_as_a_collection(pmsync, papers, live_server
     run(pmsync, 'sync')
     assert Collection.objects.get(key='Brachiopods').removed_at is not None
     run(pmsync, 'status')
-    assert '2 items, 2 collections, 2/2 files on the server' in capsys.readouterr().out
+    assert '2 items, 3 collections, 2/2 files on the server' in capsys.readouterr().out
 
 
 def test_dry_run_changes_nothing(pmsync, papers, capsys):

@@ -48,6 +48,7 @@ from .queries import (
     visible_documents,
 )
 from .search import collection_documents, search, shown_subtree, subtree_ids
+from .snapshot import FOLDER_ROOT
 from .text_view import (
     PAGES_PER_VIEW,
     document_html,
@@ -109,11 +110,16 @@ def _tree(sources, selected: Collection | None = None, hidden: frozenset = froze
                 flat.append({'collection': c, 'depth': depth, 'branch': c.pk in children,
                              'open': c.pk in open_ids, 'private': c.pk in private})
                 walk(c.pk, depth + 1)
-        walk(None, 0)
+        # A folder source is itself a collection (snapshot.with_folder_root): its line in
+        # the tree stands for that collection, and its sub-folders hang under it.
+        root = next((c for c in children.get(None, []) if source.kind == Source.DIRECTORY and c.key == FOLDER_ROOT),
+                    None)
+        walk(root.pk if root else None, 0)
         for i, e in enumerate(flat):
             following = flat[i + 1]['depth'] if i + 1 < len(flat) else 0
             e['closes'] = range(e['depth'] + e['branch'] - following)
-        out.append({'source': source, 'collections': flat})
+        out.append({'source': source, 'collections': flat, 'root': root,
+                    'root_private': root is not None and root.pk in private})
     return out
 
 
