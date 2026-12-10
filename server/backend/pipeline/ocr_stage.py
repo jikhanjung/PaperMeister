@@ -33,8 +33,6 @@ from .models import StageRun
 
 log = logging.getLogger('pmserver.ocr')
 
-#: The wrapper refuses larger files (docs/WRAPPER_API.md).
-WRAPPER_MAX_BYTES = 200 * 1024 * 1024
 POLL_EVERY = timedelta(seconds=30)
 DOWN_WAIT = timedelta(minutes=2)
 
@@ -169,8 +167,9 @@ def submit(run: StageRun, now: datetime) -> bool:
     if not path.exists():
         _fail(run, 'no_blob (the PDF is not on the server)')
         return True
-    if doc.size > WRAPPER_MAX_BYTES:
-        _fail(run, f'too_large ({doc.size / 1e6:.0f} MB; the wrapper takes up to {WRAPPER_MAX_BYTES / 1e6:.0f} MB)')
+    if doc.size > settings.PMSERVER_OCR_MAX_BYTES:
+        _fail(run, f'too_large ({doc.size / 1e6:.0f} MB; OCR takes up to {settings.PMSERVER_OCR_MAX_BYTES / 1e6:.0f} MB, '
+                   'PMSERVER_OCR_MAX_MB)')
         return True
     if doc.encrypted:
         _fail(run, 'encrypted_pdf (password-protected)')

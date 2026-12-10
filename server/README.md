@@ -122,6 +122,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 |---|---|---|
 | `PMSERVER_OCR_WRAPPER_URL` | (비어 있음 → OCR 꺼짐) | 예: `http://172.16.112.150:8080` |
 | `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
+| `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
 | `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 | `PMSERVER_FIGURE_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | 도판 서버(ocrserver wrapper의 `/figures`) 주소. 비면 Figures 단계가 꺼진다 |

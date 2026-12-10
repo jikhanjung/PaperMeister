@@ -148,9 +148,9 @@ def test_a_forgotten_job_is_submitted_again_without_an_attempt(data_dir, users, 
     assert len(wrapper.submitted) == 2
 
 
-def test_what_cannot_succeed_fails_at_once(data_dir, users, api, wrapper, monkeypatch):
+def test_what_cannot_succeed_fails_at_once(data_dir, users, api, wrapper, monkeypatch, settings):
     doc = upload(api, 'alice', make_pdf(1, 'big'))
-    Document.objects.filter(pk=doc.pk).update(size=ocr_stage.WRAPPER_MAX_BYTES + 1)
+    Document.objects.filter(pk=doc.pk).update(size=settings.PMSERVER_OCR_MAX_BYTES + 1)
     ocr_stage.run_pass()
     run = StageRun.objects.get(document=doc)
     assert run.state == 'failed' and run.error.startswith('too_large') and not wrapper.submitted

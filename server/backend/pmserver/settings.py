@@ -64,6 +64,10 @@ PMSERVER_DATA_DIR = Path(os.environ.get('PMSERVER_DATA_DIR') or BASE_DIR / '.dev
 
 #: Largest PDF accepted, by upload or PUT. nginx's client_max_body_size matches (500M).
 PMSERVER_MAX_UPLOAD_BYTES = int(os.environ.get('PMSERVER_MAX_UPLOAD_MB', '500')) * 1024 * 1024
+# Larger PDFs fail OCR at once instead of going to the wrapper. docs/WRAPPER_API.md (a copy
+# from 2026-05) says 200 MB, but the live wrapper took 220 MB (12-10): the wrapper decides,
+# and its refusal is the run's error. Default = the upload limit.
+PMSERVER_OCR_MAX_BYTES = int(os.environ.get('PMSERVER_OCR_MAX_MB', '500')) * 1024 * 1024
 
 # OCR stage (pipeline/ocr_stage.py): the ocrserver wrapper. Empty: the stage is off.
 PMSERVER_OCR_WRAPPER_URL = os.environ.get('PMSERVER_OCR_WRAPPER_URL', '').rstrip('/')
