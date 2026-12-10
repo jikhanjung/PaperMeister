@@ -239,3 +239,15 @@ def test_a_library_paper_without_a_page_links_to_its_document(data_dir, wiki_dir
                               '- [[papers/y-2001-00000000|Y 2001]]\n')
     assert f'/d/{doc.sha256}' in html and 'no wiki page yet' in html
     assert 'class="missing"' in html                       # a key that names no document
+
+
+def test_a_second_copy_of_a_paper_is_skipped_while_the_first_has_its_page(data_dir, wiki_dir, users, api):
+    title = 'Redlichia nobilis, the oldest trilobite in South Korea'
+    first, second = _doc(api, 'alice', 'c1', title), _doc(api, 'alice', 'c2', title)
+    assert ingest.ingest(first, ask=Model(READING)).state == WikiIngest.DONE
+    rec = ingest.ingest(second, ask=Model(READING))
+    assert rec.state == WikiIngest.SKIPPED and 'another copy' in rec.error
+    # The first copy's page set aside (a fresh wiki): its old record is no copy, the second is read.
+    with store.lock():
+        store.delete_page(WikiIngest.objects.get(document=first).page)
+    assert ingest.ingest(second, ask=Model(READING)).state == WikiIngest.DONE

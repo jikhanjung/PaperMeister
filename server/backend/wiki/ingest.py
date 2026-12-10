@@ -687,13 +687,14 @@ def _title_key(title: str) -> str:
 
 def same_paper(doc: Document) -> WikiIngest | None:
     """An ingested copy of this paper under another file (same title and year): one source,
-    not two."""
+    not two. The copy's page must still be in the wiki: a record from a wiki since set aside
+    is no copy."""
     key = _title_key(doc.title)
     if len(key) < 20:
         return None
     for rec in (WikiIngest.objects.filter(state=WikiIngest.DONE, document__year=doc.year)
                 .exclude(document=doc).select_related('document')):
-        if _title_key(rec.document.title) == key:
+        if _title_key(rec.document.title) == key and rec.page and store.exists(rec.page):
             return rec
     return None
 
