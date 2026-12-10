@@ -133,6 +133,9 @@ class Item(models.Model):
     trashed = models.BooleanField(default=False)
     removed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set when the owner edits the bibliography on the web (a folder's or an upload's item
+    # — Zotero items are edited in Zotero). A snapshot then leaves the record alone.
+    edited_at = models.DateTimeField(null=True, blank=True)
 
     collections = models.ManyToManyField(Collection, through='ItemCollection', related_name='items')
 

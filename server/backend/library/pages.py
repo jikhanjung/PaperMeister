@@ -45,6 +45,7 @@ from pipeline.ocr_stage import enqueue, load_json
 from pmserver import admin_gate
 
 from . import blobs, figure_rows, refs
+from . import items as item_edits
 from .blobs import BlobError, store
 from .display import format_creators
 from .documents import add_upload, document_for
@@ -74,6 +75,23 @@ PAGE_SIZE = 50
 #: Items that carry no bibliography of their own: a folder's PDF ('document'; '' from an older client),
 #: a Zotero PDF with no parent ('attachment').
 BARE_ITEM_TYPES = ('', 'document', 'attachment')
+
+
+def _edit_form(item, doc, info) -> dict:
+    """The edit form's values: the item's own once edited, else what is shown for it now
+    (the display bibliography, Info's volume·issue·pages) — so a save keeps what was right."""
+    if not _bare(item):
+        return {'title': item.title, 'authors': item_edits.author_lines(item.creators_json), 'year': item.year,
+                'journal': item.journal, 'volume': item.volume, 'issue': item.issue, 'pages': item.pages,
+                'doi': item.doi}
+    return {'title': doc.title, 'authors': '\n'.join(a.strip() for a in doc.authors.split(';') if a.strip()),
+            'year': doc.year, 'journal': doc.journal, 'volume': getattr(info, 'volume', '') or '',
+            'issue': getattr(info, 'issue', '') or '', 'pages': getattr(info, 'pages', '') or '', 'doi': doc.doi}
+
+
+def _bare(item) -> bool:
+    """No record of its own, and none written on the web (library.items)."""
+    return item.item_type in BARE_ITEM_TYPES and item.edited_at is None
 SORT_COLUMNS = (('title', gettext_lazy('Title')), ('authors', gettext_lazy('Authors')), ('year', gettext_lazy('Year')))
 SORTS = {k for k, _ in SORT_COLUMNS}
 SHA256_RE = re.compile(r'[0-9a-f]{64}')
@@ -213,7 +231,7 @@ def library(request):
         # extraction once there is one, else the file name (12-10).
         first_file = ItemFile.objects.filter(item=OuterRef('pk'), document__isnull=False).order_by('key')
         doc_field = lambda f: Subquery(first_file.values(f'document__{f}')[:1])  # noqa: E731
-        bare = Q(item_type__in=BARE_ITEM_TYPES)
+        bare = Q(item_type__in=BARE_ITEM_TYPES, edited_at__isnull=True)
         items = _sorted(items.annotate(
             show_title=Case(When(bare, then=Coalesce(doc_field('title'), Value(''))), default=F('title'),
                             output_field=TextField()),
@@ -228,7 +246,7 @@ def library(request):
             Prefetch('files', queryset=ItemFile.objects.select_related('document').order_by('key')))
         page = Paginator(items, PAGE_SIZE).get_page(request.GET.get('page'))
         ctx['rows'] = [{'item': it, 'title': it.show_title, 'year': it.show_year,
-                        'creators': (it.first_author if it.item_type in BARE_ITEM_TYPES
+                        'creators': (it.first_author if _bare(it)
                                      else format_creators(it.creators_json)),
                         'docs': [f.document for f in it.files.all() if f.document]} for it in page]
     else:
@@ -335,13 +353,14 @@ def document(request, sha256: str):
     ctx = {'doc': doc, 'tab': tab, 'embed': embed, 'eq': 'embed=1&' if embed else ''}
     if tab == 'metadata':
         mine = list(my_item_files(request.user, doc).prefetch_related('item__collections'))
+        ctx['infos'] = list(doc.info_extractions.order_by('-extracted_at', '-id')[:5])
         ctx['my_items'] = [{'file': f, 'item': f.item, 'creators': format_creators(f.item.creators_json),
-                            'bare': f.item.item_type in BARE_ITEM_TYPES,
+                            'bare': _bare(f.item), 'editable': item_edits.editable(request.user, f.item),
+                            'form': _edit_form(f.item, doc, ctx['infos'][0] if ctx['infos'] else None),
                             'collections': [c.name for c in f.item.collections.all()]} for f in mine]
         ctx['holders'] = (ItemFile.objects.filter(document=doc, item__trashed=False, item__removed_at__isnull=True)
                           .values('item__source__user').distinct().count())
         ctx['runs'] = list(StageRun.objects.filter(document=doc).order_by('stage'))
-        ctx['infos'] = list(doc.info_extractions.order_by('-extracted_at', '-id')[:5])
     elif tab == 'text':
         raw = load_json(doc)
         if raw is not None:

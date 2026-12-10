@@ -29,6 +29,8 @@ from .models import Collection, Document, Item, ItemCollection, ItemFile, Source
 MASS_REMOVAL_MIN = 5
 
 ITEM_FIELDS = ('item_type', 'title', 'year', 'date', 'journal', 'volume', 'issue', 'pages', 'doi')
+#: What the owner may edit on the web for a folder's or an upload's item (library.items).
+EDITABLE_FIELDS = ('title', 'creators_json', 'year', 'date', 'journal', 'volume', 'issue', 'pages', 'doi')
 
 
 class SnapshotError(Exception):
@@ -224,6 +226,10 @@ def apply(source: Source, payload) -> dict:
             item = existing.get(key)
             values = {f: data[f] for f in ITEM_FIELDS}
             values.update(creators_json=data['creators'], raw_json=data['raw'], trashed=data['trashed'])
+            if item is not None and item.edited_at is not None and source.kind != Source.ZOTERO:
+                # Its owner wrote this record on the web; a folder has none to send.
+                for f in EDITABLE_FIELDS:
+                    values.pop(f, None)
             if item is None:
                 item = Item.objects.create(source=source, key=key, **values)
                 existing[key] = item

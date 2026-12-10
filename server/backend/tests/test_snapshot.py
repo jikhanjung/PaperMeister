@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from library.models import Collection, Document, Item, ItemCollection, ItemFile
+from library.models import Collection, Document, Item, ItemCollection, ItemFile, Source
 
 from .conftest import make_pdf, sha256
 
@@ -276,3 +276,62 @@ def test_my_library_shows_a_folder_pdf_by_its_document_bibliography(sync, users,
     assert 'title="zz-scan-001.pdf"' not in page
     by_year = client.get('/library?scope=mine&sort=year&dir=desc').content.decode()
     assert by_year.index('Zeta brachiopods') < by_year.index('Alpha trilobites')
+
+
+# ── the owner edits a folder's or an upload's bibliography (library.items, 12-10) ──
+
+
+def _folder_doc(sync, title='Extracted title'):
+    s = sync('alice')
+    src = s.source(name='Papers')
+    pdf = make_pdf(1, 'edit')
+    snap = {'collections': [], 'items': [folder_item('scan-001.pdf', pdf)]}
+    s.snapshot(src, snap)
+    s.put_blob(pdf)
+    doc = Document.objects.get(sha256=sha256(pdf))
+    Document.objects.filter(pk=doc.pk).update(title=title, authors='Kim, A.', year='1990')
+    return s, src, snap, Item.objects.get(key='scan-001.pdf'), doc
+
+
+def test_the_owner_edits_and_a_sync_keeps_it(sync, users, data_dir, client):
+    alice, bob = users
+    s, src, snap, item, doc = _folder_doc(sync)
+    client.force_login(alice)
+    page = client.get(f'/d/{doc.sha256}?tab=metadata').content.decode()
+    assert f'/items/{item.pk}/bibliography' in page and 'Extracted title' in page   # prefilled from what shows
+    r = client.post(f'/items/{item.pk}/bibliography', {
+        'title': 'Cambrian  trilobites of Korea', 'authors': 'Park, Tae-Yoon\nChoi, Duck K.', 'year': '2011',
+        'journal': 'J. Paleont.', 'volume': '85', 'issue': '2', 'pages': '1-20', 'doi': ''})
+    assert r.status_code == 302
+    item.refresh_from_db()
+    doc.refresh_from_db()
+    assert item.edited_at and item.title == 'Cambrian trilobites of Korea'
+    assert item.creators_json[1] == {'creatorType': 'author', 'lastName': 'Choi', 'firstName': 'Duck K.'}
+    assert doc.title == 'Cambrian trilobites of Korea' and doc.display_source == 'item'   # the All view too
+    listed = client.get('/library?scope=mine').content.decode()
+    assert 'Cambrian trilobites of Korea' in listed and 'Park, Tae-Yoon; Choi, Duck K.' in listed
+
+    s.snapshot(src, snap)                                   # the folder syncs again: the edit stays
+    item.refresh_from_db()
+    assert item.title == 'Cambrian trilobites of Korea' and item.year == '2011'
+
+    client.post(f'/items/{item.pk}/bibliography', {'reset': '1'})
+    item.refresh_from_db()
+    assert item.edited_at is None and item.title == '' and item.creators_json == []
+
+    client.force_login(bob)                                 # not his
+    assert client.post(f'/items/{item.pk}/bibliography', {'title': 'x'}).status_code == 404
+
+
+def test_a_zotero_item_is_not_edited_here(sync, users, data_dir, client):
+    alice, _ = users
+    s = sync('alice')
+    zid = s.source(kind='zotero', name='Zotero', external_id='zotero:1')
+    pdf = make_pdf(1, 'z')
+    s.snapshot(zid, {'collections': [], 'items': [{**folder_item('Z1', pdf), 'item_type': 'journalArticle',
+                                                    'title': 'From Zotero'}]})
+    item = Item.objects.get(source__kind=Source.ZOTERO)
+    client.force_login(alice)
+    assert client.post(f'/items/{item.pk}/bibliography', {'title': 'x'}).status_code == 404
+    item.refresh_from_db()
+    assert item.title == 'From Zotero'

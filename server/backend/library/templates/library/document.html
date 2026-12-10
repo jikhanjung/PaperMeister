@@ -3,6 +3,12 @@
 {% load rich %}
 {% block title %}{{ doc.title|default:doc.sha256|plain|truncatechars:80 }}{% endblock %}
 {% block style %}
+  /* The edit form of a folder's or an upload's item (library.items). */
+  details.edit { margin-top: .6rem; } details.edit > summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+  form.bib { display: grid; gap: .5rem; margin-top: .5rem; }
+  form.bib label { display: flex; flex-direction: column; gap: .15rem; font-size: .85rem; color: var(--muted); }
+  form.bib textarea, form.bib input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid #334155; border-radius: .3rem; padding: .3rem .45rem; }
+  form.bib .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: flex-end; } form.bib .wide { flex: 1; min-width: 10rem; }
   h1 { font-size: 1.3rem; margin: .2rem 0 .2rem; }
   .tabs { display: flex; flex-wrap: wrap; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0; }
   .tabs a { padding: .4rem .9rem; color: var(--muted); border: 1px solid transparent; border-bottom: 0; border-radius: .35rem .35rem 0 0; }
@@ -159,7 +165,29 @@
       <dt>{% translate "Collections" %}</dt><dd>{{ m.collections|join:", "|default:"—" }}</dd>
       <dt>{% translate "File" %}</dt><dd>{{ m.file.filename }}</dd>
       <dt>{% translate "Status" %}</dt><dd>{% if m.item.trashed %}<span class="bad">{% translate "in the trash" %}</span>{% elif m.item.removed_at %}<span class="bad">{% translate "gone from the source" %}</span>{% else %}<span class="ok">{% translate "live" %}</span>{% endif %}</dd>
-    </dl></div>
+    </dl>
+    {% if m.editable %}
+    <details class="edit"{% if m.item.edited_at %} data-edited{% endif %}><summary>{% if m.item.edited_at %}{% blocktranslate trimmed with when=m.item.edited_at|date:"Y-m-d H:i" %}Edited {{ when }} · edit{% endblocktranslate %}{% else %}{% translate "Edit the bibliography" %}{% endif %}</summary>
+      <form method="post" action="{% url 'web-item-bibliography' m.item.pk %}" class="bib">{% csrf_token %}
+        {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+        <label>{% translate "Title" %}<textarea name="title" rows="2">{{ m.form.title }}</textarea></label>
+        <label>{% translate "Authors" %} <span class="muted small">{% translate "one a line, “Last, First”" %}</span><textarea name="authors" rows="3">{{ m.form.authors }}</textarea></label>
+        <div class="row">
+          <label>{% translate "Year" %}<input type="text" name="year" value="{{ m.form.year }}" size="6"></label>
+          <label class="wide">{% translate "Journal" %}<input type="text" name="journal" value="{{ m.form.journal }}"></label>
+        </div>
+        <div class="row">
+          <label>{% translate "Volume" %}<input type="text" name="volume" value="{{ m.form.volume }}" size="6"></label>
+          <label>{% translate "Issue" %}<input type="text" name="issue" value="{{ m.form.issue }}" size="6"></label>
+          <label>{% translate "Pages" %}<input type="text" name="pages" value="{{ m.form.pages }}" size="10"></label>
+          <label class="wide">DOI<input type="text" name="doi" value="{{ m.form.doi }}"></label>
+        </div>
+        <div class="row"><button type="submit" class="primary">{% translate "Save" %}</button>
+          {% if m.item.edited_at %}<button type="submit" name="reset" value="1">{% translate "Drop my edit (back to the extracted bibliography)" %}</button>{% endif %}</div>
+      </form>
+    </details>
+    {% endif %}
+  </div>
   {% endfor %}
   {% with info=infos.0 %}{% if info %}
   <div class="card"><h3>Info · {{ info.source }}{% if info.model_version %} {{ info.model_version }}{% endif %} · {% if info.origin == 'import' %}{% translate "imported from the desktop" %}{% else %}{% translate "server" %}{% endif %} · {{ info.extracted_at|date:"Y-m-d H:i" }}</h3>

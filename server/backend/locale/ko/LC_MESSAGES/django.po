@@ -715,3 +715,27 @@ msgstr "서지"
 
 msgid "None of its own (a PDF without a record) — My library shows the bibliography above."
 msgstr "자체 서지 없음(기록 없이 PDF만 있는 항목) — 내 라이브러리에는 위의 서지가 보입니다."
+
+msgid "Edit the bibliography"
+msgstr "서지 수정"
+
+msgid "one a line, “Last, First”"
+msgstr "한 줄에 한 명, “성, 이름”"
+
+msgid "Volume"
+msgstr "권"
+
+msgid "Issue"
+msgstr "호"
+
+msgid "Pages"
+msgstr "쪽"
+
+msgid "Save"
+msgstr "저장"
+
+msgid "Drop my edit (back to the extracted bibliography)"
+msgstr "수정 취소 (추출한 서지로 되돌리기)"
+
+msgid "Edited %(when)s · edit"
+msgstr "%(when)s에 수정함 · 고치기"
