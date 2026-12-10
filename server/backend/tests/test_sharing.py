@@ -114,3 +114,15 @@ def test_a_private_paper_does_not_show_through_citations(client, data_dir, users
     ctx = tools.Context(user=alice, url=lambda path: 'http://x' + path)
     assert tools.references(ctx, q.pk)['references'][0]['in_library'] == p.pk
     assert tools.get_document(ctx, q.pk)['cited_by_in_library'] == 1
+
+
+def test_shared_sources_without_collections_are_not_listed(client, data_dir, users, api):
+    alice, bob = users
+    put_doc(api, 'alice', 'loose')                           # Alice: an Uploads with no collection
+    client.force_login(bob)
+    assert '내 그룹의 공유' not in client.get('/library').content.decode()
+    put_doc(api, 'alice', 'filed', collection='Trilobites')
+    page = client.get('/library').content.decode()
+    assert '내 그룹의 공유' in page and 'Trilobites' in page
+    Collection.objects.filter(name='Trilobites').update(private=True)  # nothing left to show
+    assert '내 그룹의 공유' not in client.get('/library').content.decode()

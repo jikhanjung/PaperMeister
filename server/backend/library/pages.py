@@ -117,10 +117,12 @@ def _tree(sources, selected: Collection | None = None, hidden: frozenset = froze
 
 
 def _shared_tree(user, selected: Collection | None = None) -> list[dict]:
-    """My groups' sources and their collections, private ones left out."""
+    """My groups' sources and their collections, private ones left out — and a source with
+    no collection left to show (an empty Uploads, say) not at all: it is not a place to go,
+    and every member has one (12-10)."""
     peers = peer_ids(user)
     sources = Source.objects.filter(user_id__in=peers).select_related('user').order_by('user__username', 'kind', 'name')
-    return _tree(sources, selected, frozenset(hidden_collection_ids(peers)))
+    return [s for s in _tree(sources, selected, frozenset(hidden_collection_ids(peers))) if s['collections']]
 
 
 def _my_collection(request) -> Collection | None:
