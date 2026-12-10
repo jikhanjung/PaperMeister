@@ -11,11 +11,14 @@ import re
 import markdown
 import nh3
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.html import escape
 from django.views.decorators.http import require_GET
+
+from library.models import Document
 
 from . import store
 from .models import WikiIngest
@@ -39,6 +42,21 @@ def _reader(request):
 
 def _page_url(page: str) -> str:
     return reverse('wiki-page', args=[page])
+
+
+def _paper_documents(links: list[str]) -> dict[str, str]:
+    """papers/<key> links with no page → the sha256 of the document the key names (its 8 hex)."""
+    want = {}
+    for raw in links:
+        m = re.fullmatch(r'papers/[^/]*-([0-9a-f]{8})', raw)
+        if m and not store.exists(raw):
+            want[m.group(1)] = raw
+    if not want:
+        return {}
+    q = Q()
+    for prefix in want:
+        q |= Q(sha256__startswith=prefix)
+    return {want[sha[:8]]: sha for sha in Document.objects.filter(q).values_list('sha256', flat=True)}
 
 
 def render_markdown(text: str) -> tuple[str, dict]:
@@ -68,8 +86,14 @@ def render_markdown(text: str) -> tuple[str, dict]:
         except store.WikiError:
             return escape(m.group(0))
         text_ = (label or page.split('/', 1)[-1]).replace(']', ')').replace('[', '(')
-        cls = '' if store.exists(page) else ' "missing"'
-        return f'[{text_}](<{_page_url(page)}{anchor}>{cls})'
+        if store.exists(page):
+            return f'[{text_}](<{_page_url(page)}{anchor}>)'
+        doc = unwritten_papers.get(page)
+        if doc:          # a library paper with no wiki page yet: its document
+            return f'[{text_}](<{reverse("web-document", args=[doc])}> "in the library; no wiki page yet")'
+        return f'[{text_}](<{_page_url(page)}{anchor}> "missing")'
+
+    unwritten_papers = _paper_documents([m.group(1).strip() for m in store.LINK.finditer(body)])
 
     body = store.LINK.sub(link, body)
     html = markdown.markdown(body, extensions=['tables', 'sane_lists'])

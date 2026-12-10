@@ -52,7 +52,8 @@ READING = {
 
 
 def _doc(api, user, tag, title, authors='Yoon, Woon Sang; Lee, Dong-Chan; Hong, Paul', year='2021'):
-    doc, _ = put_doc(api, user, tag, _raw('<p>Redlichia nobilis page one</p>', '<p>Gurangri page two</p>'))
+    doc, _ = put_doc(api, user, tag, _raw('<p>Redlichia nobilis, the oldest trilobite in South Korea</p>',
+                                         '<p>The Gurangri Formation yields Redlichia nobilis</p>'))
     Document.objects.filter(pk=doc.pk).update(title=title, authors=authors, year=year)
     return Document.objects.get(pk=doc.pk)
 
@@ -79,7 +80,7 @@ def test_ingest_writes_pages_links_and_one_commit(client, data_dir, wiki_dir, us
 
     # Again: this paper's bullets are replaced, not added twice; an alias finds the same page.
     again = dict(READING, entities=[{'type': 'taxon', 'name': 'R. nobilis', 'aliases': [],
-                                     'facts': [{'text': 'Restored by strain analysis.', 'page': 2}]}])
+                                     'facts': [{'text': 'Restored by strain analysis.', 'page': None}]}])
     ingest.ingest(doc, ask=Model(again))
     taxon = store.read('taxa/Redlichia nobilis')
     assert 'Restored by strain analysis.' in taxon and 'Oldest trilobite in South Korea.' not in taxon
@@ -194,3 +195,47 @@ def test_debris_of_a_killed_writer_is_dropped(wiki_dir):
     store.write_page('taxa/Half done', '---\ntype: taxon\n---\n# Half done\n')    # never committed
     with store.lock():
         assert not store.exists('taxa/Half done')
+
+
+def test_pages_of_facts_are_checked_against_the_text():
+    pages = {1: '=== p.1 ===\nIntroduction to the Machari Formation.',
+             2: '=== p.2 ===\nThe Machari Formation is about 200 m thick and consists of dark grey limestone.',
+             3: '=== p.3 ===\nSystematic palaeontology.'}
+    # Cited one page off: moved to where it is said.
+    assert ingest.check_page('The Machari Formation is 200 m thick, of dark grey limestone.', 3, pages) == (2, True)
+    # Not said anywhere near: not found.
+    assert ingest.check_page('Ostracods dominate the Hwajeol assemblage near Seokgaejae.', 2, pages)[1] is False
+    # Never onto a reference list.
+    refs = '\n'.join(f'Choi, D. K., 19{50 + i}: The Machari Formation 200 m thick dark grey limestone. J. Geol.' for i in range(6))
+    assert ingest.check_page('The Machari Formation is 200 m thick, of dark grey limestone.', 1,
+                             {1: '=== p.1 ===\nIntro.', 2: '=== p.2 ===\n' + refs})[0] == 1
+    # A synonymy list is not a reference list.
+    assert not ingest._references('=== p.4 ===\n' + '\n'.join(
+        f'19{30 + i} Asioptychaspis subglobosa Sun; Kobayashi, p. 118, pl. 12, fig. {i}, not 1-6.' for i in range(6)))
+    # A Korean page: an English fact is not judged by its words.
+    assert ingest.check_page('Ostracods dominate the Hwajeol assemblage near Seokgaejae.', 1,
+                             {1: '=== p.1 ===\n화절층의 패충류 군집은 석개재 부근에서 우세하다.'})[1] is True
+
+
+def test_keys_names_and_caps():
+    class D:
+        authors, year, sha256 = '손, 장원; 최, 덕근', '2005', 'ab12cd34' * 8
+    assert ingest.paper_key(D) == 'sohn-2005-ab12cd34'
+    D.authors = '정직한'
+    assert ingest.paper_key(D) == 'jung-2005-ab12cd34'
+    assert ingest.romanize('화절') == 'hwajeol'
+    assert ingest.entity_cap(10) == 12 and ingest.entity_cap(349) == 40
+    out = ingest._entities([{'type': 'taxon', 'name': 'Megagraulos (?) semicircularis', 'facts': []}], 10)
+    assert out[0]['name'] == 'Megagraulos semicircularis' and out[0]['aliases'] == ['Megagraulos (?) semicircularis']
+    many = [[{'type': 'topic', 'name': f't{i}', 'aliases': [], 'facts': []} for i in range(6)]]
+    assert len(ingest._merge_entities(many)) == ingest.MAX_TOPICS
+    assert ingest.clean_prose('Based on the provided statements, it is a genus.') == 'It is a genus.'
+
+
+def test_a_library_paper_without_a_page_links_to_its_document(data_dir, wiki_dir, users, api):
+    from wiki.views import render_markdown
+    doc = _doc(api, 'alice', 'z', 'A paper not yet in the wiki')
+    html, _ = render_markdown(f'---\ntype: topic\n---\n# T\n\n- [[papers/x-2000-{doc.sha256[:8]}|X 2000]]\n'
+                              '- [[papers/y-2001-00000000|Y 2001]]\n')
+    assert f'/d/{doc.sha256}' in html and 'no wiki page yet' in html
+    assert 'class="missing"' in html                       # a key that names no document
