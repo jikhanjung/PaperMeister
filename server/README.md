@@ -181,6 +181,7 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 | `/d/<sha256>?tab=metadata|pdf|text|refs|figs[&at=…]` | 문서. Text는 100쪽씩 나눠 보여 준다. References는 인용한 것(서버에 있으면 링크)과 서버에서 이 문서를 인용한 문서다. Figures는 도판(PDF에서 잘라 냄)과 그 위의 패널 상자, 옆의 캡션·항목이다(40개씩). 상자와 항목에 커서를 올리면 서로 강조된다 |
 | `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
 | `/upload` | PDF 하나를 내 Uploads에 올린다(OCR 우선순위 맨 앞) |
+| `/download` | PaperMeister Sync(`syncclient/pmsync`)를 zip으로 내려받는다(0.17.0, `library/downloads.py`). zip은 요청 때 만든다 — pmsync + Zotero 소스가 쓰는 코어 3개(`papermeister/__init__·paths·zotero_client`) + `requirements.txt` + Windows 실행용 `pmsync-gui.bat` + 이 서버 주소가 박힌 `README.txt`. 이미지에 `/app/syncclient/pmsync`가 들어간다. 설치 안내에 이 서버 주소와 내 ID가 채워져 나온다 |
 | `/status` | 관리자: 워커 상태, 멈춤 스위치, 단계별 개수, 실패와 [다시] |
 | `/ask[?c=N]` | 조수(웹 채팅). 왼쪽 대화 목록, 가운데 대화, 오른쪽 출처 패널. 위 "조수 — 웹 채팅" 절 |
 

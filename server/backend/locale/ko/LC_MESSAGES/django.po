@@ -637,3 +637,54 @@ msgstr "%(name)s 그룹을 만들었습니다."
 
 msgid "Saved the groups of %(id)s."
 msgstr "%(id)s의 그룹을 저장했습니다."
+
+msgid "Download"
+msgstr "다운로드"
+
+msgid "PaperMeister Sync"
+msgstr "PaperMeister Sync"
+
+msgid "Install"
+msgstr "설치"
+
+msgid "Python 3.10 or newer."
+msgstr "Python 3.10 이상이 필요합니다."
+
+msgid "on Windows tick “Add python.exe to PATH” in the installer."
+msgstr "Windows에서는 설치 프로그램에서 “Add python.exe to PATH”를 체크하세요."
+
+msgid "Unzip it anywhere, and in that folder install what it needs, once:"
+msgstr "아무 곳에나 압축을 풀고, 그 폴더에서 필요한 패키지를 한 번 설치합니다."
+
+msgid "Open the window: on Windows double-click pmsync-gui.bat, elsewhere run"
+msgstr "창을 엽니다. Windows에서는 pmsync-gui.bat을 더블클릭하고, 다른 OS에서는 다음을 실행합니다."
+
+msgid "Fill in the server address and your ID, and press 확인 (check):"
+msgstr "서버 주소와 ID를 넣고 [확인]을 누릅니다."
+
+msgid "Add a folder (폴더 추가) or a Zotero library (Zotero 추가), then press 지금 동기화 (sync now)."
+msgstr "[폴더 추가]나 [Zotero 추가]로 소스를 더한 뒤 [지금 동기화]를 누릅니다."
+
+msgid "A Zotero library needs its user id and an API key (zotero.org/settings/keys); give its data folder too, so PDFs go up from the disk rather than being downloaded."
+msgstr "Zotero 라이브러리에는 사용자 ID와 API 키(zotero.org/settings/keys)가 필요합니다. Zotero 데이터 폴더도 지정하면 PDF를 내려받지 않고 디스크에서 바로 올립니다."
+
+msgid "Command line"
+msgstr "명령줄"
+
+msgid "The same settings as the window, for a scheduled sync:"
+msgstr "창과 설정을 함께 씁니다. 예약 동기화에 쓸 수 있습니다."
+
+msgid "The sync client is not in this server image."
+msgstr "이 서버 이미지에는 동기화 프로그램이 들어 있지 않습니다."
+
+msgid "Sends your PDF folders and Zotero libraries to this server. Each sync uploads only the files the server does not have yet; moving or renaming a file does not send it again."
+msgstr "PDF 폴더와 Zotero 라이브러리를 이 서버로 보냅니다. 동기화할 때마다 서버에 아직 없는 파일만 올리고, 파일을 옮기거나 이름을 바꿔도 다시 올리지 않습니다."
+
+msgid "Download %(zip_name)s"
+msgstr "%(zip_name)s 내려받기"
+
+msgid "version %(version)s"
+msgstr "버전 %(version)s"
+
+msgid "Synced items appear under My library. A sync that would remove more than half of a source's items is refused, so a disconnected drive cannot empty it."
+msgstr "동기화한 항목은 \"내 라이브러리\"에 나타납니다. 소스 항목의 절반 넘게 지우는 동기화는 거부되므로, 드라이브가 빠져 있어도 라이브러리가 비지 않습니다."

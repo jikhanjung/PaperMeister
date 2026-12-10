@@ -1,0 +1,50 @@
+{% extends "library/base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Download" %}{% endblock %}
+{% block style %}
+  .dl { max-width: 46rem; }
+  .dl ol { padding-left: 1.3rem; } .dl li { margin: .5rem 0; }
+  .dl pre { background: var(--panel); border: 1px solid var(--line); border-radius: .35rem; padding: .5rem .7rem;
+            overflow-x: auto; margin: .35rem 0; font-size: .85rem; }
+  .dl code { font-size: .88em; }
+  .dl a.get { display: inline-block; margin: .4rem .6rem 1rem 0; background: var(--accent); color: var(--bg); border: 0;
+              font-weight: 600; text-decoration: none; }
+{% endblock %}
+{% block main %}
+<div class="dl">
+<h2>{% translate "PaperMeister Sync" %}</h2>
+<p>{% blocktranslate trimmed %}Sends your PDF folders and Zotero libraries to this server. Each sync uploads only the files the
+  server does not have yet; moving or renaming a file does not send it again.{% endblocktranslate %}</p>
+{% if available %}
+<a class="btn get" href="{% url 'web-download-sync' %}" download>{% blocktranslate trimmed %}Download {{ zip_name }}{% endblocktranslate %}</a>
+<span class="muted small">{% blocktranslate trimmed %}version {{ version }}{% endblocktranslate %}</span>
+
+<h3>{% translate "Install" %}</h3>
+<ol>
+  <li>{% translate "Python 3.10 or newer." %} <a href="https://www.python.org/downloads/" rel="noopener">python.org</a>
+    <span class="muted small">— {% translate "on Windows tick “Add python.exe to PATH” in the installer." %}</span></li>
+  <li>{% translate "Unzip it anywhere, and in that folder install what it needs, once:" %}
+    <pre>python -m pip install -r requirements.txt</pre></li>
+  <li>{% translate "Open the window: on Windows double-click pmsync-gui.bat, elsewhere run" %}
+    <pre>python -m pmsync gui</pre></li>
+  <li>{% translate "Fill in the server address and your ID, and press 확인 (check):" %}
+    <pre>{{ server }}
+{{ user.username }}</pre></li>
+  <li>{% translate "Add a folder (폴더 추가) or a Zotero library (Zotero 추가), then press 지금 동기화 (sync now)." %}
+    <span class="muted small">{% translate "A Zotero library needs its user id and an API key (zotero.org/settings/keys); give its data folder too, so PDFs go up from the disk rather than being downloaded." %}</span></li>
+</ol>
+
+<h3>{% translate "Command line" %}</h3>
+<p class="muted small">{% translate "The same settings as the window, for a scheduled sync:" %}</p>
+<pre>python -m pmsync login --server {{ server }} --user {{ user.username }}
+python -m pmsync add-folder &lt;folder&gt; --name &lt;name&gt;
+python -m pmsync add-zotero --library &lt;user id&gt; --key &lt;API key&gt; --name Zotero --zotero-dir &lt;Zotero folder&gt;
+python -m pmsync sync --dry-run
+python -m pmsync sync</pre>
+<p class="muted small">{% blocktranslate trimmed %}Synced items appear under My library. A sync that would remove more than half of a source's items
+  is refused, so a disconnected drive cannot empty it.{% endblocktranslate %}</p>
+{% else %}
+<p class="bad">{% translate "The sync client is not in this server image." %}</p>
+{% endif %}
+</div>
+{% endblock %}

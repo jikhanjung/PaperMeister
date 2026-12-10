@@ -59,6 +59,7 @@
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">{% translate "My library" %}</a>
     <a href="{% url 'web-library' %}?scope=all" class="{% if section == 'all' %}on{% endif %}">{% translate "All" %}</a>
     <a href="{% url 'web-upload' %}" class="{% if section == 'upload' %}on{% endif %}">{% translate "Upload" %}</a>
+    <a href="{% url 'web-download' %}" class="{% if section == 'download' %}on{% endif %}">{% translate "Download" %}</a>
     <a href="{% url 'ask' %}" class="{% if section == 'ask' %}on{% endif %}">{% translate "Assistant" %}</a>
     {% if user.is_staff %}<a href="{% url 'web-status' %}" class="{% if section == 'status' %}on{% endif %}">{% translate "Processing" %}</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'web-users' %}" class="{% if section == 'users' %}on{% endif %}">{% translate "Users" %}</a>{% endif %}

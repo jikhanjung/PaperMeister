@@ -1,11 +1,13 @@
 from django.urls import path
 
-from . import pages, users
+from . import downloads, pages, users
 
 urlpatterns = [
     path('library', pages.library, name='web-library'),
     path('search', pages.search_page, name='web-search'),
     path('upload', pages.upload, name='web-upload'),
+    path('download', downloads.page, name='web-download'),
+    path('download/sync.zip', downloads.sync_zip, name='web-download-sync'),
     path('d/<str:sha256>', pages.document, name='web-document'),
     path('d/<str:sha256>/pdf', pages.document_pdf, name='web-pdf'),
     path('d/<str:sha256>/fig/<int:page>/<int:x0>/<int:y0>/<int:x1>/<int:y1>', pages.document_figure,

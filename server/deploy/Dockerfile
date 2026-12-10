@@ -30,7 +30,7 @@ RUN --mount=type=secret,id=cabundle \
  && pip install --require-hashes -r /tmp/requirements-dev.lock
 COPY papermeister/ /app/papermeister/
 COPY server/backend/ /app/backend/
-# The sync client: only its end-to-end tests run here; the image doesn't carry it.
+# The sync client: its end-to-end tests run here; the image carries it for the download page.
 COPY server/syncclient/ /app/syncclient/
 WORKDIR /app/backend
 RUN python -m pytest -q -p no:cacheprovider \
@@ -83,6 +83,8 @@ ENV PATH=/opt/venv/bin:$PATH \
 
 COPY papermeister/ /app/papermeister/
 COPY server/backend/ /app/backend/
+# The sync client, zipped on request by the web's download page (library/downloads.py).
+COPY server/syncclient/pmsync/ /app/syncclient/pmsync/
 COPY server/deploy/entrypoint.sh /app/entrypoint.sh
 WORKDIR /app/backend
 # Static files are part of the image, served by WhiteNoise.
