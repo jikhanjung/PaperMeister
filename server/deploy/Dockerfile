@@ -25,6 +25,8 @@ FROM python:3.12-slim AS test
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app:/app/backend
 COPY server/requirements-dev.lock /tmp/requirements-dev.lock
+# git: the wiki tests make a repository (wiki.store), as the image does.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=secret,id=cabundle \
     if [ -s /run/secrets/cabundle ]; then export PIP_CERT=/run/secrets/cabundle; fi \
  && pip install --require-hashes -r /tmp/requirements-dev.lock
