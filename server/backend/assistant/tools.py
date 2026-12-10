@@ -24,7 +24,15 @@ from django.db.models import Count, Q
 from django.urls import reverse
 
 from library import search as library_search
-from library.models import Collection, Document, Figure, FigureEntry, InfoExtraction, Reference
+from library.models import (
+    Collection,
+    Document,
+    Figure,
+    FigureEntry,
+    InfoExtraction,
+    Reference,
+    Source,
+)
 from library.queries import visible_collections, visible_documents
 from library.text_view import figure_crop, page_texts
 from papermeister import ocr_layout
@@ -142,7 +150,8 @@ def search(ctx: Context, query: str, collection_id=None, year_from=None, year_to
 def _collection_paths(ctx: Context, doc: Document) -> list[str]:
     """Where the document sits, in the collections this user may see."""
     paths = set()
-    for c in visible_collections(ctx.user).filter(items__files__document=doc).distinct():
+    for c in visible_collections(ctx.user).filter(Q(items__files__document=doc)
+                                                  | Q(document_links__document=doc)).distinct():
         names, node = [], c
         while node is not None:
             names.append(node.name)
@@ -352,6 +361,9 @@ def list_collections(ctx: Context, under=None, depth: int = 2) -> dict:
     depth = max(1, min(int(depth or 2), 6))
     live = visible_collections(ctx.user).select_related('source', 'source__user')
     counts = dict(live.annotate(n=Count('items', filter=Q(items__trashed=False, items__removed_at__isnull=True)))
+                  .values_list('pk', 'n'))
+    # Server collections hold documents (library.server_collections).
+    counts.update(live.filter(source__kind=Source.SERVER).annotate(n=Count('document_links'))
                   .values_list('pk', 'n'))
     kids: dict = {}
     for c in live:

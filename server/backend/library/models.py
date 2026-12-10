@@ -68,7 +68,10 @@ class Source(models.Model):
     ZOTERO = 'zotero'
     DIRECTORY = 'directory'
     UPLOAD = 'upload'
-    KINDS = [(ZOTERO, 'Zotero'), (DIRECTORY, 'Directory'), (UPLOAD, 'Upload')]
+    # The user's server collections (P01 2026-12-10): made and changed on the web only, no
+    # snapshot; they hold documents (CollectionDocument), not items.
+    SERVER = 'server'
+    KINDS = [(ZOTERO, 'Zotero'), (DIRECTORY, 'Directory'), (UPLOAD, 'Upload'), (SERVER, 'Server')]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='sources')
     kind = models.CharField(max_length=16, choices=KINDS)
@@ -83,6 +86,8 @@ class Source(models.Model):
             models.UniqueConstraint(fields=['user', 'kind', 'external_id'], name='source_unique_per_user'),
             # One upload source per user — library.ownership.upload_source makes it.
             models.UniqueConstraint(fields=['user'], condition=Q(kind='upload'), name='one_upload_source'),
+            # One server source per user — library.server_collections.server_source makes it.
+            models.UniqueConstraint(fields=['user'], condition=Q(kind='server'), name='one_server_source'),
         ]
 
     def __str__(self) -> str:
@@ -107,6 +112,18 @@ class Collection(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class CollectionDocument(models.Model):
+    """A document in a server collection (Source.SERVER): put there, and taken out, on the
+    web. It shows a reader only what they may already see (library.queries)."""
+
+    collection = models.ForeignKey(Collection, on_delete=models.CASCADE, related_name='document_links')
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='collection_links')
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['collection', 'document'], name='document_once_per_collection')]
 
 
 class LiveItems(models.QuerySet):

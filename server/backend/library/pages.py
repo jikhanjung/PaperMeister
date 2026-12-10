@@ -44,12 +44,21 @@ from pipeline.models import StageRun, WorkerHeartbeat
 from pipeline.ocr_stage import enqueue, load_json
 from pmserver import admin_gate
 
-from . import blobs, figure_rows, refs
+from . import blobs, figure_rows, refs, server_collections
 from . import items as item_edits
 from .blobs import BlobError, store
 from .display import format_creators
 from .documents import add_upload, document_for
-from .models import Collection, Document, Item, ItemFile, Reference, Source, Stage
+from .models import (
+    Collection,
+    CollectionDocument,
+    Document,
+    Item,
+    ItemFile,
+    Reference,
+    Source,
+    Stage,
+)
 from .queries import (
     ALL,
     MINE,
@@ -198,12 +207,26 @@ def library(request):
     scope = request.GET.get('scope', MINE)
     scope = scope if scope in (ALL, MINE) else MINE
     collection = _my_collection(request)
-    if collection is not None and scope == MINE and collection.source.user_id != request.user.id:
-        scope = ALL                       # a group member's collection lists documents, not my items
     source_id = request.GET.get('source', '')
+    server = server_collections.server_source(request.user)
+    picked_source = (Source.objects.filter(pk=int(source_id)).select_related('user').first()
+                     if source_id.isdigit() else None)
+    section = scope
+    if collection is not None and collection.source.kind == Source.SERVER or \
+            picked_source is not None and picked_source.kind == Source.SERVER:
+        # A server collection holds documents, not items (library.server_collections).
+        owner = (collection.source if collection is not None else picked_source).user_id
+        section = MINE if owner == request.user.id else ALL
+        scope = ALL
+    elif collection is not None and scope == MINE and collection.source.user_id != request.user.id:
+        scope = ALL                       # a group member's collection lists documents, not my items
     selected = request.GET.get('d', '').lower()
-    ctx = {'scope': scope, 'section': scope, 'collection': collection,
-           'tree': _tree(Source.objects.filter(user=request.user).order_by('kind', 'name'), collection),
+    mine_sources = sorted(Source.objects.filter(user=request.user),
+                          key=lambda s: (s.kind != Source.SERVER, s.kind, s.name))   # server collections first
+    ctx = {'scope': scope, 'section': section, 'collection': collection,
+           'server_source': server, 'server_choices': server_collections.choices(request.user),
+           'own_server': collection is not None and collection.source_id == server.pk,
+           'tree': _tree(mine_sources, collection),
            'shared_tree': _shared_tree(request.user, collection),
            'selected': selected if SHA256_RE.fullmatch(selected) else ''}
 
@@ -255,10 +278,17 @@ def library(request):
             docs = docs.filter(pk__in=collection_documents(collection, shown_subtree(request.user, collection)))
         elif source_id.isdigit():
             # A group member's source (the shared tree's link to it); my own lists under "mine".
-            src = Source.objects.filter(pk=int(source_id)).select_related('user').first()
+            src = picked_source
             if src is None:
                 raise Http404('no such source')
-            docs = docs.filter(pk__in=shared_source_documents(request.user, src).values('pk'))
+            if src.kind == Source.SERVER:          # every document in its (shown) collections
+                if src.user_id != request.user.id and src.user_id not in peer_ids(request.user):
+                    raise Http404('no such source')
+                hidden = hidden_collection_ids([src.user_id]) if src.user_id != request.user.id else set()
+                docs = docs.filter(pk__in=CollectionDocument.objects.filter(collection__source=src)
+                                   .exclude(collection_id__in=hidden).values('document_id'))
+            else:
+                docs = docs.filter(pk__in=shared_source_documents(request.user, src).values('pk'))
             ctx.update(source_id=src.pk, shared_source=src)
         docs = _sorted(docs, sort, direction)
         page = Paginator(docs, PAGE_SIZE).get_page(request.GET.get('page'))
@@ -358,6 +388,10 @@ def document(request, sha256: str):
                             'bare': _bare(f.item), 'editable': item_edits.editable(request.user, f.item),
                             'form': _edit_form(f.item, doc, ctx['infos'][0] if ctx['infos'] else None),
                             'collections': [c.name for c in f.item.collections.all()]} for f in mine]
+        ctx['server_in'] = list(server_collections.mine(request.user).filter(document_links__document=doc)
+                                .order_by('name'))
+        ctx['server_choices'] = [c for c in server_collections.choices(request.user)
+                                 if c['pk'] not in {x.pk for x in ctx['server_in']}]
         ctx['holders'] = (ItemFile.objects.filter(document=doc, item__trashed=False, item__removed_at__isnull=True)
                           .values('item__source__user').distinct().count())
         ctx['runs'] = list(StageRun.objects.filter(document=doc).order_by('stage'))

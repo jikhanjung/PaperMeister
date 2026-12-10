@@ -1,6 +1,7 @@
 {% load i18n %}{% load rich %}      {% if scope == 'all' %}
         {% for doc in documents %}
         <tr class="row{% if doc.sha256 == selected %} sel{% endif %}" data-sha="{{ doc.sha256 }}">
+            <td class="s"><input type="checkbox" name="doc" value="{{ doc.sha256 }}" form="pick" aria-label="{% translate "Select" %}"></td>
             <td class="t" title="{{ doc.title|default:doc.sha256|plain }}"><a href="{% url 'web-document' doc.sha256 %}?embed=1" target="detail">{{ doc.title|default:doc.sha256|rich:300 }}</a></td>
             <td class="a" title="{{ doc.authors }}">{{ doc.authors }}</td>
             <td class="y">{{ doc.year|default:"" }}</td></tr>
@@ -8,6 +9,7 @@
       {% else %}
         {% for r in rows %}
         <tr class="row{% if r.docs and r.docs.0.sha256 == selected %} sel{% endif %}"{% if r.docs %} data-sha="{{ r.docs.0.sha256 }}"{% endif %}>
+            <td class="s">{% if r.docs %}<input type="checkbox" name="doc" value="{{ r.docs.0.sha256 }}" form="pick" aria-label="{% translate "Select" %}">{% endif %}</td>
             <td class="t" title="{{ r.title|default:r.item.key|plain }}">
               {% if r.docs %}<a href="{% url 'web-document' r.docs.0.sha256 %}?embed=1" target="detail">{{ r.title|default:r.item.key|rich:300 }}</a>
               {% else %}<span class="badge">{% translate "No PDF" %}</span> {{ r.title|default:r.item.key|rich:300 }}{% endif %}
@@ -16,4 +18,4 @@
             <td class="y">{{ r.year|default:"" }}</td></tr>
         {% endfor %}
       {% endif %}
-{% if page.has_next %}<tr class="more" data-next="{{ page.next_page_number }}"><td colspan="3" class="muted small">{% translate "Loading more…" %}</td></tr>{% endif %}
+{% if page.has_next %}<tr class="more" data-next="{{ page.next_page_number }}"><td colspan="4" class="muted small">{% translate "Loading more…" %}</td></tr>{% endif %}

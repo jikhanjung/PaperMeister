@@ -739,3 +739,72 @@ msgstr "수정 취소 (추출한 서지로 되돌리기)"
 
 msgid "Edited %(when)s · edit"
 msgstr "%(when)s에 수정함 · 고치기"
+
+msgid "Select"
+msgstr "선택"
+
+msgid "Server collections"
+msgstr "서버 컬렉션"
+
+msgid "%(owner)s · Server collections"
+msgstr "%(owner)s · 서버 컬렉션"
+
+msgid "Take out of this collection"
+msgstr "이 컬렉션에서 빼기"
+
+msgid "In none of your server collections."
+msgstr "내 서버 컬렉션 어디에도 없습니다."
+
+msgid "a new collection…"
+msgstr "새 컬렉션…"
+
+msgid "New collection name"
+msgstr "새 컬렉션 이름"
+
+msgid "Put in"
+msgstr "넣기"
+
+msgid "server collection"
+msgstr "서버 컬렉션"
+
+msgid "New server collection"
+msgstr "새 서버 컬렉션"
+
+msgid "Your own collections, kept on this server only: put in any paper you can see, take it out, copy any collection here to start."
+msgstr "이 서버에만 있는 내 컬렉션입니다. 볼 수 있는 논문은 무엇이든 넣고 뺄 수 있고, 아무 컬렉션이나 여기로 복사해 시작할 수 있습니다."
+
+msgid "Edit this collection"
+msgstr "이 컬렉션 편집"
+
+msgid "Rename"
+msgstr "이름 바꾸기"
+
+msgid "New collection under it"
+msgstr "하위 컬렉션 만들기"
+
+msgid "Make"
+msgstr "만들기"
+
+msgid "Move under"
+msgstr "옮길 위치"
+
+msgid "(top level)"
+msgstr "(최상위)"
+
+msgid "Move"
+msgstr "옮기기"
+
+msgid "Delete this collection and those under it? The papers stay in your library."
+msgstr "이 컬렉션과 그 하위 컬렉션을 지울까요? 논문은 라이브러리에 그대로 남습니다."
+
+msgid "Delete this collection"
+msgstr "이 컬렉션 지우기"
+
+msgid "Copy to server collections"
+msgstr "서버 컬렉션으로 복사"
+
+msgid "with the collections under it — a copy you can change freely"
+msgstr "하위 컬렉션까지 복사하며, 복사본은 자유롭게 고칠 수 있습니다"
+
+msgid "Select all shown"
+msgstr "보이는 것 모두 선택"

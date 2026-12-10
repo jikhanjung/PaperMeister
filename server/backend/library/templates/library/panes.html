@@ -177,7 +177,7 @@ var TXT = {fold: "{{ t_fold|escapejs }}", unfold: "{{ t_unfold|escapejs }}", mor
   // Delegated, so rows that endless scrolling adds later open the same way.
   document.querySelector('.list').addEventListener('click', function (ev) {
     var row = ev.target.closest('.row[data-sha]');
-    if (!row) return;
+    if (!row || ev.target.closest('td.s')) return;     // the picking checkbox (server collections)
     var a = ev.target.closest('a');
     if (a && !a.dataset.sha && a.target !== 'detail') return;    // an ordinary link
     ev.preventDefault();

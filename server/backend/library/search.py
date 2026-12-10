@@ -11,7 +11,7 @@ from django.db import connection
 
 from papermeister.search_rank import query_terms, title_tier
 
-from .models import Collection, Document, ItemFile
+from .models import Collection, CollectionDocument, Document, ItemFile, Source
 from .queries import ALL, hidden_collection_ids, visible_documents
 
 SNIPPETS_PER_DOCUMENT = 5
@@ -36,8 +36,12 @@ def shown_subtree(user, collection: Collection) -> set[int]:
 
 
 def collection_documents(collection: Collection, ids: set[int] | None = None) -> set[int]:
-    """Documents of the live items in this collection and every one under it (or in `ids`)."""
+    """Documents of the live items in this collection and every one under it (or in `ids`)
+    — and, in a server collection, the documents put there (CollectionDocument). Callers
+    intersect with what the reader may see."""
     ids = subtree_ids(collection) if ids is None else ids
+    if collection.source.kind == Source.SERVER:
+        return set(CollectionDocument.objects.filter(collection_id__in=ids).values_list('document_id', flat=True))
     return set(ItemFile.objects.filter(item__collections__in=ids, item__trashed=False,
                                        item__removed_at__isnull=True, document__isnull=False)
                .values_list('document_id', flat=True))

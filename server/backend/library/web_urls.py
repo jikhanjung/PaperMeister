@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import downloads, items, pages, users
+from . import downloads, items, pages, server_collections, users
 
 urlpatterns = [
     path('library', pages.library, name='web-library'),
@@ -16,6 +16,13 @@ urlpatterns = [
     path('status', pages.status, name='web-status'),
     path('users', users.users, name='web-users'),
     path('items/<int:pk>/bibliography', items.bibliography, name='web-item-bibliography'),
+    path('collections/new', server_collections.create, name='web-collection-new'),
+    path('collections/add', server_collections.add, name='web-collection-add'),
+    path('collections/<int:pk>/rename', server_collections.rename, name='web-collection-rename'),
+    path('collections/<int:pk>/move', server_collections.move, name='web-collection-move'),
+    path('collections/<int:pk>/delete', server_collections.delete, name='web-collection-delete'),
+    path('collections/<int:pk>/remove', server_collections.remove, name='web-collection-remove'),
+    path('collections/<int:pk>/copy', server_collections.copy, name='web-collection-copy'),
     path('collections/<int:pk>/private', pages.collection_private, name='web-collection-private'),
     path('users/add', users.add, name='web-users-add'),
     path('users/groups/add', users.group_add, name='web-groups-add'),

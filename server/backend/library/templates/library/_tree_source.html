@@ -2,7 +2,7 @@
 `scope`: mine (my own) or all (a group member's). `label`: the source's line.
 `private` locks only show on my own (a member's private ones are not listed at all).{% endcomment %}
 {% translate "Private: only you see it" as t_private %}
-{% if s.source.kind == 'directory' %}{% translate "folder" as kind %}{% elif s.source.kind == 'upload' %}{% translate "web upload" as kind %}{% else %}{% translate "Zotero" as kind %}{% endif %}
+{% if s.source.kind == 'directory' %}{% translate "folder" as kind %}{% elif s.source.kind == 'upload' %}{% translate "web upload" as kind %}{% elif s.source.kind == 'server' %}{% if scope == 'mine' %}{% translate "Server collections" as label %}{% else %}{% blocktranslate trimmed asvar label with owner=s.source.user.get_full_name|default:s.source.user.username %}{{ owner }} · Server collections{% endblocktranslate %}{% endif %}{% else %}{% translate "Zotero" as kind %}{% endif %}
 {% if s.collections %}<details open data-k="s{{ s.source.pk }}"><summary>{% endif %}
 {% if s.root %}{# a folder: its line is its own collection #}<a href="{% url 'web-library' %}?scope={{ scope }}&collection={{ s.root.pk }}" class="c{% if collection.pk == s.root.pk %} on{% endif %}"
    title="{{ label }} · {{ kind }}{% if s.root_private %} · {{ t_private }}{% endif %}">{% if s.root_private and scope == 'mine' %}<span class="lock">🔒</span>{% endif %}{{ label }}<span class="kind">{{ kind }}</span></a>

@@ -13,10 +13,19 @@
   table.docs th a.sort { color: var(--muted); display: block; } table.docs th a.sort:hover { color: var(--text); text-decoration: none; }
   table.docs th a.sort.on { color: var(--text); }
   table.docs tr.more td { text-align: center; padding: .8rem; }
+  table.docs col.c-s { width: 1.7rem; } table.docs td.s, table.docs th.s { padding-right: 0; text-align: center; }
+  /* Server collections (library.server_collections): the picking bar and the collection's own tools. */
+  .pick { position: sticky; top: -.6rem; z-index: 2; background: var(--panel, #1e293b); border: 1px solid #334155; border-radius: .4rem;
+          padding: .35rem .5rem; margin: 0 0 .5rem; font-size: .85rem; display: none; gap: .4rem; align-items: center; flex-wrap: wrap; }
+  .pick.on { display: flex; }
+  .pick select, .pick input[type=text], .tools select, .tools input[type=text] { font: inherit; font-size: .85rem; color: var(--text); background: var(--bg); border: 1px solid #334155; border-radius: .3rem; padding: .15rem .3rem; }
+  .tools { font-size: .85rem; margin: -.2rem 0 .6rem; } .tools summary { cursor: pointer; color: var(--accent); }
+  .tools form { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .35rem 0; }
+  .tools form > span { min-width: 6.5rem; color: var(--muted); } .tools form input[type=text] { flex: 1; min-width: 8rem; max-width: 18rem; }
   .privacy { font-size: .85rem; margin: -.2rem 0 .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 {% endblock %}
 {% block list %}
-    <h2>{% if collection %}{{ collection.name }}{% if collection.source.user != user %} <span class="muted small">· {{ collection.source.user.get_full_name|default:collection.source.user.username }}</span>{% endif %}{% elif shared_source %}{{ shared_source.name }} <span class="muted small">· {{ shared_source.user.get_full_name|default:shared_source.user.username }}</span>{% elif scope == 'all' %}{% translate "All documents" %}{% else %}{% translate "My library" %}{% endif %}
+    <h2>{% if collection %}{{ collection.name }}{% if collection.source.kind == 'server' %} <span class="muted small">· {% translate "server collection" %}</span>{% endif %}{% if collection.source.user != user %} <span class="muted small">· {{ collection.source.user.get_full_name|default:collection.source.user.username }}</span>{% endif %}{% elif shared_source and shared_source.kind == 'server' %}{% translate "Server collections" %}{% if shared_source.user != user %} <span class="muted small">· {{ shared_source.user.get_full_name|default:shared_source.user.username }}</span>{% endif %}{% elif shared_source %}{{ shared_source.name }} <span class="muted small">· {{ shared_source.user.get_full_name|default:shared_source.user.username }}</span>{% elif scope == 'all' %}{% translate "All documents" %}{% else %}{% translate "My library" %}{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
     {% if collection and collection.source.user == user %}
     <form class="privacy" method="post" action="{% url 'web-collection-private' collection.pk %}">{% csrf_token %}
@@ -26,11 +35,64 @@
       {% else %}<input type="hidden" name="private" value="1">
         <span class="muted">{% translate "Shared with my groups." %}</span> <button type="submit" class="small">{% translate "Make private" %}</button>{% endif %}
     </form>{% endif %}
+    {% if shared_source and shared_source.pk == server_source.pk %}
+    <form class="tools" method="post" action="{% url 'web-collection-new' %}" style="display:flex;gap:.4rem;align-items:center">{% csrf_token %}
+      <input type="text" name="name" placeholder="{% translate "New collection name" %}" required maxlength="255">
+      <button type="submit" class="small">{% translate "New server collection" %}</button>
+      <span class="muted">{% translate "Your own collections, kept on this server only: put in any paper you can see, take it out, copy any collection here to start." %}</span>
+    </form>{% endif %}
+    {% if own_server %}
+    <details class="tools"><summary>{% translate "Edit this collection" %}</summary>
+      <form method="post" action="{% url 'web-collection-rename' collection.pk %}">{% csrf_token %}
+        <span>{% translate "Name" %}</span><input type="text" name="name" value="{{ collection.name }}" required maxlength="255">
+        <button type="submit" class="small">{% translate "Rename" %}</button></form>
+      <form method="post" action="{% url 'web-collection-new' %}">{% csrf_token %}<input type="hidden" name="parent" value="{{ collection.pk }}">
+        <span>{% translate "New collection under it" %}</span><input type="text" name="name" required maxlength="255">
+        <button type="submit" class="small">{% translate "Make" %}</button></form>
+      <form method="post" action="{% url 'web-collection-move' collection.pk %}">{% csrf_token %}
+        <span>{% translate "Move under" %}</span><select name="parent"><option value="">{% translate "(top level)" %}</option>
+          {% for c in server_choices %}{% if c.pk != collection.pk %}<option value="{{ c.pk }}"{% if c.pk == collection.parent_id %} selected{% endif %}>{{ c.pad }}{{ c.name }}</option>{% endif %}{% endfor %}</select>
+        <button type="submit" class="small">{% translate "Move" %}</button></form>
+      <form method="post" action="{% url 'web-collection-delete' collection.pk %}" onsubmit="return confirm(this.dataset.ask)" data-ask="{% translate "Delete this collection and those under it? The papers stay in your library." %}">{% csrf_token %}
+        <span></span><button type="submit" class="small bad">{% translate "Delete this collection" %}</button></form>
+    </details>
+    {% elif collection %}
+    <form class="tools" method="post" action="{% url 'web-collection-copy' collection.pk %}" style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap">{% csrf_token %}
+      <button type="submit" class="small">{% translate "Copy to server collections" %}</button>
+      <select name="parent"><option value="">{% translate "(top level)" %}</option>{% for c in server_choices %}<option value="{{ c.pk }}">{{ c.pad }}{{ c.name }}</option>{% endfor %}</select>
+      <span class="muted">{% translate "with the collections under it — a copy you can change freely" %}</span>
+    </form>{% endif %}
+    <form id="pick" class="pick" method="post" action="{% url 'web-collection-add' %}">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <b class="n"></b>
+      <span>{% translate "Put in" %}</span>
+      <select name="target">{% for c in server_choices %}<option value="{{ c.pk }}">{{ c.pad }}{{ c.name }}</option>{% endfor %}<option value="">{% translate "a new collection…" %}</option></select>
+      <input type="text" name="new_name" placeholder="{% translate "New collection name" %}" maxlength="255"{% if server_choices %} hidden{% endif %}>
+      <button type="submit" class="small">{% translate "Put in" %}</button>
+      {% if own_server %}<button type="submit" class="small" formaction="{% url 'web-collection-remove' collection.pk %}">{% translate "Take out of this collection" %}</button>{% endif %}
+    </form>
     <table class="docs">
-      <colgroup><col class="c-t"><col class="c-a"><col class="c-y"></colgroup>
-      <thead><tr>{% for key, label in sort_columns %}<th{% if key == 'year' %} class="y"{% endif %}><a class="sort keep{% if key == sort %} on{% endif %}" href="?{{ qs_base }}sort={{ key }}&dir={% if key == sort and dir == 'asc' %}desc{% else %}asc{% endif %}">{{ label }}{% if key == sort %} {% if dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a></th>{% endfor %}</tr></thead>
+      <colgroup><col class="c-s"><col class="c-t"><col class="c-a"><col class="c-y"></colgroup>
+      <thead><tr><th class="s"><input type="checkbox" class="all" aria-label="{% translate "Select all shown" %}"></th>{% for key, label in sort_columns %}<th{% if key == 'year' %} class="y"{% endif %}><a class="sort keep{% if key == sort %} on{% endif %}" href="?{{ qs_base }}sort={{ key }}&dir={% if key == sort and dir == 'asc' %}desc{% else %}asc{% endif %}">{{ label }}{% if key == sort %} {% if dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a></th>{% endfor %}</tr></thead>
       <tbody>
       {% include "library/_rows.html" %}
       </tbody>
     </table>
+<script>
+(function () {   // picking papers for a server collection: the bar shows while any is ticked
+  var bar = document.getElementById('pick'), list = document.querySelector('.list');
+  if (!bar) return;
+  var n = bar.querySelector('.n'), sel = bar.querySelector('select[name=target]'), name = bar.querySelector('input[name=new_name]');
+  function boxes() { return list.querySelectorAll('td.s input[form=pick]'); }
+  function update() {
+    var k = list.querySelectorAll('td.s input[form=pick]:checked').length;
+    bar.classList.toggle('on', k > 0); n.textContent = k;
+  }
+  list.addEventListener('change', function (ev) {
+    if (ev.target.classList.contains('all')) boxes().forEach(function (b) { b.checked = ev.target.checked; });
+    if (ev.target.matches('td.s input, th.s input')) update();
+  });
+  sel.addEventListener('change', function () { name.hidden = sel.value !== ''; if (!name.hidden) name.focus(); });
+})();
+</script>
 {% endblock %}

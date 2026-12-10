@@ -288,8 +288,9 @@ class SnapshotView(APIView):
         source = my_source(request, source_id)
         if source is None:
             return Response({'error': 'not_found'}, status=404)
-        if source.kind == Source.UPLOAD:
-            return Response({'error': 'bad_source', 'detail': 'uploads are not synced'}, status=400)
+        if source.kind in (Source.UPLOAD, Source.SERVER):
+            return Response({'error': 'bad_source', 'detail': 'uploads and server collections are not synced'},
+                            status=400)
         try:
             payload = read_json_body(request)
             summary = apply_snapshot(source, payload)
