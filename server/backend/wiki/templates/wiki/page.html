@@ -1,0 +1,13 @@
+{% extends "wiki/_layout.html" %}
+{% load i18n %}
+{% block title %}{{ title }} · {% translate "Wiki" %}{% endblock %}
+{% block content %}
+  <div class="crumbs"><span>{{ page }}</span>
+    {% if page != 'index' and page != 'log' %}<a href="{% url 'wiki-history' page %}">{% translate "History" %}</a>{% endif %}
+    {% if doc_sha %}<a href="{% url 'web-library' %}?scope=all&d={{ doc_sha }}">{% translate "Open the paper" %}</a>{% endif %}
+    {% if edits %}<span>{% blocktranslate trimmed with when=edits.0.when|slice:":10" who=edits.0.author %}Last changed {{ when }} by {{ who }}{% endblocktranslate %}</span>{% endif %}
+  </div>
+  <article>{{ html|safe }}</article>
+  {% if backlinks %}<div class="backlinks"><b>{% translate "Linked from" %}</b>:
+    {% for b in backlinks %}<a href="{% url 'wiki-page' b %}">{{ b }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+{% endblock %}

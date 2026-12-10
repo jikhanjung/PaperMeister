@@ -24,6 +24,7 @@ urlpatterns = [
     path('ask/turn/<int:pk>', chat.turn_status, name='ask-turn'),
     path('ask/turn/<int:pk>/cancel', chat.cancel, name='ask-cancel'),
     path('ask/c/<int:pk>/delete', chat.delete, name='ask-delete'),
+    path('wiki/', include('wiki.urls')),
     path('', include('library.web_urls')),
     path('admin/', admin.site.urls),
 ]

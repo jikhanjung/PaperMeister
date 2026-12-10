@@ -1,0 +1,11 @@
+{% extends "wiki/_layout.html" %}
+{% load i18n %}
+{% block title %}{% translate "History" %} · {{ page }}{% endblock %}
+{% block content %}
+  <div class="crumbs"><a href="{% url 'wiki-page' page %}">{{ page }}</a></div>
+  <h1>{% translate "History" %}</h1>
+  <div class="rows">
+  {% for e in edits %}<a class="r" href="{% url 'wiki-change' e.id %}">{{ e.subject }}<span class="s">{{ e.when|slice:":16" }} · {{ e.author }} · {{ e.id|slice:":8" }}</span></a>
+  {% empty %}<p class="muted">{% translate "No changes yet." %}</p>{% endfor %}
+  </div>
+{% endblock %}

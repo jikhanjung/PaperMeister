@@ -150,6 +150,7 @@
 {% endif %}
 
 {% if tab == 'metadata' %}
+  {% if wiki_page %}<p class="small" style="margin:0 0 .5rem"><a href="{% url 'wiki-page' wiki_page %}" target="_top">📖 {% translate "This paper's wiki page" %}</a></p>{% endif %}
   <div class="card"><h3>{% blocktranslate trimmed with source=doc.display_source|default:"—" %}Bibliography (shown in the All view · {{ source }}){% endblocktranslate %}</h3>
     <dl class="kv">
       <dt>{% translate "Title" %}</dt><dd>{{ doc.title|default:"—"|rich }}</dd>

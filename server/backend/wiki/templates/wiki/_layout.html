@@ -1,0 +1,39 @@
+{% extends "library/base.html" %}
+{% load i18n %}
+{% block style %}
+  main { padding: 0; }
+  .wiki { display: grid; grid-template-columns: 15rem minmax(0, 1fr); height: calc(100vh - 3.4rem); }
+  .wiki > * { min-width: 0; overflow: auto; }
+  .side { background: var(--panel); border-right: 1px solid var(--line); padding: .8rem .7rem 2rem; font-size: .9rem; }
+  .side form input { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bg);
+                     border: 1px solid var(--line); border-radius: .3rem; padding: .3rem .45rem; }
+  .side a { display: block; padding: .2rem .35rem; border-radius: .25rem; color: var(--text); }
+  .side a:hover { background: #12304f; text-decoration: none; }
+  .side .n { color: var(--muted); font-size: .8rem; float: right; }
+  .side h4 { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; margin: 1rem .35rem .3rem; }
+  .content { padding: 1rem 2rem 4rem; max-width: 60rem; line-height: 1.6; }
+  .content h1 { font-size: 1.45rem; margin: .2rem 0 .6rem; } .content h2 { font-size: 1.12rem; margin: 1.4rem 0 .4rem; border-bottom: 1px solid var(--line); padding-bottom: .2rem; }
+  .content a.missing { color: #f59e0b; border-bottom: 1px dotted #f59e0b; }
+  .content ul { padding-left: 1.3rem; } .content li { margin: .15rem 0; }
+  .crumbs { color: var(--muted); font-size: .85rem; display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; }
+  .meta { font-size: .85rem; color: var(--muted); margin: .2rem 0 .8rem; }
+  .backlinks { margin-top: 2rem; font-size: .88rem; color: var(--muted); }
+  .rows a.r { display: block; padding: .35rem 0; border-bottom: 1px solid var(--line); color: var(--text); }
+  .rows .s { color: var(--muted); font-size: .85rem; display: block; }
+  pre.diff { font-size: .8rem; line-height: 1.35; white-space: pre-wrap; background: #0b1628; padding: .6rem; border-radius: .4rem; }
+  pre.diff .add { color: #86efac; } pre.diff .del { color: #fca5a5; } pre.diff .hunk { color: #93c5fd; }
+  {% block wiki_style %}{% endblock %}
+{% endblock %}
+{% block main %}
+<div class="wiki">
+  <nav class="side">
+    <form action="{% url 'wiki-search' %}"><input type="search" name="q" value="{{ q|default:'' }}" placeholder="{% translate "Search the wiki" %}"></form>
+    <h4>{% translate "Wiki" %}</h4>
+    <a href="{% url 'wiki-index' %}">{% translate "Index" %}</a>
+    <a href="{% url 'wiki-page' 'log' %}">{% translate "Log" %}</a>
+    <h4>{% translate "Wiki pages" %}</h4>
+    {% for d, label, n in kinds %}<a href="{% url 'wiki-kind' d %}">{% translate label %}<span class="n">{{ n }}</span></a>{% endfor %}
+  </nav>
+  <div class="content">{% block content %}{% endblock %}</div>
+</div>
+{% endblock %}

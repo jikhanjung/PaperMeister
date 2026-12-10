@@ -393,6 +393,52 @@ def list_collections(ctx: Context, under=None, depth: int = 2) -> dict:
     return {'tree': '\n'.join(lines)}
 
 
+# ── the wiki (devlog 20261210_P02) ──────────────────────────────────────────
+
+def _wiki_reader(ctx: Context) -> None:
+    from wiki.views import can_read
+    if not can_read(ctx.user):
+        raise ToolError('the wiki is for group members')
+
+
+def wiki_search(ctx: Context, query: str, limit: int = 20) -> dict:
+    from wiki import store
+    _wiki_reader(ctx)
+    words = [w.casefold() for w in str(query).split()]
+    if not words:
+        raise ToolError('empty query')
+    hits = []
+    for p in store.pages():
+        name = p.split('/', 1)[1]
+        text = store.read(p)
+        hay = text.casefold()
+        if all(w in hay or w in name.casefold() for w in words):
+            at = hay.find(words[0])
+            hits.append({'page': p, 'in_name': all(w in name.casefold() for w in words),
+                         'snippet': clip(' '.join(text[max(0, at - 100):at + 200].split()), 300)})
+    hits.sort(key=lambda h: (not h['in_name'], len(h['page'])))
+    return {'pages': hits[:max(1, min(int(limit or 20), 50))], 'total': len(hits),
+            'url': ctx.url(reverse('wiki-index'))}
+
+
+def wiki_read(ctx: Context, page: str) -> dict:
+    from wiki import store
+    _wiki_reader(ctx)
+    try:
+        page = store.normal(page)
+        text = store.read(page)
+    except store.WikiError as exc:
+        raise ToolError(str(exc)) from None
+    from wiki.models import WikiIngest
+    keys = {f'papers/{k}' for k in re.findall(r'\[\[papers/([^\]|#\n]+)', text)}
+    if page.startswith('papers/'):
+        keys.add(page)
+    ids = dict(WikiIngest.objects.filter(page__in=keys, document__in=_visible(ctx)).values_list('page', 'document_id'))
+    return {'page': page, 'text': clip(text, 60000), 'url': ctx.url(reverse('wiki-page', args=[page])),
+            # cite these as [doc N p.M]: the wiki's [[papers/<key>]] p.M is the same page of the same PDF
+            'doc_ids': ids}
+
+
 # ── the catalogue ───────────────────────────────────────────────────────────
 
 _COLLECTION = {'type': 'integer', 'description': 'Only documents in this collection and those under it '
@@ -440,6 +486,18 @@ TOOLS = {
         'Use an id as collection_id in search and find_figures.'),
         {'under': {'type': 'integer', 'description': 'only this collection\'s subtree'},
          'depth': {'type': 'integer', 'description': 'levels to show, default 2'}}, []),
+    'wiki_search': (wiki_search, (
+        'Search the library wiki: pages written from the papers — one per paper (papers/), taxon '
+        '(taxa/), formation (formations/), locality (localities/) and topic (topics/), each statement '
+        'cited as [[papers/<key>]] p.N. Words are ANDed over page names and text. Start here for '
+        'what the library says about a taxon, formation, place or topic; check the papers themselves '
+        '(read_pages) before relying on a detail.'),
+        {'query': {'type': 'string'}, 'limit': {'type': 'integer', 'description': 'at most 50 (default 20)'}},
+        ['query']),
+    'wiki_read': (wiki_read, (
+        'One wiki page in full (markdown): "index" lists every page; "taxa/Redlichia nobilis", '
+        '"papers/<key>" (its front matter has the paper\'s sha256 and bibliography).'),
+        {'page': {'type': 'string'}}, ['page']),
 }
 
 

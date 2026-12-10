@@ -61,6 +61,7 @@
     <a href="{% url 'web-upload' %}" class="{% if section == 'upload' %}on{% endif %}">{% translate "Upload" %}</a>
     <a href="{% url 'web-download' %}" class="{% if section == 'download' %}on{% endif %}">{% translate "Download" %}</a>
     <a href="{% url 'ask' %}" class="{% if section == 'ask' %}on{% endif %}">{% translate "Assistant" %}</a>
+    {% if user.is_staff or user.groups.exists %}<a href="{% url 'wiki-index' %}" class="{% if section == 'wiki' %}on{% endif %}">{% translate "Wiki" %}</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'web-status' %}" class="{% if section == 'status' %}on{% endif %}">{% translate "Processing" %}</a>{% endif %}
     {% if user.is_staff %}<a href="{% url 'web-users' %}" class="{% if section == 'users' %}on{% endif %}">{% translate "Users" %}</a>{% endif %}
   </nav>

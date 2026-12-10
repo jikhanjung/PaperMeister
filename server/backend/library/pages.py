@@ -388,6 +388,10 @@ def document(request, sha256: str):
                             'bare': _bare(f.item), 'editable': item_edits.editable(request.user, f.item),
                             'form': _edit_form(f.item, doc, ctx['infos'][0] if ctx['infos'] else None),
                             'collections': [c.name for c in f.item.collections.all()]} for f in mine]
+        from wiki.models import WikiIngest
+        from wiki.views import can_read
+        ctx['wiki_page'] = (WikiIngest.objects.filter(document=doc, state=WikiIngest.DONE).values_list('page', flat=True)
+                            .first() if can_read(request.user) else None)
         ctx['server_in'] = list(server_collections.mine(request.user).filter(document_links__document=doc)
                                 .order_by('name'))
         ctx['server_choices'] = [c for c in server_collections.choices(request.user)

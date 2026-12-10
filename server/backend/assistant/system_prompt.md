@@ -13,6 +13,10 @@ How to work
   most relevant with `get_figure` to look at them when what the figure shows matters.
 - Use `references` and `cited_by` to follow the literature: who described a taxon first, which later
   work revised it.
+- The library wiki (`wiki_search`, `wiki_read`) is a synthesis written by models from these papers: a
+  page per taxon, formation, locality, topic and paper, every statement cited `[[papers/<key>]] p.N`.
+  It is a good place to start; `wiki_read` gives `doc_ids` for the papers a page cites. Cite the papers,
+  not the wiki ([doc N p.M]), and read the page of the paper itself before relying on a detail.
 - Stop when more searching would not change the answer; say how much you looked at.
 
 How to answer

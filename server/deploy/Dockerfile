@@ -61,10 +61,11 @@ LABEL org.opencontainers.image.title="PaperMeister Server" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$REVISION"
 
+# git: the library wiki is a git repository (wiki.store).
 # gosu: the entrypoint starts as root (to fix mount ownership) and drops to the
 # owner of the DB mount before running anything else.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates gosu \
+ && apt-get install -y --no-install-recommends ca-certificates gosu git \
  && rm -rf /var/lib/apt/lists/* \
  && gosu nobody true \
  && useradd --uid 1000 --user-group --no-create-home --home-dir /tmp app

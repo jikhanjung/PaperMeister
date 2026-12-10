@@ -808,3 +808,60 @@ msgstr "하위 컬렉션까지 복사하며, 복사본은 자유롭게 고칠 �
 
 msgid "Select all shown"
 msgstr "보이는 것 모두 선택"
+
+msgid "Wiki"
+msgstr "위키"
+
+msgid "Search the wiki"
+msgstr "위키 검색"
+
+msgid "Index"
+msgstr "목록"
+
+msgid "Log"
+msgstr "기록"
+
+msgid "Change"
+msgstr "변경"
+
+msgid "History"
+msgstr "이력"
+
+msgid "No changes yet."
+msgstr "아직 바뀐 것이 없습니다."
+
+msgid "Nothing found."
+msgstr "찾은 것이 없습니다."
+
+msgid "Open the paper"
+msgstr "논문 열기"
+
+msgid "Linked from"
+msgstr "이 페이지로 오는 링크"
+
+msgid "Last changed %(when)s by %(who)s"
+msgstr "%(when)s · %(who)s 마지막 변경"
+
+msgid "Wiki pages"
+msgstr "위키 페이지"
+
+msgid "Topics"
+msgstr "주제"
+
+msgid "Taxa"
+msgstr "분류군"
+
+msgid "Formations"
+msgstr "지층"
+
+msgid "Localities"
+msgstr "산지"
+
+msgid "Papers"
+msgstr "논문"
+
+msgid "Read wiki page"
+msgstr "위키 페이지 읽기"
+
+msgid "This paper's wiki page"
+msgstr "이 논문의 위키 페이지"

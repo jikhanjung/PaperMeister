@@ -27,6 +27,7 @@ TOOL_LABELS = {
     'get_document': (gettext_lazy('Open document'), 'doc_id'), 'read_pages': (gettext_lazy('Read pages'), 'doc_id'),
     'get_figure': (gettext_lazy('Open figure'), 'figure_id'), 'references': (gettext_lazy('References'), 'doc_id'),
     'cited_by': (gettext_lazy('Cited by'), 'doc_id'), 'list_collections': (gettext_lazy('List collections'), 'under'),
+    'wiki_search': (gettext_lazy('Search the wiki'), 'query'), 'wiki_read': (gettext_lazy('Read wiki page'), 'page'),
 }
 
 # The page script's words, handed over as JSON ({n}-style slots, filled in the script).

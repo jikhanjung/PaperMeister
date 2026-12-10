@@ -1,0 +1,12 @@
+{% extends "wiki/_layout.html" %}
+{% load i18n %}
+{% block title %}{% translate "Change" %} {{ commit|slice:":8" }}{% endblock %}
+{% block content %}
+  <h1>{{ edit.subject|default:commit }}</h1>
+  {% if edit %}<p class="meta">{{ edit.when|slice:":16" }} · {{ edit.author }} · {{ edit.id|slice:":8" }}</p>{% endif %}
+  {% for f in files %}
+    <h2><a href="{% url 'wiki-page' f.name %}">{{ f.name }}</a></h2>
+    <pre class="diff">{% for l in f.lines %}<span class="{{ l.cls }}">{{ l.text }}</span>
+{% endfor %}</pre>
+  {% endfor %}
+{% endblock %}

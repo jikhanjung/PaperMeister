@@ -22,7 +22,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 PO = BACKEND / 'locale' / 'ko' / 'LC_MESSAGES' / 'django.po'
 MO = PO.with_suffix('.mo')
-SOURCES = ('library', 'assistant', 'pipeline', 'pmserver')
+SOURCES = ('library', 'assistant', 'pipeline', 'pmserver', 'wiki')
 GETTEXT = {'_', 'gettext', 'gettext_lazy', 'gettext_noop'}
 
 TRANSLATE = re.compile(r"""\{%\s*(?:translate|trans)\s+(["'])(.*?)\1(?:\s+(?:as\s+\w+|noop))*\s*%\}""", re.S)

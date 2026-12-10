@@ -1,0 +1,10 @@
+{% extends "wiki/_layout.html" %}
+{% load i18n %}
+{% block title %}{{ title }} · {% translate "Wiki" %}{% endblock %}
+{% block content %}
+  <h1>{% if q %}{% blocktranslate trimmed with q=q %}Search: {{ q }}{% endblocktranslate %}{% else %}{% translate title %}{% endif %} <span class="muted small">{{ rows|length }}{% if more %}+{% endif %}</span></h1>
+  <div class="rows">
+  {% for r in rows %}<a class="r" href="{% url 'wiki-page' r.page %}">{{ r.name }}{% if r.snippet %}<span class="s">{{ r.page }} — …{{ r.snippet }}…</span>{% endif %}</a>
+  {% empty %}<p class="muted">{% translate "Nothing found." %}</p>{% endfor %}
+  </div>
+{% endblock %}
