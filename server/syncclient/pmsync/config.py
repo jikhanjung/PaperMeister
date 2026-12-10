@@ -14,6 +14,8 @@ from pathlib import Path
 import platformdirs
 
 COMPANY, PROGRAM = 'PaleoBytes', 'PaperMeisterSync'
+#: The lab's server — the address the window starts with and `login` uses unless told.
+DEFAULT_SERVER = 'http://172.16.116.98/PaperMeister'
 
 
 def config_dir() -> Path:
@@ -44,6 +46,7 @@ class Preferences:
     server: str = ''
     user_id: str = ''
     sources: list[SourceConfig] = field(default_factory=list)
+    language: str = ''            # the window's: ko | en; '' = the OS locale's (pmsync.i18n)
 
     def source(self, name: str) -> SourceConfig | None:
         return next((s for s in self.sources if s.name == name), None)
@@ -59,7 +62,7 @@ def load() -> Preferences:
         return Preferences()
     raw = json.loads(p.read_text(encoding='utf-8'))
     fields = SourceConfig.__dataclass_fields__
-    return Preferences(server=raw.get('server', ''), user_id=raw.get('user_id', ''),
+    return Preferences(server=raw.get('server', ''), user_id=raw.get('user_id', ''), language=raw.get('language', ''),
                        sources=[SourceConfig(**{k: v for k, v in s.items() if k in fields})
                                 for s in raw.get('sources', [])])
 

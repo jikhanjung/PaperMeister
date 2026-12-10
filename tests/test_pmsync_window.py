@@ -40,6 +40,9 @@ def report(name, **kw):
 def env(tmp_path, monkeypatch, qapp):
     monkeypatch.setenv('PMSYNC_CONFIG_DIR', str(tmp_path / 'cfg'))
     monkeypatch.setenv('PMSYNC_DATA_DIR', str(tmp_path / 'data'))
+    from pmsync import i18n
+    monkeypatch.setattr(i18n, 'system_language', lambda: 'ko')   # these tests read the Korean text
+    i18n.set_language('ko')
     from pmsync.window import SyncWindow
     return SyncWindow, tmp_path
 
@@ -210,3 +213,37 @@ def test_an_unexpected_error_is_logged_and_the_window_survives(env):
     wait(w)
     assert "예상하지 못한 오류: KeyError: 'surprise'" in w.log.toPlainText()
     assert w.status_label.text() == '끝 — 로그를 보세요' and w.sync_btn.isEnabled()
+
+
+def test_the_server_address_starts_filled_in(env):
+    from pmsync import config
+    SyncWindow, _ = env
+    assert SyncWindow(server_factory=FakeServer).server_edit.text() == config.DEFAULT_SERVER
+
+
+def test_the_window_switches_to_english_and_remembers_it(env):
+    from pmsync import config, i18n
+    SyncWindow, _ = env
+    w = logged_in(SyncWindow)
+    w.say('a line in the log')
+    assert w.sync_btn.text() == '지금 동기화'
+    w.lang_box.setCurrentIndex(list(i18n.LANGUAGES).index('en'))
+    assert w.sync_btn.text() == 'Sync now' and w.confirm_btn.text() == 'Check'
+    assert w.server is not None and w.login_label.text().startswith('✓ alice · server')
+    assert 'a line in the log' in w.log.toPlainText()
+    assert config.load().language == 'en'
+    assert SyncWindow(server_factory=FakeServer).sync_btn.text() == 'Sync now'     # next start
+    i18n.set_language('ko')
+
+
+def test_every_korean_text_has_english():
+    """Every T('…') in the window has an English line (a missing one would show Korean)."""
+    import ast
+    import pathlib
+
+    from pmsync import i18n
+    src = pathlib.Path(i18n.__file__).with_name('window.py').read_text(encoding='utf-8')
+    used = {n.args[0].value for n in ast.walk(ast.parse(src))
+            if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'T'
+            and n.args and isinstance(n.args[0], ast.Constant)}
+    assert used and not (used - set(i18n.EN))

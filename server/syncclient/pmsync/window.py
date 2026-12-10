@@ -15,6 +15,7 @@ import requests
 from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -33,12 +34,15 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, config
+from . import __version__, config, i18n
 from .client import Server, ServerError
 from .hashcache import HashCache
+from .i18n import T
 from .sync import sync_source
 
-KIND_LABEL = {'directory': '폴더', 'zotero': 'Zotero'}
+
+def kind_label(kind: str) -> str:
+    return {'directory': T('폴더'), 'zotero': 'Zotero'}.get(kind, kind)
 
 
 def describe(src: config.SourceConfig) -> str:
@@ -84,24 +88,26 @@ class SyncWorker(QObject):
                 except ServerError as exc:
                     if exc.code == 'mass_removal':
                         self.refused.emit(src.name, exc.body.get('removing', 0), exc.body.get('live', 0))
-                        self.line.emit(f'  멈춤: 항목 {exc.body.get("live")}개 중 {exc.body.get("removing")}개를 지우는 동기화')
+                        self.line.emit(T('  멈춤: 항목 {live}개 중 {removing}개를 지우는 동기화',
+                                                         live=exc.body.get('live'), removing=exc.body.get('removing')))
                     else:
-                        self.line.emit(f'  서버 오류: {exc}')
+                        self.line.emit('  ' + T('서버 오류: {error}', error=exc))
                     ok = False
                     continue
                 except (OSError, ValueError, requests.RequestException) as exc:
-                    self.line.emit(f'  실패: {exc}')
+                    self.line.emit(T('  실패: {error}', error=exc))
                     ok = False
                     continue
                 except Exception as exc:  # noqa: BLE001 — PyQt aborts the whole app on an exception escaping a slot
-                    self.line.emit(f'  예상하지 못한 오류: {type(exc).__name__}: {exc}')
+                    self.line.emit(T('  예상하지 못한 오류: {error}', error=f'{type(exc).__name__}: {exc}'))
                     ok = False
                     continue
                 it = r.summary['items']
-                self.line.emit(f'  항목 {r.items} (+{it["added"]} ~{it["updated"]} -{it["removed"]}), '
-                               f'올림 {r.uploaded} ({r.upload_bytes / 1e6:.1f} MB)'
-                               + (f', 실패 {len(r.failed)}' if r.failed else '')
-                               + (f', 여기에 없음 {len(r.not_local)}' if r.not_local else ''))
+                self.line.emit(T('  항목 {items} (+{added} ~{updated} -{removed}), 올림 {uploaded} ({mb} MB)',
+                                 items=r.items, added=it['added'], updated=it['updated'], removed=it['removed'],
+                                 uploaded=r.uploaded, mb=f'{r.upload_bytes / 1e6:.1f}')
+                               + (T(', 실패 {n}', n=len(r.failed)) if r.failed else '')
+                               + (T(', 여기에 없음 {n}', n=len(r.not_local)) if r.not_local else ''))
                 for f in r.failed + r.skipped:
                     self.line.emit(f'    {f}')
                 ok = ok and not r.failed
@@ -136,79 +142,84 @@ HASH_EVERY = 25         # a first sync reads hundreds of files: a log line per 2
 def progress_text(name: str, stage: str, i: dict) -> tuple[str, str]:
     """(log line, status line) for one progress event of sync_source; either may be ''."""
     if stage == 'scanning':
-        return f'  읽는 중: {i["where"]}', f'{name}: 읽는 중'
+        return T('  읽는 중: {where}', where=i['where']), T('{name}: 읽는 중', name=name)
     if stage == 'hashing':
-        line = f'  해시 계산 {i["n"]}개째: {i["name"]}' if i['n'] == 1 or i['n'] % HASH_EVERY == 0 else ''
-        return line, f'{name}: 해시 계산 {i["n"]} — {i["name"]} ({mb(i["size"])})'
+        line = T('  해시 계산 {n}개째: {file}', n=i['n'], file=i['name']) if i['n'] == 1 or i['n'] % HASH_EVERY == 0 else ''
+        return line, T('{name}: 해시 계산 {n} — {file} ({size})', name=name, n=i['n'], file=i['name'], size=mb(i['size']))
     if stage == 'scanned':
-        line = f'  읽음: 항목 {i["items"]}, 파일 {i["files"]} (새로 해시 {i["hashed"]}, 캐시 {i["cached"]})'
+        line = T('  읽음: 항목 {items}, 파일 {files} (새로 해시 {hashed}, 캐시 {cached})',
+                 items=i['items'], files=i['files'], hashed=i['hashed'], cached=i['cached'])
         if i['skipped']:
-            line += f', 건너뜀 {i["skipped"]}'
-        return line, f'{name}: 서버에 보내는 중'
+            line += T(', 건너뜀 {n}', n=i['skipped'])
+        return line, T('{name}: 서버에 보내는 중', name=name)
     if stage == 'registered':
-        return f'  서버에 새 소스로 등록 (id {i["id"]})', ''
+        return T('  서버에 새 소스로 등록 (id {id})', id=i['id']), ''
     if stage == 'snapshot':
         c, it, f = i['summary']['collections'], i['summary']['items'], i['summary']['files']
-        return (f'  서버 반영: 컬렉션 +{c["added"]} ~{c["updated"]} -{c["removed"]}, '
-                f'항목 +{it["added"]} ~{it["updated"]} -{it["removed"]} (그대로 {it["unchanged"]}), '
-                f'파일 +{f["added"]} -{f["removed"]}, 이미 서버에 있어 연결 {f["linked"]}, '
-                f'서버에 없는 파일 {i["missing"]}'), ''
+        return T('  서버 반영: 컬렉션 +{c_added} ~{c_updated} -{c_removed}, '
+                 '항목 +{i_added} ~{i_updated} -{i_removed} (그대로 {unchanged}), '
+                 '파일 +{f_added} -{f_removed}, 이미 서버에 있어 연결 {linked}, 서버에 없는 파일 {missing}',
+                 c_added=c['added'], c_updated=c['updated'], c_removed=c['removed'],
+                 i_added=it['added'], i_updated=it['updated'], i_removed=it['removed'], unchanged=it['unchanged'],
+                 f_added=f['added'], f_removed=f['removed'], linked=f['linked'], missing=i['missing']), ''
     if stage == 'uploading':
         if not i['total']:
-            return '  올릴 파일 없음', ''
-        line = f'  올리기 시작: {i["total"]}개, {mb(i["bytes"])}'
+            return T('  올릴 파일 없음'), ''
+        line = T('  올리기 시작: {total}개, {size}', total=i['total'], size=mb(i['bytes']))
         if i['duplicates']:
-            line += f' (같은 파일이 여러 항목에 있어 한 번만: {i["duplicates"]})'
+            line += T(' (같은 파일이 여러 항목에 있어 한 번만: {n})', n=i['duplicates'])
         if i['not_local']:
-            line += f', 여기에 없어 못 올림 {i["not_local"]}'
-        return line, f'{name}: 올리는 중 0 / {i["total"]}'
+            line += T(', 여기에 없어 못 올림 {n}', n=i['not_local'])
+        return line, T('{name}: 올리는 중 0 / {total}', name=name, total=i['total'])
     if stage == 'fetching':
-        return f'  Zotero에서 받는 중: {i["name"]}', ''
+        return T('  Zotero에서 받는 중: {file}', file=i['name']), ''
     if stage in ('uploaded', 'failed'):
         rate = i['sent'] / i['elapsed'] if i['elapsed'] > 0 else 0
         left = i['total'] - i['done']
-        status = f'{name}: 올림 {i["done"]} / {i["total"]} · {mb(i["sent"])} · {rate / 1e6:.1f} MB/s'
+        status = T('{name}: 올림 {done} / {total} · {sent} · {rate} MB/s', name=name, done=i['done'],
+                   total=i['total'], sent=mb(i['sent']), rate=f'{rate / 1e6:.1f}')
         if left and i['done']:
-            status += f' · 남은 시간 약 {clock(i["elapsed"] / i["done"] * left)}'
+            status += T(' · 남은 시간 약 {left}', left=clock(i['elapsed'] / i['done'] * left))
         if stage == 'failed':
-            return f'  [{i["done"]}/{i["total"]}] 실패: {i["name"]}: {i["error"]}', status
+            return T('  [{done}/{total}] 실패: {file}: {error}', done=i['done'], total=i['total'],
+                     file=i['name'], error=i['error']), status
         return f'  [{i["done"]}/{i["total"]}] {i["name"]} ({mb(i["size"])})', status
     if stage == 'finished':
-        return f'  걸린 시간 {clock(i["elapsed"])}', ''
+        return T('  걸린 시간 {elapsed}', elapsed=clock(i['elapsed'])), ''
     return '', ''
 
 
 class ZoteroDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Zotero 추가')
+        self.setWindowTitle(T('Zotero 추가'))
         form = QFormLayout(self)
         self.name = QLineEdit('Zotero')
         self.library = QLineEdit()
-        self.library.setPlaceholderText('zotero.org/settings/keys 의 userID')
+        self.library.setPlaceholderText(T('zotero.org/settings/keys 의 userID'))
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.folder = QLineEdit()
-        self.folder.setPlaceholderText('선택: storage/ 가 있는 Zotero 데이터 폴더')
+        self.folder.setPlaceholderText(T('선택: storage/ 가 있는 Zotero 데이터 폴더'))
         browse = QPushButton('…')
         browse.clicked.connect(self._browse)
         row = QHBoxLayout()
         row.addWidget(self.folder)
         row.addWidget(browse)
         self.collections = QLineEdit()
-        self.collections.setPlaceholderText('선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)')
-        form.addRow('이름', self.name)
-        form.addRow('라이브러리 ID', self.library)
-        form.addRow('API 키', self.key)
-        form.addRow('데이터 폴더', row)
-        form.addRow('컬렉션', self.collections)
+        self.collections.setPlaceholderText(T('선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)'))
+        form.addRow(T('이름'), self.name)
+        form.addRow(T('라이브러리 ID'), self.library)
+        form.addRow(T('API 키'), self.key)
+        form.addRow(T('데이터 폴더'), row)
+        form.addRow(T('컬렉션'), self.collections)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
     def _browse(self):
-        d = QFileDialog.getExistingDirectory(self, 'Zotero 데이터 폴더')
+        d = QFileDialog.getExistingDirectory(self, T('Zotero 데이터 폴더'))
         if d:
             self.folder.setText(d)
 
@@ -231,6 +242,7 @@ class SyncWindow(QWidget):
         self.ask = ask or (lambda title, text: QMessageBox.question(self, title, text) ==
                            QMessageBox.StandardButton.Yes)
         self.prefs = config.load()
+        i18n.set_language(self.prefs.language or i18n.system_language())
         self.server: Server | None = None
         self.last_sync: dict[int, str] = {}
         self._thread: QThread | None = None
@@ -246,29 +258,37 @@ class SyncWindow(QWidget):
     def _build(self):
         v = QVBoxLayout(self)
         form = QFormLayout()
-        self.server_edit = QLineEdit(self.prefs.server)
-        self.server_edit.setPlaceholderText('http://paleolab/PaperMeister')
+        self.server_edit = QLineEdit(self.prefs.server or config.DEFAULT_SERVER)
         self.user_edit = QLineEdit(self.prefs.user_id)
-        self.confirm_btn = QPushButton('확인')
+        self.confirm_btn = QPushButton(T('확인'))
         self.confirm_btn.clicked.connect(self.check_login)
+        self.lang_box = QComboBox()
+        for code, label in i18n.LANGUAGES.items():
+            self.lang_box.addItem(label, code)
+        self.lang_box.setCurrentIndex(list(i18n.LANGUAGES).index(i18n.language()))
+        self.lang_box.currentIndexChanged.connect(lambda _i: self.set_language(self.lang_box.currentData()))
         row = QHBoxLayout()
         row.addWidget(self.user_edit)
         row.addWidget(self.confirm_btn)
-        form.addRow('서버', self.server_edit)
-        form.addRow('사용자 ID', row)
+        top = QHBoxLayout()
+        top.addWidget(self.server_edit)
+        top.addWidget(QLabel(T('언어')))
+        top.addWidget(self.lang_box)
+        form.addRow(T('서버'), top)
+        form.addRow(T('사용자 ID'), row)
         self.login_label = QLabel('')
         form.addRow('', self.login_label)
         v.addLayout(form)
 
-        v.addWidget(QLabel('소스'))
+        v.addWidget(QLabel(T('소스')))
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(['이름', '종류', '위치', '마지막 동기화'])
+        self.tree.setHeaderLabels([T('이름'), T('종류'), T('위치'), T('마지막 동기화')])
         self.tree.setRootIsDecorated(False)
         self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         v.addWidget(self.tree, 2)
         row = QHBoxLayout()
-        for label, slot in (('폴더 추가', self.pick_folder), ('Zotero 추가', self.pick_zotero),
-                            ('빼기', self.remove_selected)):
+        for label, slot in ((T('폴더 추가'), self.pick_folder), (T('Zotero 추가'), self.pick_zotero),
+                            (T('빼기'), self.remove_selected)):
             b = QPushButton(label)
             b.clicked.connect(slot)
             row.addWidget(b)
@@ -276,7 +296,7 @@ class SyncWindow(QWidget):
         v.addLayout(row)
 
         row = QHBoxLayout()
-        self.sync_btn = QPushButton('지금 동기화')
+        self.sync_btn = QPushButton(T('지금 동기화'))
         self.sync_btn.clicked.connect(self.start_sync)
         self.status_label = QLabel('')
         row.addWidget(self.sync_btn)
@@ -290,7 +310,7 @@ class SyncWindow(QWidget):
     def _fill_sources(self):
         self.tree.clear()
         for s in self.prefs.sources:
-            item = QTreeWidgetItem([s.name, KIND_LABEL.get(s.kind, s.kind), describe(s),
+            item = QTreeWidgetItem([s.name, kind_label(s.kind), describe(s),
                                     short_time(self.last_sync.get(s.server_id))])
             item.setData(0, Qt.ItemDataRole.UserRole, s.name)
             item.setToolTip(2, describe(s))         # the column elides a long path
@@ -302,6 +322,7 @@ class SyncWindow(QWidget):
         busy = self._thread is not None
         self.sync_btn.setEnabled(self.server is not None and bool(self.prefs.sources) and not busy)
         self.confirm_btn.setEnabled(not busy)
+        self.lang_box.setEnabled(not busy)
 
     def say(self, text: str):
         self.log.appendPlainText(text)
@@ -310,25 +331,25 @@ class SyncWindow(QWidget):
     def check_login(self):
         url, user = self.server_edit.text().strip().rstrip('/'), self.user_edit.text().strip()
         if not url or not user:
-            self.login_label.setText('서버 주소와 ID를 넣어 주세요.')
+            self.login_label.setText(T('서버 주소와 ID를 넣어 주세요.'))
             return False
         server = self.server_factory(url, user)
         try:
             me = server.me()
         except ServerError as exc:
             self.server = None
-            self.login_label.setText('등록되지 않은 ID입니다.' if exc.status == 401 else f'서버 오류: {exc}')
+            self.login_label.setText(T('등록되지 않은 ID입니다.') if exc.status == 401 else T('서버 오류: {error}', error=exc))
             self._update_buttons()
             return False
         except requests.RequestException as exc:
             self.server = None
-            self.login_label.setText(f'서버에 닿지 않습니다: {type(exc).__name__}')
+            self.login_label.setText(T('서버에 닿지 않습니다: {error}', error=type(exc).__name__))
             self._update_buttons()
             return False
         self.server = server
         self.prefs.server, self.prefs.user_id = url, me['id']
         config.save(self.prefs)
-        self.login_label.setText(f'✓ {me["id"]} · 서버 {me["server_version"]}')
+        self.login_label.setText(T('✓ {user} · 서버 {version}', user=me['id'], version=me['server_version']))
         self.refresh_last_sync()
         self._update_buttons()
         return True
@@ -345,7 +366,7 @@ class SyncWindow(QWidget):
     # ── sources ──
     def _add(self, src: config.SourceConfig) -> bool:
         if self.prefs.source(src.name):
-            QMessageBox.warning(self, '소스', f'"{src.name}" 이름의 소스가 이미 있습니다.')
+            QMessageBox.warning(self, T('소스'), T('"{name}" 이름의 소스가 이미 있습니다.', name=src.name))
             return False
         self.prefs.sources.append(src)
         config.save(self.prefs)
@@ -358,10 +379,10 @@ class SyncWindow(QWidget):
         return self._add(config.SourceConfig(name=name or p.name, kind='directory', path=str(p)))
 
     def pick_folder(self):
-        d = QFileDialog.getExistingDirectory(self, '동기화할 폴더')
+        d = QFileDialog.getExistingDirectory(self, T('동기화할 폴더'))
         if not d:
             return
-        name, ok = QInputDialog.getText(self, '폴더 추가', '서버에 보일 이름', text=Path(d).name)
+        name, ok = QInputDialog.getText(self, T('폴더 추가'), T('서버에 보일 이름'), text=Path(d).name)
         if ok and name.strip():
             self.add_folder(d, name.strip())
 
@@ -375,7 +396,7 @@ class SyncWindow(QWidget):
         if item is None:
             return
         name = item.data(0, Qt.ItemDataRole.UserRole)
-        if not self.ask('빼기', f'"{name}" 소스를 이 목록에서 뺄까요?\n서버에 이미 올라간 것은 그대로 남습니다.'):
+        if not self.ask(T('빼기'), T('"{name}" 소스를 이 목록에서 뺄까요?\n서버에 이미 올라간 것은 그대로 남습니다.', name=name)):
             return
         self.prefs.sources = [s for s in self.prefs.sources if s.name != name]
         config.save(self.prefs)
@@ -388,7 +409,7 @@ class SyncWindow(QWidget):
             return
         sources = [s for s in self.prefs.sources if only is None or s.name in only]
         self._refused = []
-        self.say(f'동기화 시작 {datetime.now():%H:%M:%S}')
+        self.say(T('동기화 시작 {time}', time=f'{datetime.now():%H:%M:%S}'))
         self._thread = QThread(self)
         self._worker = SyncWorker(self.server, sources, self.sync_fn,
                                   config.data_dir() / 'hashes.sqlite3', set(allow))
@@ -406,16 +427,34 @@ class SyncWindow(QWidget):
         self._thread.wait()
         self._thread = None
         config.save(self.prefs)            # server ids given during the sync
-        self.status_label.setText('끝' if ok else '끝 — 로그를 보세요')
+        self.status_label.setText(T('끝') if ok else T('끝 — 로그를 보세요'))
         self.refresh_last_sync()
         self._update_buttons()
         refused, self._refused = self._refused, []
         allowed = {n for n in refused if self.ask(
-            '많이 지우는 동기화',
-            f'"{n}" 동기화가 서버의 항목을 절반 넘게 지우려 해서 멈췄습니다.\n'
-            '폴더가 안 붙어 있거나 컬렉션 설정이 바뀐 것은 아닌지 확인하세요.\n\n정말 지울까요?')}
+            T('많이 지우는 동기화'),
+            T('"{name}" 동기화가 서버의 항목을 절반 넘게 지우려 해서 멈췄습니다.\n'
+              '폴더가 안 붙어 있거나 컬렉션 설정이 바뀐 것은 아닌지 확인하세요.\n\n정말 지울까요?', name=n))}
         if allowed:
             self.start_sync(only=sorted(allowed), allow=allowed)
+
+    def set_language(self, code: str):
+        """Switch the window's language now, and remember it. The layout is built again;
+        what was typed, the login state and the log stay."""
+        if code == i18n.language() or self._thread is not None:
+            return
+        self.prefs.language = code
+        config.save(self.prefs)
+        i18n.set_language(code)
+        server_text, user_text, log_text = self.server_edit.text(), self.user_edit.text(), self.log.toPlainText()
+        QWidget().setLayout(self.layout())         # the old layout and its widgets go with a throwaway parent
+        self._build()
+        self.server_edit.setText(server_text)
+        self.user_edit.setText(user_text)
+        self.log.setPlainText(log_text)
+        self._fill_sources()
+        if self.server is not None:
+            self.check_login()
 
     def busy(self) -> bool:
         return self._thread is not None

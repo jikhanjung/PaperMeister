@@ -128,7 +128,7 @@ def main(argv=None) -> int:
     p.add_argument('-v', '--verbose', action='store_true')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('login')
-    s.add_argument('--server', required=True)
+    s.add_argument('--server', default=config.DEFAULT_SERVER, help=f'default {config.DEFAULT_SERVER}')
     s.add_argument('--user', required=True)
     s = sub.add_parser('add-folder')
     s.add_argument('path')

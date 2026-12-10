@@ -6,7 +6,7 @@ the server says it lacks. Plan: [`devlog/20261207_P01`](../../devlog/20261207_P0
 
 ```bash
 cd server/syncclient        # or put it on PYTHONPATH
-python -m pmsync login --server http://paleolab/PaperMeister --user <ID>
+python -m pmsync login --user <ID>       # --server defaults to http://172.16.116.98/PaperMeister
 python -m pmsync add-folder ~/papers/trilobites --name Trilobites
 python -m pmsync add-zotero --library <user id> --key <API key> --name Zotero \
     --zotero-dir ~/Zotero --collection "Earth Science Informatics"   # optional; repeatable
@@ -16,7 +16,8 @@ python -m pmsync status
 python -m pmsync gui                     # the window (needs PyQt6)
 ```
 
-The **window** does the same: server address and ID with [확인] (asks the server whether
+The **window** (Korean or English — the Language box, remembered; the OS locale until chosen,
+`pmsync/i18n.py`) does the same: server address and ID with [확인] (asks the server whether
 the ID is registered), the sources with their last sync, [폴더 추가] [Zotero 추가] [빼기],
 [지금 동기화] with an "올림 n / 남음 m" line and a log. The sync runs on a worker thread.
 A source refused for removing most of its items is asked about afterwards and sent again

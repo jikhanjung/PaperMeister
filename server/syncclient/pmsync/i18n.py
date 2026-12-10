@@ -1,0 +1,123 @@
+"""The window's two languages (12-10). Korean is the source text — the window was
+written in it and its tests read it — and English is a table beside it.
+
+    T('올림 {n}', n=3)  →  '올림 3' or 'Uploaded 3'
+
+The language is the user's choice (preferences `language`); until they choose, the
+OS locale decides: Korean for a Korean locale, English otherwise. The command line
+speaks English and stays so.
+"""
+import locale
+
+LANGUAGES = {'ko': '한국어', 'en': 'English'}
+
+_current = 'ko'
+
+EN = {
+    # login
+    '서버': 'Server',
+    '사용자 ID': 'User ID',
+    '확인': 'Check',
+    '언어': 'Language',
+    '서버 주소와 ID를 넣어 주세요.': 'Enter the server address and your ID.',
+    '등록되지 않은 ID입니다.': 'This ID is not registered.',
+    '서버 오류: {error}': 'Server error: {error}',
+    '서버에 닿지 않습니다: {error}': 'Cannot reach the server: {error}',
+    '✓ {user} · 서버 {version}': '✓ {user} · server {version}',
+    # sources
+    '소스': 'Sources',
+    '이름': 'Name',
+    '종류': 'Kind',
+    '위치': 'Location',
+    '마지막 동기화': 'Last sync',
+    '폴더': 'Folder',
+    '폴더 추가': 'Add folder',
+    'Zotero 추가': 'Add Zotero',
+    '빼기': 'Remove',
+    '"{name}" 이름의 소스가 이미 있습니다.': 'A source named "{name}" already exists.',
+    '동기화할 폴더': 'Folder to sync',
+    '서버에 보일 이름': 'Name on the server',
+    '"{name}" 소스를 이 목록에서 뺄까요?\n서버에 이미 올라간 것은 그대로 남습니다.':
+        'Remove the source "{name}" from this list?\nWhat is already on the server stays there.',
+    # Zotero dialog
+    'zotero.org/settings/keys 의 userID': 'the userID at zotero.org/settings/keys',
+    '선택: storage/ 가 있는 Zotero 데이터 폴더': 'optional: the Zotero data folder (with storage/)',
+    '선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)': 'optional: collection names or keys, comma-separated (empty = all)',
+    '라이브러리 ID': 'Library ID',
+    'API 키': 'API key',
+    '데이터 폴더': 'Data folder',
+    '컬렉션': 'Collections',
+    'Zotero 데이터 폴더': 'Zotero data folder',
+    # sync
+    '지금 동기화': 'Sync now',
+    '동기화 시작 {time}': 'Sync started {time}',
+    '끝': 'Done',
+    '끝 — 로그를 보세요': 'Done — see the log',
+    '많이 지우는 동기화': 'A sync that removes a lot',
+    '"{name}" 동기화가 서버의 항목을 절반 넘게 지우려 해서 멈췄습니다.\n'
+    '폴더가 안 붙어 있거나 컬렉션 설정이 바뀐 것은 아닌지 확인하세요.\n\n정말 지울까요?':
+        'The sync of "{name}" stopped: it would remove more than half of its items on the server.\n'
+        'Check that the folder is attached and the collection setting has not changed.\n\nRemove them anyway?',
+    '  멈춤: 항목 {live}개 중 {removing}개를 지우는 동기화': '  Stopped: this sync would remove {removing} of {live} items',
+    '  실패: {error}': '  Failed: {error}',
+    '  예상하지 못한 오류: {error}': '  Unexpected error: {error}',
+    '  항목 {items} (+{added} ~{updated} -{removed}), 올림 {uploaded} ({mb} MB)':
+        '  Items {items} (+{added} ~{updated} -{removed}), uploaded {uploaded} ({mb} MB)',
+    ', 실패 {n}': ', failed {n}',
+    ', 여기에 없음 {n}': ', not here {n}',
+    # progress
+    '  읽는 중: {where}': '  Reading: {where}',
+    '{name}: 읽는 중': '{name}: reading',
+    '  해시 계산 {n}개째: {file}': '  Hashing file {n}: {file}',
+    '{name}: 해시 계산 {n} — {file} ({size})': '{name}: hashing {n} — {file} ({size})',
+    '  읽음: 항목 {items}, 파일 {files} (새로 해시 {hashed}, 캐시 {cached})':
+        '  Read: {items} items, {files} files ({hashed} hashed, {cached} cached)',
+    ', 건너뜀 {n}': ', skipped {n}',
+    '{name}: 서버에 보내는 중': '{name}: sending to the server',
+    '  서버에 새 소스로 등록 (id {id})': '  Registered on the server as a new source (id {id})',
+    '  서버 반영: 컬렉션 +{c_added} ~{c_updated} -{c_removed}, '
+    '항목 +{i_added} ~{i_updated} -{i_removed} (그대로 {unchanged}), '
+    '파일 +{f_added} -{f_removed}, 이미 서버에 있어 연결 {linked}, 서버에 없는 파일 {missing}':
+        '  On the server: collections +{c_added} ~{c_updated} -{c_removed}, '
+        'items +{i_added} ~{i_updated} -{i_removed} ({unchanged} unchanged), '
+        'files +{f_added} -{f_removed}, {linked} linked to files already there, {missing} files the server lacks',
+    '  올릴 파일 없음': '  Nothing to upload',
+    '  올리기 시작: {total}개, {size}': '  Uploading {total} files, {size}',
+    ' (같은 파일이 여러 항목에 있어 한 번만: {n})': ' (the same file in several items goes once: {n})',
+    ', 여기에 없어 못 올림 {n}': ', {n} not on this computer',
+    '{name}: 올리는 중 0 / {total}': '{name}: uploading 0 / {total}',
+    '  Zotero에서 받는 중: {file}': '  Fetching from Zotero: {file}',
+    '{name}: 올림 {done} / {total} · {sent} · {rate} MB/s': '{name}: uploaded {done} / {total} · {sent} · {rate} MB/s',
+    ' · 남은 시간 약 {left}': ' · about {left} left',
+    '  [{done}/{total}] 실패: {file}: {error}': '  [{done}/{total}] failed: {file}: {error}',
+    '  걸린 시간 {elapsed}': '  Took {elapsed}',
+}
+
+
+def system_language() -> str:
+    """'ko' for a Korean OS locale, else 'en'."""
+    try:
+        code = locale.getlocale()[0] or locale.getdefaultlocale()[0] or ''
+    except (ValueError, AttributeError):
+        code = ''
+    if not code:
+        try:
+            from PyQt6.QtCore import QLocale
+            code = QLocale.system().name()
+        except ImportError:
+            code = ''
+    return 'ko' if code.lower().startswith(('ko', 'korean')) else 'en'
+
+
+def set_language(code: str) -> None:
+    global _current
+    _current = code if code in LANGUAGES else 'ko'
+
+
+def language() -> str:
+    return _current
+
+
+def T(text: str, **kw) -> str:
+    out = EN.get(text, text) if _current == 'en' else text
+    return out.format(**kw) if kw else out
