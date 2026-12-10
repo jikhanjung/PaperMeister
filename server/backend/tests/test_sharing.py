@@ -116,13 +116,31 @@ def test_a_private_paper_does_not_show_through_citations(client, data_dir, users
     assert tools.get_document(ctx, q.pk)['cited_by_in_library'] == 1
 
 
-def test_shared_sources_without_collections_are_not_listed(client, data_dir, users, api):
+def test_shared_sources_with_nothing_to_show_are_not_listed(client, data_dir, users, api):
     alice, bob = users
-    put_doc(api, 'alice', 'loose')                           # Alice: an Uploads with no collection
     client.force_login(bob)
+    put_doc(api, 'bob', 'his own')                          # Alice has no source yet
     assert '내 그룹의 공유' not in client.get('/library').content.decode()
-    put_doc(api, 'alice', 'filed', collection='Trilobites')
+    put_doc(api, 'alice', 'filed', collection='Drafts')
+    assert '내 그룹의 공유' in client.get('/library').content.decode()
+    Collection.objects.filter(name='Drafts').update(private=True)   # all she has is private
+    assert '내 그룹의 공유' not in client.get('/library').content.decode()
+
+
+def test_a_members_source_of_loose_pdfs_is_listed_and_opens(client, data_dir, users, api):
+    """Uploads (or a folder) with documents but no collection: in the shared tree, and its
+    link lists them — the private ones left out."""
+    from library.models import Source
+    alice, bob = users
+    loose, _ = put_doc(api, 'alice', 'loose one')
+    secret, _ = put_doc(api, 'alice', 'secret one', collection='Drafts')
+    Collection.objects.filter(name='Drafts').update(private=True)
+    src = Source.objects.get(user=alice, kind='upload')
+    client.force_login(bob)
     page = client.get('/library').content.decode()
-    assert '내 그룹의 공유' in page and 'Trilobites' in page
-    Collection.objects.filter(name='Trilobites').update(private=True)  # nothing left to show
-    assert '내 그룹의 공유' not in client.get('/library').content.decode()
+    assert '내 그룹의 공유' in page and f'?scope=all&source={src.pk}' in page
+    listed = client.get(f'/library?scope=all&source={src.pk}').content.decode()
+    assert loose.sha256 in listed and secret.sha256 not in listed
+    assert 'Uploads <span class="muted small">· alice' in listed
+    carol_src = Source.objects.create(user=get_user_model().objects.create(username='carol'), kind='upload', name='Uploads')
+    assert client.get(f'/library?scope=all&source={carol_src.pk}').content.decode().count('data-sha=') == 0

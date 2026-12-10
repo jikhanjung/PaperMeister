@@ -16,7 +16,7 @@
   .privacy { font-size: .85rem; margin: -.2rem 0 .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 {% endblock %}
 {% block list %}
-    <h2>{% if collection %}{{ collection.name }}{% if collection.source.user != user %} <span class="muted small">· {{ collection.source.user.get_full_name|default:collection.source.user.username }}</span>{% endif %}{% elif scope == 'all' %}{% translate "All documents" %}{% else %}{% translate "My library" %}{% endif %}
+    <h2>{% if collection %}{{ collection.name }}{% if collection.source.user != user %} <span class="muted small">· {{ collection.source.user.get_full_name|default:collection.source.user.username }}</span>{% endif %}{% elif shared_source %}{{ shared_source.name }} <span class="muted small">· {{ shared_source.user.get_full_name|default:shared_source.user.username }}</span>{% elif scope == 'all' %}{% translate "All documents" %}{% else %}{% translate "My library" %}{% endif %}
       <span class="muted small">{{ page.paginator.count }}</span></h2>
     {% if collection and collection.source.user == user %}
     <form class="privacy" method="post" action="{% url 'web-collection-private' collection.pk %}">{% csrf_token %}

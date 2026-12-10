@@ -6,7 +6,8 @@
 {% if s.collections %}<details open><summary>{% endif %}
 {% if scope == 'mine' %}<a href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
    title="{{ s.source.name }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></a>
-{% else %}<span class="c head" title="{{ label }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></span>{% endif %}
+{% else %}<a href="{% url 'web-library' %}?scope=all&source={{ s.source.pk }}" class="c{% if source_id == s.source.pk %} on{% endif %}"
+   title="{{ label }} · {{ kind }}">{{ label }}<span class="kind">{{ kind }}</span></a>{% endif %}
 {% if s.collections %}</summary>
 <div class="kids">
 {% for c in s.collections %}

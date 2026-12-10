@@ -43,6 +43,7 @@ from .queries import (
     hidden_collection_ids,
     my_item_files,
     peer_ids,
+    shared_source_documents,
     visible_collections,
     visible_documents,
 )
@@ -118,11 +119,13 @@ def _tree(sources, selected: Collection | None = None, hidden: frozenset = froze
 
 def _shared_tree(user, selected: Collection | None = None) -> list[dict]:
     """My groups' sources and their collections, private ones left out — and a source with
-    no collection left to show (an empty Uploads, say) not at all: it is not a place to go,
-    and every member has one (12-10)."""
+    nothing left to show (no shared collection, no shared document: an empty Uploads, say)
+    not at all; every member has one (12-10). A source of loose PDFs with no collection
+    stays: its name lists them."""
     peers = peer_ids(user)
     sources = Source.objects.filter(user_id__in=peers).select_related('user').order_by('user__username', 'kind', 'name')
-    return [s for s in _tree(sources, selected, frozenset(hidden_collection_ids(peers))) if s['collections']]
+    return [s for s in _tree(sources, selected, frozenset(hidden_collection_ids(peers)))
+            if s['collections'] or shared_source_documents(user, s['source']).exists()]
 
 
 def _my_collection(request) -> Collection | None:
@@ -171,7 +174,7 @@ def library(request):
     base = {'scope': scope}
     if collection is not None:
         base['collection'] = collection.pk
-    elif scope == MINE and source_id.isdigit():
+    elif source_id.isdigit():
         base['source'] = source_id
     ctx.update(sort=sort, dir=direction, sort_columns=SORT_COLUMNS, qs_base=urlencode(base) + '&')
 
@@ -197,6 +200,13 @@ def library(request):
         docs = visible_documents(request.user, ALL)
         if collection is not None:
             docs = docs.filter(pk__in=collection_documents(collection, shown_subtree(request.user, collection)))
+        elif source_id.isdigit():
+            # A group member's source (the shared tree's link to it); my own lists under "mine".
+            src = Source.objects.filter(pk=int(source_id)).select_related('user').first()
+            if src is None:
+                raise Http404('no such source')
+            docs = docs.filter(pk__in=shared_source_documents(request.user, src).values('pk'))
+            ctx.update(source_id=src.pk, shared_source=src)
         docs = _sorted(docs, sort, direction)
         page = Paginator(docs, PAGE_SIZE).get_page(request.GET.get('page'))
         ctx['documents'] = page

@@ -55,6 +55,18 @@ def visible_documents(user, scope: str = ALL) -> QuerySet[Document]:
     return Document.objects.filter(Exists(files.filter(Q(item__source__user=user) | shared)))
 
 
+def shared_source_documents(user, source) -> QuerySet[Document]:
+    """A group member's source as this user sees it: documents of its live items that are
+    in none of the owner's private collections. Nothing if the owner is not a group member."""
+    if source.user_id not in peer_ids(user):
+        return Document.objects.none()
+    files = _live_files().filter(item__source=source)
+    hidden = hidden_collection_ids([source.user_id])
+    if hidden:
+        files = files.filter(~Exists(ItemCollection.objects.filter(item=OuterRef('item'), collection_id__in=hidden)))
+    return Document.objects.filter(Exists(files))
+
+
 def visible_collections(user) -> QuerySet[Collection]:
     """Live collections: my own, and my group's that aren't private (or under a private one)."""
     peers = peer_ids(user)
