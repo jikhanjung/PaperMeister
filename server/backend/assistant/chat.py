@@ -5,6 +5,7 @@ A question becomes a queued `Turn`; the assistant worker runs it. The page polls
 HTML. No request waits on a model, so the web's few gunicorn workers stay free.
 """
 import json
+import re
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -36,6 +37,9 @@ JS_TEXT = {
     'searching': gettext_lazy('Searching the library — tool {n}: {last}'), 'thinking': gettext_lazy('Thinking…'),
     'used_tools': gettext_lazy('Used tools {n} times'), 'tools_n': gettext_lazy('{n} tool calls'),
     'cancel': gettext_lazy('Cancel'), 'failed': gettext_lazy('Failed.'),
+    'changed': gettext_lazy('Changed in the wiki'), 'undo': gettext_lazy('Undo this turn'),
+    'undone': gettext_lazy('Undone.'), 'undo_confirm': gettext_lazy('Put every page this turn changed back as it was?'),
+    'kept': gettext_lazy('Left as they are (changed again since): {pages}'), 'diff': gettext_lazy('diff'),
     'wait_previous': gettext_lazy('Waiting for the answer to the previous question.'),
     'sending': gettext_lazy('Sending…'), 'just_now': gettext_lazy('just now'),
     'send_failed': gettext_lazy('Could not send ({err}).'),
@@ -69,14 +73,48 @@ def event_text(ev: TurnEvent) -> str:
     return f'{verb}: {what}' if what != '' else verb
 
 
+WIKI_LINK = re.compile(r'\[\[([^\]\|#\n]+)(?:#[^\]\|\n]*)?(?:\|([^\]\n]+))?\]\](?:\s*p\.\s?(\d+))?')
+
+
+def _wiki_links(answer: str) -> str:
+    """A wiki chat answer's [[page|label]] (and a cited page after it) as ordinary links."""
+    from wiki import store
+
+    def one(m):
+        try:
+            page = store.normal(m.group(1))
+        except store.WikiError:
+            return m.group(0)
+        label = (m.group(2) or page.split('/', 1)[-1]).replace('[', '(').replace(']', ')')
+        tail = f' p.{m.group(3)}' if m.group(3) else ''
+        return f'[{label}](<{reverse("wiki-page", args=[page])}>){tail}'
+    return WIKI_LINK.sub(one, answer or '')
+
+
+def _wiki_changes(turn: Turn) -> list[dict]:
+    from wiki import store
+    out = []
+    for c in turn.wiki_commits:
+        info = store.commit_info(c) or {'subject': c}
+        out.append({'id': c, 'subject': info['subject'].split(': ', 1)[-1], 'url': reverse('wiki-change', args=[c]),
+                    'pages': [{'page': p, 'url': reverse('wiki-page', args=[p])} for p in store.changed_pages(c)
+                              if p not in (store.INDEX, store.LOG) and store.exists(p)]})
+    return out
+
+
 def turn_json(turn: Turn, after: int = 0) -> dict:
     events = list(turn.events.filter(seq__gt=after))
     out = {'id': turn.pk, 'status': turn.status, 'backend': turn.backend, 'tool_calls': turn.tool_calls,
            'seconds': turn.seconds, 'events': [{'seq': e.seq, 'text': event_text(e)} for e in events]}
     if turn.status == Turn.QUEUED:
         out['ahead'] = Turn.objects.filter(status=Turn.QUEUED, created_at__lt=turn.created_at).count()
+    wiki = turn.conversation.kind == Conversation.WIKI
     if turn.status == Turn.DONE:
-        out['html'] = answer_html(turn.answer)
+        out['html'] = answer_html(_wiki_links(turn.answer) if wiki else turn.answer)
+    if wiki and turn.status in Turn.FINISHED and turn.wiki_commits:
+        out['changes'] = _wiki_changes(turn)
+        out['reverted'] = turn.reverted_by
+        out['undo'] = '' if turn.reverted_by else reverse('ask-undo', args=[turn.pk])
     if turn.status in (Turn.FAILED, Turn.CANCELLED):
         out['error'] = error_text(turn.error) or (_('Cancelled.') if turn.status == Turn.CANCELLED else _('Failed.'))
     return out
@@ -93,17 +131,38 @@ def _mine(request, model, pk):
 @login_required
 @require_GET
 def page(request):
-    conversations = list(Conversation.objects.filter(user=request.user)[:LIST_CONVERSATIONS])
+    return _page(request, Conversation.ASK)
+
+
+@login_required
+@require_GET
+def wiki_page(request):
+    """The wiki chat: the same chat, whose turns may change the wiki (devlog 20261210_P02)."""
+    from wiki.views import can_read
+    if not can_read(request.user):
+        raise Http404('the wiki is for group members')
+    return _page(request, Conversation.WIKI)
+
+
+def _home(kind: str) -> str:
+    return reverse('wiki-chat') if kind == Conversation.WIKI else reverse('ask')
+
+
+def _page(request, kind: str):
+    conversations = list(Conversation.objects.filter(user=request.user, kind=kind)[:LIST_CONVERSATIONS])
     current = None
     if request.GET.get('c', '').isdigit():
         current = _mine(request, Conversation, int(request.GET['c']))
+        if current.kind != kind:
+            return redirect(_home(current.kind) + f'?c={current.pk}')
     turns = []
     if current:
         for t in current.turns.all():
             turns.append({'turn': t, 'state': json.dumps(turn_json(t))})
     last = current.turns.order_by('-created_at').values_list('backend', flat=True).first() if current else None
     return render(request, 'assistant/chat.html', {
-        'section': 'ask', 'conversations': conversations, 'current': current, 'turns': turns,
+        'section': 'wiki' if kind == Conversation.WIKI else 'ask', 'kind': kind, 'home': _home(kind),
+        'conversations': conversations, 'current': current, 'turns': turns,
         'backends': backends(), 'backend': last or (backends()[0][0] if backends() else ''),
         'js_text': {k: str(v) for k, v in JS_TEXT.items()}})
 
@@ -119,16 +178,39 @@ def send(request):
         return JsonResponse({'error': _('A question can be at most %(n)d characters.') % {'n': MAX_QUESTION}}, status=400)
     if backend not in dict(backends()):
         return JsonResponse({'error': _('That model is not available: %(name)s') % {'name': backend}}, status=400)
+    kind = Conversation.WIKI if request.POST.get('kind') == Conversation.WIKI else Conversation.ASK
+    if kind == Conversation.WIKI:
+        from wiki.views import can_read
+        if not can_read(request.user):
+            return JsonResponse({'error': _('The wiki is for group members.')}, status=403)
     conv_id = request.POST.get('conversation', '')
     if conv_id.isdigit():
         conv = _mine(request, Conversation, int(conv_id))
         if conv.turns.filter(status__in=(Turn.QUEUED, Turn.RUNNING)).exists():
             return JsonResponse({'error': _('Waiting for the answer to the previous question.')}, status=409)
     else:
-        conv = Conversation.objects.create(user=request.user, title=question[:120])
+        conv = Conversation.objects.create(user=request.user, title=question[:120], kind=kind)
     turn = Turn.objects.create(conversation=conv, question=question, backend=backend)
     conv.save(update_fields=['updated_at'])
-    return JsonResponse({'conversation': conv.pk, 'url': reverse('ask') + f'?c={conv.pk}', 'turn': turn_json(turn)})
+    return JsonResponse({'conversation': conv.pk, 'url': _home(conv.kind) + f'?c={conv.pk}', 'turn': turn_json(turn)})
+
+
+@login_required
+@require_POST
+def undo(request, pk: int):
+    """Undo what a wiki chat turn changed (wiki.edit.undo_turn)."""
+    from wiki import edit, store
+    turn = _mine(request, Turn, pk)
+    if turn.conversation.kind != Conversation.WIKI or turn.status not in Turn.FINISHED:
+        return JsonResponse({'error': _('Only a finished wiki chat turn can be undone.')}, status=400)
+    if turn.reverted_by:
+        return JsonResponse(turn_json(turn))
+    try:
+        out = edit.undo_turn(turn, request.user.username)
+    except store.WikiError as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
+    turn.refresh_from_db()
+    return JsonResponse({**turn_json(turn), 'kept': out['kept']})
 
 
 @login_required

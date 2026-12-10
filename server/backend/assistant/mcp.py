@@ -52,17 +52,30 @@ def _error(rid, code: int, message: str, status: int = 200) -> JsonResponse:
 TURN_HEADER = 'HTTP_X_PM_TURN'
 
 
-def _over_budget(request, user) -> str:
-    """Count this call on the asking turn; the refusal text once its budget is spent."""
+def _turn(request, user) -> Turn | None:
+    """The running web chat turn this call is for, if any (its own user's)."""
     raw = request.META.get(TURN_HEADER, '')
     if not raw.isdigit():
+        return None
+    return (Turn.objects.filter(pk=int(raw), conversation__user=user, status=Turn.RUNNING)
+            .select_related('conversation').first())
+
+
+def budget(turn: Turn) -> int:
+    """A wiki chat turn may touch many pages; a question gets the usual budget."""
+    return settings.ASSISTANT_WIKI_TOOL_BUDGET if turn.conversation.kind == 'wiki' else settings.ASSISTANT_TOOL_BUDGET
+
+
+def _over_budget(turn: Turn | None) -> str:
+    """Count this call on the asking turn; the refusal text once its budget is spent."""
+    if turn is None:
         return ''
-    turn = Turn.objects.filter(pk=int(raw), conversation__user=user, status=Turn.RUNNING)
-    if not turn.update(tool_calls=F('tool_calls') + 1):
+    rows = Turn.objects.filter(pk=turn.pk, status=Turn.RUNNING)
+    if not rows.update(tool_calls=F('tool_calls') + 1):
         return ''
-    used = turn.values_list('tool_calls', flat=True).first() or 0
-    if used > settings.ASSISTANT_TOOL_BUDGET:
-        return (f'Tool budget for this question used up ({settings.ASSISTANT_TOOL_BUDGET} calls). '
+    used = rows.values_list('tool_calls', flat=True).first() or 0
+    if used > budget(turn):
+        return (f'Tool budget for this question used up ({budget(turn)} calls). '
                 'Do not call any more tools: answer now with what you have found, and say what is left unchecked.')
     return ''
 
@@ -103,14 +116,15 @@ def endpoint(request):
             'instructions': INSTRUCTIONS})
     if method == 'ping':
         return _result(rid, {})
+    turn = _turn(request, user)
     if method == 'tools/list':
-        return _result(rid, {'tools': tools.catalogue()})
+        return _result(rid, {'tools': tools.catalogue(writes=turn is not None and turn.conversation.kind == 'wiki')})
     if method == 'tools/call':
         name, args = params.get('name', ''), params.get('arguments') or {}
-        refused = _over_budget(request, user)
+        refused = _over_budget(turn)
         if refused:
             return _result(rid, {'content': [{'type': 'text', 'text': refused}], 'isError': True})
-        ctx = tools.Context(user=user, url=request.build_absolute_uri)
+        ctx = tools.Context(user=user, url=request.build_absolute_uri, turn=turn)
         started = time.monotonic()
         try:
             out = tools.call(ctx, name, args)

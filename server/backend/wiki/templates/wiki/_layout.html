@@ -31,6 +31,7 @@
     <h4>{% translate "Wiki" %}</h4>
     <a href="{% url 'wiki-index' %}">{% translate "Index" %}</a>
     <a href="{% url 'wiki-page' 'log' %}">{% translate "Log" %}</a>
+    <a href="{% url 'wiki-chat' %}">💬 {% translate "Wiki chat" %}</a>
     <h4>{% translate "Wiki pages" %}</h4>
     {% for d, label, n in kinds %}<a href="{% url 'wiki-kind' d %}">{% translate label %}<span class="n">{{ n }}</span></a>{% endfor %}
   </nav>

@@ -48,6 +48,7 @@ class ToolError(Exception):
 class Context:
     user: object
     url: Callable[[str], str]       # a site path → an absolute URL a person can open
+    turn: object = None             # the web chat turn asking, if any — a wiki chat turn may write the wiki
 
 
 # ── text helpers ────────────────────────────────────────────────────────────
@@ -439,6 +440,53 @@ def wiki_read(ctx: Context, page: str) -> dict:
             'doc_ids': ids}
 
 
+# ── changing the wiki: a wiki chat turn only (wiki.edit) ───────────────────
+
+def _writer(ctx: Context) -> tuple[object, str]:
+    _wiki_reader(ctx)
+    turn = ctx.turn
+    if turn is None or turn.conversation.kind != 'wiki':
+        raise ToolError('the wiki is changed from the wiki chat only')
+    return turn, ctx.user.username
+
+
+def _edited(fn, ctx: Context, **kw) -> dict:
+    from wiki import store
+    turn, user = _writer(ctx)
+    try:
+        out = fn(**kw, user=user, turn=turn)
+    except store.WikiError as exc:
+        raise ToolError(str(exc)) from None
+    if isinstance(out.get('page'), str):
+        out['url'] = ctx.url(reverse('wiki-page', args=[out['page']]))
+    return out
+
+
+def wiki_write(ctx: Context, page: str, text: str) -> dict:
+    from wiki import edit
+    return _edited(edit.write, ctx, page=page, text=text)
+
+
+def wiki_edit(ctx: Context, page: str, old_text: str, new_text: str) -> dict:
+    from wiki import edit
+    return _edited(edit.edit, ctx, page=page, old_text=old_text, new_text=new_text)
+
+
+def wiki_move(ctx: Context, page: str, to: str) -> dict:
+    from wiki import edit
+    return _edited(edit.move, ctx, page=page, to=to)
+
+
+def wiki_merge(ctx: Context, page: str, into: str) -> dict:
+    from wiki import edit
+    return _edited(edit.merge, ctx, page=page, into=into)
+
+
+def wiki_delete(ctx: Context, page: str, force: bool = False) -> dict:
+    from wiki import edit
+    return _edited(edit.delete, ctx, page=page, force=bool(force))
+
+
 # ── the catalogue ───────────────────────────────────────────────────────────
 
 _COLLECTION = {'type': 'integer', 'description': 'Only documents in this collection and those under it '
@@ -498,13 +546,42 @@ TOOLS = {
         'One wiki page in full (markdown): "index" lists every page; "taxa/Redlichia nobilis", '
         '"papers/<key>" (its front matter has the paper\'s sha256 and bibliography).'),
         {'page': {'type': 'string'}}, ['page']),
+    'wiki_write': (wiki_write, (
+        'Write a whole wiki page: make a new taxon/formation/locality/topic page, or replace one. '
+        'The text follows the schema (AGENTS.md): a front matter block with type (and name, aliases), '
+        'a "# Title", and for entities "## Overview" and "## Literature"; every statement cited '
+        '[[papers/<key>]] p.N to a paper page that exists. Prefer wiki_edit for a small change. '
+        'Each call is saved at once as one change in the wiki history.'),
+        {'page': {'type': 'string', 'description': 'e.g. "taxa/Redlichia nobilis", "topics/Cambrian–Ordovician boundary"'},
+         'text': {'type': 'string', 'description': 'the whole page, markdown'}}, ['page', 'text']),
+    'wiki_edit': (wiki_edit, (
+        'Change one passage of a wiki page: old_text must occur exactly once in it (copy it from '
+        'wiki_read) and is replaced by new_text. Saved at once.'),
+        {'page': {'type': 'string'}, 'old_text': {'type': 'string'}, 'new_text': {'type': 'string'}},
+        ['page', 'old_text', 'new_text']),
+    'wiki_move': (wiki_move, (
+        'Rename a taxon/formation/locality/topic page, or make it another kind (topics/X → localities/X); '
+        'every link to it is changed too. Saved at once.'),
+        {'page': {'type': 'string'}, 'to': {'type': 'string'}}, ['page', 'to']),
+    'wiki_merge': (wiki_merge, (
+        'Fold a page into another — a synonym, a misspelling, a duplicate: its Literature bullets and '
+        'names (as aliases) go to `into`, links follow, and the page is deleted. Then rewrite the '
+        'Overview of `into` with wiki_edit. Saved at once.'),
+        {'page': {'type': 'string'}, 'into': {'type': 'string'}}, ['page', 'into']),
+    'wiki_delete': (wiki_delete, (
+        'Delete a taxon/formation/locality/topic page. Refused while other pages link to it unless '
+        'force is true (their links are then shown as unwritten). Saved at once.'),
+        {'page': {'type': 'string'}, 'force': {'type': 'boolean'}}, ['page']),
 }
 
+#: Tools that change the wiki: offered to a wiki chat turn only.
+WIKI_WRITE = ('wiki_write', 'wiki_edit', 'wiki_move', 'wiki_merge', 'wiki_delete')
 
-def catalogue() -> list[dict]:
+
+def catalogue(writes: bool = False) -> list[dict]:
     return [{'name': name, 'description': desc,
              'inputSchema': {'type': 'object', 'properties': props, 'required': required}}
-            for name, (_, desc, props, required) in TOOLS.items()]
+            for name, (_, desc, props, required) in TOOLS.items() if writes or name not in WIKI_WRITE]
 
 
 def call(ctx: Context, name: str, arguments: dict) -> dict:

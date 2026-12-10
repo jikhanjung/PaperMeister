@@ -103,21 +103,23 @@ def _killed(why: list, timeout: float) -> RunError | None:
 def run(backend: str, question: str, history: list[tuple[str, str]], *, user: str, turn_id: int,
         mcp_url: str, model: str = '', timeout: float = 900.0,
         on_tool: Callable[[str, dict], None] = lambda n, a: None,
-        stop: Callable[[], bool] = lambda: False) -> Result:
+        stop: Callable[[], bool] = lambda: False, system: str = '') -> Result:
+    """`system`: the instructions (default: the question-answering assistant's)."""
     prompt = prompt_for(question, history)
     headers = {'X-PM-User': user, 'X-PM-Turn': str(turn_id)}
+    system = system or SYSTEM + WEB_NOTE
     started = time.monotonic()
     if backend == 'claude':
-        out = _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop)
+        out = _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system)
     elif backend == 'codex':
-        out = _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop)
+        out = _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system)
     else:
         raise RunError(gettext_noop('That model is not available.') + f'\n{backend}')
     out.seconds = time.monotonic() - started
     return out
 
 
-def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
+def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> Result:
     exe = shutil.which('claude')
     if not exe:
         raise RunError(gettext_noop('Claude Code is not installed on this server.'))
@@ -127,7 +129,7 @@ def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
             'type': 'http', 'url': mcp_url, 'headers': headers}}}))
         cmd = [exe, '-p', '--mcp-config', str(cfg), '--strict-mcp-config',
                '--tools', '', '--allowedTools', 'mcp__papermeister',
-               '--append-system-prompt', SYSTEM + WEB_NOTE,
+               '--append-system-prompt', system,
                '--output-format', 'stream-json', '--verbose', '--no-session-persistence']
         if model:
             cmd += ['--model', model]
@@ -166,7 +168,7 @@ def _toml(v: str) -> str:
     return json.dumps(v)          # a JSON string is a valid TOML basic string
 
 
-def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
+def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> Result:
     exe = shutil.which('codex')
     if not exe:
         raise RunError(gettext_noop('Codex is not installed on this server.'))
@@ -178,15 +180,15 @@ def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop) -> Result:
                '-c', 'approval_policy="never"',
                '-c', f'mcp_servers.papermeister.url={_toml(mcp_url)}',
                '-c', f'mcp_servers.papermeister.http_headers={{ {hdrs} }}',
-               # Read-only tools on our own server: run them without asking (approval_policy=never
-               # alone makes exec decline every MCP call).
+               # Tools on our own server (read-only, or the wiki's own checked writes): run them
+               # without asking (approval_policy=never alone makes exec decline every MCP call).
                '-c', 'mcp_servers.papermeister.default_tools_approval_mode="approve"']
         if model:
             cmd += ['-m', model]
         proc = subprocess.Popen(cmd + ['-'], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, env=_env())
         # Codex has no flag for extra system text: the instructions lead the prompt.
-        proc.stdin.write(SYSTEM + WEB_NOTE + '\n' + prompt)
+        proc.stdin.write(system + '\n' + prompt)
         proc.stdin.close()
         why: list = []
         _watch(proc, timeout, stop, why)

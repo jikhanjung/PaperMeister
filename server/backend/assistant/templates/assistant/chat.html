@@ -47,6 +47,9 @@
   .empty li { margin: .3rem 0; cursor: pointer; } .empty li:hover { color: var(--text); }
   .detail iframe { border: 0; width: 100%; height: 100%; display: block; background: var(--bg); }
   .detail .none { padding: 2rem 1.5rem; }
+  .changes { margin-top: .6rem; font-size: .88rem; border: 1px solid var(--line); border-radius: .4rem; padding: .4rem .7rem; }
+  .changes summary { cursor: pointer; color: var(--accent); } .changes ul { margin: .3rem 0; padding-left: 1.1rem; }
+  .changes a { margin-right: .3rem; }
   @keyframes pulse { 50% { opacity: .4; } }
   .working { animation: pulse 1.6s ease-in-out infinite; }
   @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
@@ -56,9 +59,10 @@
 {% block main %}
 <div class="chat">
   <aside class="convs">
-    <a class="btn new" href="{% url 'ask' %}">+ {% translate "New conversation" %}</a>
+    <a class="btn new" href="{{ home }}">+ {% translate "New conversation" %}</a>
+    {% if kind == 'wiki' %}<a class="small" href="{% url 'wiki-index' %}" style="display:block;margin:0 .3rem .6rem">← {% translate "Wiki" %}</a>{% endif %}
     {% for c in conversations %}
-      <a class="c {% if current and current.pk == c.pk %}on{% endif %}" href="{% url 'ask' %}?c={{ c.pk }}" title="{{ c.title }}">{{ c.title }}</a>
+      <a class="c {% if current and current.pk == c.pk %}on{% endif %}" href="{{ home }}?c={{ c.pk }}" title="{{ c.title }}">{{ c.title }}</a>
       <div class="when">{{ c.updated_at|date:"m-d H:i" }}</div>
     {% empty %}<p class="muted small">{% translate "No conversations yet." %}</p>{% endfor %}
   </aside>
@@ -71,6 +75,16 @@
           <div class="a"></div>
         </div>
       {% empty %}
+        {% if kind == 'wiki' %}
+        <div class="empty">
+          <p>{% translate "Talk with the wiki: ask what it says, have pages fixed, written or reorganized. Changes are saved as they are made, under your name, and each turn can be undone. For example:" %}</p>
+          <ul id="examples">
+            <li>{% translate "What does the wiki say about the Machari Formation? Check its overview against the papers and fix anything wrong." %}</li>
+            <li>{% translate "Write a topic page on the trilobite zones of the Taebaek Group, from the formation and taxon pages." %}</li>
+            <li>{% translate "Find taxon pages that are the same taxon under different spellings and merge them." %}</li>
+          </ul>
+        </div>
+        {% else %}
         <div class="empty">
           <p>{% translate "Finds and reads papers in the library and answers with sources. For example:" %}</p>
           <ul id="examples">
@@ -81,10 +95,12 @@
           </ul>
           <p class="small">{% blocktranslate trimmed %}Click a source in an answer, such as <span class="badge">doc 123 p.4</span>, to open that page on the right. A question usually takes 1–3 minutes.{% endblocktranslate %}</p>
         </div>
+        {% endif %}
       {% endfor %}
     </div>
     <form class="compose" id="compose">{% csrf_token %}
       <input type="hidden" name="conversation" value="{{ current.pk|default:'' }}">
+      <input type="hidden" name="kind" value="{{ kind }}">
       <textarea name="question" placeholder="{% translate "Question (Enter sends · Shift+Enter for a new line)" %}" required maxlength="4000"></textarea>
       <div class="row">
         <select name="backend" aria-label="{% translate "Model" %}">
@@ -155,8 +171,42 @@
       } else {
         a.replaceChildren(el('div', 'err', st.error || TXT.failed));
       }
+      changes(turnEl, st);
     }
     return live;
+  }
+
+  // A wiki chat turn: the pages it changed, each change's diff, and undo.
+  function changes(turnEl, st) {
+    var old = turnEl.querySelector('.changes'); if (old) old.remove();
+    if (!st.changes || !st.changes.length) return;
+    var box = el('details', 'changes'); box.open = true;
+    box.append(el('summary', null, TXT.changed + ' · ' + st.changes.length));
+    var ul = el('ul');
+    st.changes.forEach(function (c) {
+      var li = el('li'); li.append(el('span', null, c.subject + ' '));
+      c.pages.forEach(function (p) { var x = el('a', null, p.page); x.href = p.url; x.target = '_blank'; li.append(x, ' '); });
+      var d = el('a', 'muted', '(' + TXT.diff + ')'); d.href = c.url; d.target = '_blank'; li.append(d);
+      ul.append(li);
+    });
+    box.append(ul);
+    if (st.reverted) box.append(el('p', 'muted', TXT.undone));
+    else if (st.undo) {
+      var b = el('button', null, TXT.undo); b.type = 'button';
+      b.addEventListener('click', function () {
+        if (!confirm(TXT.undo_confirm)) return;
+        b.disabled = true;
+        fetch(st.undo, {method: 'POST', credentials: 'same-origin', headers: {'X-CSRFToken': csrf}})
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j.error) { b.disabled = false; box.append(el('p', 'err', j.error)); return; }
+            changes(turnEl, j);
+            if (j.kept && j.kept.length) turnEl.querySelector('.changes').append(el('p', 'muted', fmt(TXT.kept, {pages: j.kept.join(', ')})));
+          });
+      });
+      box.append(b);
+    }
+    turnEl.append(box);
   }
 
   function poll(turnEl) {

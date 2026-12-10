@@ -187,3 +187,10 @@ def test_adopt_records_paper_pages_copied_in(data_dir, wiki_dir, users, api):
     WikiIngest.objects.all().delete()
     call_command('wiki_ingest', '--adopt', stdout=open('/dev/null', 'w'))
     assert WikiIngest.objects.get(document=doc).page == rec.page
+
+
+def test_debris_of_a_killed_writer_is_dropped(wiki_dir):
+    store.ensure()
+    store.write_page('taxa/Half done', '---\ntype: taxon\n---\n# Half done\n')    # never committed
+    with store.lock():
+        assert not store.exists('taxa/Half done')

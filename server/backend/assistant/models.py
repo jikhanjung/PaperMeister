@@ -16,7 +16,12 @@ class Backend(models.TextChoices):
 
 
 class Conversation(models.Model):
+    ASK = 'ask'
+    WIKI = 'wiki'      # the wiki chat (devlog 20261210_P02): its turns may change the wiki
+    KINDS = [(ASK, 'ask'), (WIKI, 'wiki')]
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='conversations')
+    kind = models.CharField(max_length=8, choices=KINDS, default=ASK, db_index=True)
     title = models.CharField(max_length=200)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
@@ -47,6 +52,10 @@ class Turn(models.Model):
     seconds = models.FloatField(null=True, blank=True)
     cost_usd = models.FloatField(null=True, blank=True)   # what the CLI reports (claude); none for codex
     usage = models.JSONField(default=dict, blank=True)
+    # A wiki chat turn: the wiki commits its tool calls made, oldest first, and the commit
+    # that undid them (wiki.edit).
+    wiki_commits = models.JSONField(default=list, blank=True)
+    reverted_by = models.CharField(max_length=64, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

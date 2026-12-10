@@ -66,6 +66,14 @@ def ensure() -> Path:
     return r
 
 
+def tidy() -> None:
+    """Drop what a writer killed mid-way left uncommitted (a restart during an ingest).
+    Under the lock only: every finished change is committed at once, so anything else is debris."""
+    if _git('status', '--porcelain', check=False).strip():
+        _git('reset', '-q', '--hard', 'HEAD', check=False)
+        _git('clean', '-q', '-fd', check=False)
+
+
 @contextlib.contextmanager
 def lock():
     """One writer at a time (an ingest, a chat turn), across processes."""
@@ -74,6 +82,8 @@ def lock():
     with open(path, 'a') as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
+            if (root() / '.git').exists():
+                tidy()
             yield
         finally:
             fcntl.flock(fh, fcntl.LOCK_UN)
@@ -256,8 +266,14 @@ def diff(commit_id: str, page: str | None = None) -> str:
     return _git(*args, check=False)
 
 
+def file_at(rev: str, page: str) -> str | None:
+    """A page as it was at a commit (`abc123`, `abc123^`); None if it did not exist."""
+    out = subprocess.run(['git', '-C', str(root()), 'show', f'{rev}:{normal(page)}.md'], capture_output=True)
+    return out.stdout.decode('utf-8') if out.returncode == 0 else None
+
+
 def changed_pages(commit_id: str) -> list[str]:
-    out = _git('show', '--name-only', '--format=', commit_id, check=False)
+    out = _git('show', '--name-only', '--no-renames', '--format=', commit_id, check=False)
     return [p[:-3] for p in out.splitlines() if p.endswith('.md')]
 
 

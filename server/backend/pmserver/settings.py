@@ -237,6 +237,9 @@ ASSISTANT_TIMEOUT = float(os.environ.get('PMSERVER_ASSISTANT_TIMEOUT', '900'))
 # Tool calls one question may make. Claude used 5–40 over the stage 1 questions; Codex
 # once used 587 where Claude used 14.
 ASSISTANT_TOOL_BUDGET = int(os.environ.get('PMSERVER_ASSISTANT_TOOL_BUDGET', '120'))
+#: A wiki chat turn (devlog 20261210_P02) reads and changes many pages: a bigger budget and more time.
+ASSISTANT_WIKI_TOOL_BUDGET = int(os.environ.get('PMSERVER_ASSISTANT_WIKI_TOOL_BUDGET', '300'))
+ASSISTANT_WIKI_TIMEOUT = float(os.environ.get('PMSERVER_ASSISTANT_WIKI_TIMEOUT', '1800'))
 
 LOGGING = {
     'version': 1,

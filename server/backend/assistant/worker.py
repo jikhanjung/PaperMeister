@@ -49,11 +49,14 @@ def run_turn(turn: Turn, run=runner.run) -> None:
         return not Turn.objects.filter(pk=turn.pk, status=Turn.RUNNING).exists()
 
     model = {'claude': settings.ASSISTANT_CLAUDE_MODEL, 'codex': settings.ASSISTANT_CODEX_MODEL}.get(turn.backend, '')
+    # Not turn.conversation: it may be gone already (deleted mid-turn).
+    wiki = Conversation.objects.filter(pk=turn.conversation_id, kind=Conversation.WIKI).exists()
     fields: dict = {'finished_at': timezone.now()}
     try:
         out = run(turn.backend, turn.question, history_for(turn), user=turn.conversation.user.username,
                   turn_id=turn.pk, mcp_url=settings.ASSISTANT_MCP_URL, model=model,
-                  timeout=settings.ASSISTANT_TIMEOUT, on_tool=on_tool, stop=stop)
+                  timeout=settings.ASSISTANT_WIKI_TIMEOUT if wiki else settings.ASSISTANT_TIMEOUT,
+                  on_tool=on_tool, stop=stop, **({'system': wiki_system()} if wiki else {}))
         fields.update(status=Turn.DONE, answer=out.answer, seconds=round(out.seconds, 1),
                       cost_usd=out.cost_usd, usage=out.usage or {})
     except runner.RunError as exc:
@@ -64,12 +67,31 @@ def run_turn(turn: Turn, run=runner.run) -> None:
     fields['finished_at'] = timezone.now()
     if fields['status'] != Turn.DONE and 'seconds' not in fields and turn.started_at:
         fields['seconds'] = round((fields['finished_at'] - turn.started_at).total_seconds(), 1)
+    if wiki:          # what it changed is kept whatever the end: the log says so
+        try:
+            from wiki import edit
+            turn.refresh_from_db(fields=['wiki_commits'])
+            user = Conversation.objects.filter(pk=turn.conversation_id).values_list('user__username', flat=True).first()
+            edit.finish_turn(turn, user or '?', turn.question)
+        except Exception:  # noqa: BLE001
+            log.exception('wiki log for turn %s', turn.pk)
     # A cancelled turn stays cancelled, whatever the CLI managed.
     Turn.objects.filter(pk=turn.pk).exclude(status=Turn.CANCELLED).update(**fields)
     Turn.objects.filter(pk=turn.pk, status=Turn.CANCELLED).update(finished_at=fields['finished_at'])
     Conversation.objects.filter(pk=turn.conversation_id).update(updated_at=timezone.now())
     log.info('turn %s %s %s %s calls', turn.pk, turn.backend, fields['status'],
              Turn.objects.filter(pk=turn.pk).values_list('tool_calls', flat=True).first())
+
+
+def wiki_system() -> str:
+    """The wiki chat's instructions: how to work, then the wiki's own schema as it stands."""
+    from pathlib import Path
+
+    from wiki import store
+    store.ensure()
+    head = (Path(__file__).resolve().parent.parent / 'wiki' / 'chat_prompt.md').read_text(encoding='utf-8')
+    schema = (store.root() / store.SCHEMA_FILE).read_text(encoding='utf-8')
+    return head + '\n\n# The wiki\'s schema (AGENTS.md)\n\n' + schema
 
 
 def fail_orphans(reason: str) -> int:
