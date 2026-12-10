@@ -59,6 +59,66 @@ class NotAPdfError(RuntimeError):
         super().__init__(f'{attachment_key}: not a PDF ({len(content)} bytes, {why})')
 
 
+# Transient-error retry, shared with zotero_writeback. Here rather than there so the
+# sync client (server/syncclient) can download without importing the desktop's models.
+# Server-side transient HTTP codes worth retrying. 429 (Too Many Requests —
+# rate/usage limit) is DELIBERATELY excluded: retrying while Zotero is throttling
+# you is counterproductive. Those are logged and left for a later batch.
+_RETRY_HTTP_CODES = ('500', '502', '503', '504')
+
+
+def _transient_network_errors() -> tuple:
+    """Connection/timeout exception types to retry, across HTTP backends.
+
+    pyzotero moved from requests to httpx in 1.13, and from httpx to httpx2 in
+    1.15, so the same network blip arrives as a different exception class
+    depending on the installed version — and with only httpx's types listed,
+    1.15's blips would silently stop being retried. `download_file_content`
+    still calls requests directly, so that one matters too. HTTP *status*
+    errors are excluded on purpose — those are handled by code.
+    """
+    import importlib
+
+    import requests
+    types: list = [requests.exceptions.ConnectionError, requests.exceptions.Timeout]
+    for name in ('httpx', 'httpx2'):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        types.append(module.TransportError)   # connect/read/timeout, not status
+    return tuple(types)
+
+
+def _is_retryable_zotero_error(exc: Exception) -> bool:
+    """True for transient server-side failures (5xx / connection / timeout), but
+    NOT for 429 rate limits or 4xx client errors."""
+    if isinstance(exc, _transient_network_errors()):
+        return True
+    msg = str(exc)
+    return any(
+        (f'Code: {c}' in msg) or (f'{c} Server Error' in msg)
+        for c in _RETRY_HTTP_CODES
+    )
+
+
+def _zotero_retry(fn, *, attempts: int = 3, delays=(2.0, 5.0), retry_on: tuple = ()):
+    """Call fn(); retry on transient Zotero errors with short backoff. Bounded
+    so the UI (write-back runs on the main thread) isn't frozen for long. Raises
+    the last exception once attempts are exhausted or the error isn't retryable.
+    `retry_on`: further exception types the caller knows to be transient.
+    """
+    import time
+    for i in range(attempts):
+        try:
+            return fn()
+        except Exception as exc:
+            retryable = isinstance(exc, retry_on) or _is_retryable_zotero_error(exc)
+            if i >= attempts - 1 or not retryable:
+                raise
+            time.sleep(delays[min(i, len(delays) - 1)])
+
+
 class ZoteroClient:
     """Thin wrapper around pyzotero for PaperMeister."""
 
@@ -346,7 +406,6 @@ class ZoteroClient:
         Raises: NotAPdfError once the attempts are used up.
         """
         from .file_utils import looks_like_pdf
-        from .zotero_writeback import _zotero_retry  # it imports this module
 
         def fetch():
             content = self.download_file_content(attachment_key)

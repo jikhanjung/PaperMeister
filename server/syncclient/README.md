@@ -44,6 +44,20 @@ only if the user agrees. CLI and window share settings and caches.
 - A sync that would remove more than half of a source's items is refused by the server;
   `--allow-mass-removal` sends it anyway.
 
+## Windows build (PyInstaller + Inno Setup)
+
+`packaging/PaperMeisterSync.spec` makes one folder with two programs sharing `_internal/`:
+`PaperMeisterSync.exe` (the window, no console) and `pmsync.exe` (the command line).
+`PaperMeisterSync --self-test` opens the window and exits 0 — the smoke test.
+`.github/workflows/pmsync.yml` builds it on Windows with the root `requirements.lock`, runs
+the smoke test, and makes a per-user installer (`packaging/PaperMeisterSync.iss.template`,
+own `AppId` — never change it) and a portable zip, kept as the run's artifact. Run it by hand
+(Actions → PaperMeister Sync → Run workflow) or push a tag `pmsync-vX.Y.Z` matching
+`pmsync.__version__`, which also publishes a GitHub release (not marked latest).
+To offer a release on the server's `/download` page, on paleoserver:
+`server/deploy/fetch_pmsync.sh X.Y.Z` (checks the sums, puts the files in `<data>/downloads/`;
+no deploy needed). The same spec builds on Linux for a local check.
+
 Tests: `server/backend/tests/test_pmsync.py` drives this CLI against a live server;
 `test_pmsync_zotero.py` the Zotero source, with a fake Zotero; the window is tested with the
 desktop suite (`tests/test_pmsync_window.py`, where PyQt6 is).

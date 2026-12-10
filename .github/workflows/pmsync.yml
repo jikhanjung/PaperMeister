@@ -1,0 +1,113 @@
+name: PaperMeister Sync (Windows)
+
+permissions:
+  contents: write
+
+# The sync client (server/syncclient) as a Windows installer + portable zip.
+# Manual or on a `pmsync-vX.Y.Z` tag — like build.yml, not per push. The tag must match
+# pmsync/__init__.py's __version__; a tag also publishes a GitHub release that is NOT
+# marked latest, so the desktop app's release stays the repository's latest.
+# Separate from release.yml: its `v*.*.*` tags don't match `pmsync-v*`.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'pmsync-v*.*.*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # The root lock has everything the client needs (requests, platformdirs, pyzotero, PyQt6).
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+          pip install pyinstaller
+
+      - name: Get version
+        id: v
+        shell: bash
+        run: |
+          VERSION=$(sed -n "s/^__version__ = '\(.*\)'/\1/p" server/syncclient/pmsync/__init__.py)
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "pmsync-v$VERSION" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match pmsync $VERSION"; exit 1
+          fi
+
+      - name: Build (PyInstaller onedir)
+        run: pyinstaller server/syncclient/packaging/PaperMeisterSync.spec --noconfirm
+
+      # Run the frozen programs, not the source: a module or Qt plugin left out of the
+      # bundle only shows here (same reason as the desktop's --self-test).
+      - name: Smoke-test frozen build
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PMSYNC_CONFIG_DIR: ${{ runner.temp }}\pmsync-config
+          PMSYNC_DATA_DIR: ${{ runner.temp }}\pmsync-data
+        run: |
+          $dir = "dist/PaperMeisterSync"
+          & "$dir/pmsync.exe" --version
+          if ($LASTEXITCODE -ne 0) { echo "pmsync.exe --version FAILED"; exit 1 }
+          $p = Start-Process -FilePath "$dir/PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { echo "window self-test FAILED: exit $($p.ExitCode)"; exit 1 }
+          echo "Smoke test passed"
+
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path "dist/PaperMeisterSync" -DestinationPath "PaperMeisterSync-Windows-Portable-v${{ steps.v.outputs.VERSION }}.zip"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
+          Invoke-WebRequest -Uri $url -OutFile inno.exe
+          Start-Process -FilePath inno.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $tpl = Get-Content "server/syncclient/packaging/PaperMeisterSync.iss.template" -Raw
+          $tpl = $tpl.Replace("{{VERSION}}", "${{ steps.v.outputs.VERSION }}").Replace("{{DIST_PATH}}", "$PWD\dist").Replace("{{OUTPUT_DIR}}", "$PWD")
+          Set-Content -Path "PaperMeisterSync.iss" -Value $tpl
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "PaperMeisterSync.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem "PaperMeisterSync*" -Name
+
+      - name: Checksums
+        shell: bash
+        run: sha256sum PaperMeisterSync_v*_Setup.exe PaperMeisterSync-Windows-Portable-v*.zip | tee SHA256SUMS-pmsync.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: papermeister-sync-windows
+          retention-days: 14
+          path: |
+            PaperMeisterSync_v*_Setup.exe
+            PaperMeisterSync-Windows-Portable-v*.zip
+            SHA256SUMS-pmsync.txt
+
+      - name: Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/pmsync-v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PaperMeister Sync ${{ steps.v.outputs.VERSION }}
+          make_latest: false
+          body: |
+            PaperMeister Sync ${{ steps.v.outputs.VERSION }} — sends PDF folders and Zotero libraries to a PaperMeister Server.
+            Windows installer (per-user, no admin) and portable zip. Built from ${{ github.sha }}.
+          files: |
+            PaperMeisterSync_v*_Setup.exe
+            PaperMeisterSync-Windows-Portable-v*.zip
+            SHA256SUMS-pmsync.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -688,3 +688,21 @@ msgstr "버전 %(version)s"
 
 msgid "Synced items appear under My library. A sync that would remove more than half of a source's items is refused, so a disconnected drive cannot empty it."
 msgstr "동기화한 항목은 \"내 라이브러리\"에 나타납니다. 소스 항목의 절반 넘게 지우는 동기화는 거부되므로, 드라이브가 빠져 있어도 라이브러리가 비지 않습니다."
+
+msgid "Run the installer. It installs for you only and needs no administrator rights; Python is not needed."
+msgstr "설치 프로그램을 실행합니다. 내 계정에만 설치되므로 관리자 권한이 필요 없고, Python도 필요 없습니다."
+
+msgid "Start PaperMeister Sync from the Start menu, fill in the server address and your ID, and press 확인 (check):"
+msgstr "시작 메뉴에서 PaperMeister Sync를 열고, 서버 주소와 ID를 넣은 뒤 [확인]을 누릅니다."
+
+msgid "The command line, for a scheduled sync, is pmsync.exe in the install folder:"
+msgstr "예약 동기화에 쓸 명령줄 프로그램은 설치 폴더의 pmsync.exe입니다."
+
+msgid "Other systems (Python)"
+msgstr "다른 OS (Python)"
+
+msgid "Windows installer %(v)s (%(mb)s MB)"
+msgstr "Windows 설치 프로그램 %(v)s (%(mb)s MB)"
+
+msgid "portable zip (%(mb)s MB)"
+msgstr "포터블 zip (%(mb)s MB)"

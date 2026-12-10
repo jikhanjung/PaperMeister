@@ -15,6 +15,20 @@
 <h2>{% translate "PaperMeister Sync" %}</h2>
 <p>{% blocktranslate trimmed %}Sends your PDF folders and Zotero libraries to this server. Each sync uploads only the files the
   server does not have yet; moving or renaming a file does not send it again.{% endblocktranslate %}</p>
+{% if windows %}
+<h3>Windows</h3>
+{% if windows.installer %}<a class="btn get" href="{% url 'web-download-windows' windows.installer.name %}">{% blocktranslate trimmed with v=windows.installer.version mb=windows.installer.mb %}Windows installer {{ v }} ({{ mb }} MB){% endblocktranslate %}</a>{% endif %}
+{% if windows.portable %}<a href="{% url 'web-download-windows' windows.portable.name %}">{% blocktranslate trimmed with mb=windows.portable.mb %}portable zip ({{ mb }} MB){% endblocktranslate %}</a>{% endif %}
+<ol>
+  <li>{% translate "Run the installer. It installs for you only and needs no administrator rights; Python is not needed." %}</li>
+  <li>{% translate "Start PaperMeister Sync from the Start menu, fill in the server address and your ID, and press 확인 (check):" %}
+    <pre>{{ server }}
+{{ user.username }}</pre></li>
+  <li>{% translate "Add a folder (폴더 추가) or a Zotero library (Zotero 추가), then press 지금 동기화 (sync now)." %}</li>
+</ol>
+<p class="muted small">{% translate "The command line, for a scheduled sync, is pmsync.exe in the install folder:" %} <code>%LOCALAPPDATA%\Programs\PaleoBytes\PaperMeisterSync</code></p>
+<h3>{% translate "Other systems (Python)" %}</h3>
+{% endif %}
 {% if available %}
 <a class="btn get" href="{% url 'web-download-sync' %}" download>{% blocktranslate trimmed %}Download {{ zip_name }}{% endblocktranslate %}</a>
 <span class="muted small">{% blocktranslate trimmed %}version {{ version }}{% endblocktranslate %}</span>

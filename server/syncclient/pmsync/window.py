@@ -421,8 +421,13 @@ class SyncWindow(QWidget):
         return self._thread is not None
 
 
-def run() -> int:
+def run(self_test: bool = False) -> int:
+    """The window. `self_test` shows it and quits at once with 0 — the frozen build's smoke
+    test: it proves Qt, its platform plugin and every module the window imports made it in."""
     app = QApplication.instance() or QApplication([])
     w = SyncWindow()
     w.show()
+    if self_test:
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: app.exit(0 if w.isVisible() else 1))
     return app.exec()

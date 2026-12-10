@@ -148,12 +148,13 @@ def main(argv=None) -> int:
     s.add_argument('--workers', type=int, default=3)
     s = sub.add_parser('status')
     s.add_argument('--source')
-    sub.add_parser('gui')
+    s = sub.add_parser('gui')
+    s.add_argument('--self-test', action='store_true', help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format='%(message)s')
     if args.cmd == 'gui':
         from .window import run
-        return run()
+        return run(self_test=args.self_test)
     prefs = config.load()
     try:
         return {'login': cmd_login, 'add-folder': cmd_add_folder, 'add-zotero': cmd_add_zotero,

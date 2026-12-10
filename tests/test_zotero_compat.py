@@ -110,3 +110,21 @@ def test_client_errors_are_not_retryable():
     assert not zw._is_retryable_zotero_error(Exception('Code: 429'))
     assert not zw._is_retryable_zotero_error(Exception('Code: 403'))
     assert zw._is_retryable_zotero_error(Exception('Code: 503'))
+
+
+@pytest.mark.unit
+def test_a_checked_pdf_download_needs_no_database():
+    """The sync client (server/syncclient, and its frozen build) ships zotero_client without
+    the desktop's models: downloading must not import peewee (it did, through the retry helper)."""
+    import subprocess
+    import sys
+    code = '''
+import sys
+from papermeister.zotero_client import ZoteroClient
+c = ZoteroClient.__new__(ZoteroClient)
+c.download_file_content = lambda key: b"%PDF-1.4 ok"
+assert c.download_pdf_content("K") == b"%PDF-1.4 ok"
+assert "peewee" not in sys.modules and "papermeister.models" not in sys.modules, sorted(sys.modules)
+'''
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr

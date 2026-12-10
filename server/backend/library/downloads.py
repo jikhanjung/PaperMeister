@@ -1,6 +1,10 @@
 """The sync client (PaperMeister Sync, `server/syncclient/pmsync`) to download from the web.
 
-There is no installer: the client is a small Python package, so the server zips it on
+Windows: the installer and portable zip that .github/workflows/pmsync.yml builds
+(PyInstaller + Inno Setup), fetched onto the server with server/deploy/fetch_pmsync.sh
+into <data>/downloads/ — the page offers the newest there, and none if it is empty.
+
+Any OS with Python: the client is a small package, so the server also zips it on
 request — pmsync itself, the three core modules its Zotero source imports
 (papermeister/paths.py and zotero_client.py), a requirements.txt, a launcher for
 Windows and a short README. The image carries server/syncclient for this
@@ -10,13 +14,14 @@ the files cannot change under a running image.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import render
 from django.urls import get_script_prefix
 from django.views.decorators.http import require_GET
@@ -26,7 +31,10 @@ import papermeister
 SYNC_DIR = Path(__file__).resolve().parents[2] / 'syncclient'
 CORE_DIR = Path(papermeister.__file__).resolve().parent
 #: What the Zotero source needs of the desktop core (pmsync/sources/zotero.py).
-CORE_FILES = ('__init__.py', 'paths.py', 'zotero_client.py')
+CORE_FILES = ('__init__.py', 'paths.py', 'zotero_client.py', 'file_utils.py')
+#: The Windows builds, as the workflow names them.
+WINDOWS_FILES = {'installer': re.compile(r'PaperMeisterSync_v(\d+(?:\.\d+)*)_Setup\.exe'),
+                 'portable': re.compile(r'PaperMeisterSync-Windows-Portable-v(\d+(?:\.\d+)*)\.zip')}
 #: Zip entries get this time, so the same files make the same zip.
 STAMP = (2026, 1, 1, 0, 0, 0)
 
@@ -88,6 +96,27 @@ def available() -> bool:
     return (SYNC_DIR / 'pmsync' / '__init__.py').is_file()
 
 
+def downloads_dir() -> Path:
+    return Path(settings.PMSERVER_DATA_DIR) / 'downloads'
+
+
+def windows_builds() -> dict:
+    """{'installer': (name, version, size), 'portable': …} — the newest of each kind there is."""
+    found = {}
+    folder = downloads_dir()
+    if not folder.is_dir():
+        return found
+    for path in folder.iterdir():
+        for kind, pattern in WINDOWS_FILES.items():
+            m = pattern.fullmatch(path.name)
+            if m and path.is_file():
+                version = tuple(int(x) for x in m.group(1).split('.'))
+                if kind not in found or version > found[kind][1]:
+                    found[kind] = (path.name, version, path.stat().st_size)
+    return {kind: {'name': name, 'version': '.'.join(map(str, v)), 'mb': max(1, round(size / 2**20))}
+            for kind, (name, v, size) in found.items()}
+
+
 def server_url(request) -> str:
     """The address pmsync signs in to: this site's root, sub-path included, no slash."""
     # FORCE_SCRIPT_NAME first: the prefix set for a request is not always there (admin_gate).
@@ -124,7 +153,20 @@ def build_zip(server: str) -> bytes:
 def page(request):
     return render(request, 'library/download.html', {
         'section': 'download', 'available': available(), 'version': sync_version() if available() else '',
-        'zip_name': zip_name() if available() else '', 'server': server_url(request)})
+        'zip_name': zip_name() if available() else '', 'server': server_url(request),
+        'windows': windows_builds()})
+
+
+@login_required
+@require_GET
+def windows_file(request, name: str):
+    """One of the Windows builds; only names the workflow makes, only from downloads/."""
+    if not any(p.fullmatch(name) for p in WINDOWS_FILES.values()):
+        raise Http404('not a download')
+    path = downloads_dir() / name
+    if not path.is_file():
+        raise Http404('not on this server')
+    return FileResponse(path.open('rb'), as_attachment=True, filename=name)
 
 
 @login_required

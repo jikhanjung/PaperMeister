@@ -31,7 +31,7 @@ def test_the_zip_runs_on_its_own(client, users, tmp_path):
         names = zf.namelist()
         root = names[0].split('/')[0]
         for need in ('pmsync/__main__.py', 'pmsync/sources/zotero.py', 'papermeister/zotero_client.py',
-                     'papermeister/paths.py', 'requirements.txt', 'pmsync-gui.bat', 'README.txt'):
+                     'papermeister/paths.py', 'papermeister/file_utils.py', 'requirements.txt', 'pmsync-gui.bat', 'README.txt'):
             assert f'{root}/{need}' in names
         assert not [n for n in names if '__pycache__' in n or n.endswith('.pyc')]
         assert 'http://testserver' in zf.read(f'{root}/README.txt').decode()
@@ -55,3 +55,25 @@ def test_behind_a_sub_path_the_address_keeps_it(client, users, settings):
     client.force_login(alice)
     page = client.get('/download').content.decode()
     assert 'login --server http://testserver/PaperMeister --user alice' in page
+
+
+def test_the_newest_windows_builds_on_the_server_are_offered(client, users, settings, tmp_path):
+    settings.PMSERVER_DATA_DIR = tmp_path
+    alice, _bob = users
+    client.force_login(alice)
+    assert '/download/windows/' not in client.get('/download').content.decode()
+    folder = tmp_path / 'downloads'
+    folder.mkdir()
+    for name in ('PaperMeisterSync_v0.1.0_Setup.exe', 'PaperMeisterSync_v0.10.0_Setup.exe',
+                 'PaperMeisterSync_v0.9.0_Setup.exe', 'PaperMeisterSync-Windows-Portable-v0.10.0.zip', 'notes.txt'):
+        (folder / name).write_bytes(b'MZ' + name.encode())
+    page = client.get('/download').content.decode()
+    assert 'href="/download/windows/PaperMeisterSync_v0.10.0_Setup.exe"' in page
+    assert 'v0.9.0' not in page and 'Portable-v0.10.0.zip' in page
+    r = client.get('/download/windows/PaperMeisterSync_v0.10.0_Setup.exe')
+    assert r.status_code == 200 and b''.join(r.streaming_content) == b'MZPaperMeisterSync_v0.10.0_Setup.exe'
+    assert 'attachment' in r['Content-Disposition']
+    assert client.get('/download/windows/notes.txt').status_code == 404
+    assert client.get('/download/windows/PaperMeisterSync_v9.9.9_Setup.exe').status_code == 404
+    client.logout()
+    assert client.get('/download/windows/PaperMeisterSync_v0.10.0_Setup.exe').status_code == 302

@@ -1,0 +1,41 @@
+; Inno Setup script template for PaperMeister Sync (Windows installer).
+; .github/workflows/pmsync.yml fills {{VERSION}} / {{DIST_PATH}} / {{OUTPUT_DIR}} and runs
+; ISCC. Per-user install (no admin), beside PaperMeister under PaleoBytes.
+;
+; Settings and the hash cache are NOT installed or removed here — they live in
+; <OS config>\PaleoBytes\PaperMeisterSync and ~\PaleoBytes\PaperMeisterSync and must
+; survive an uninstall (the sources, the server ids, the Zotero keys).
+#define AppVersion "{{VERSION}}"
+
+[Setup]
+; Stable identity for upgrades and uninstall — generated once, never change it.
+; The doubled brace is Inno's escape for a literal `{`, not a CI placeholder.
+AppId={{90F526AF-48D5-4E27-9A05-A65E0A61126D}
+AppName=PaperMeister Sync
+AppVersion={#AppVersion}
+AppPublisher=PaleoBytes
+DefaultDirName={userpf}\PaleoBytes\PaperMeisterSync
+PrivilegesRequired=lowest
+DisableProgramGroupPage=yes
+OutputDir={{OUTPUT_DIR}}
+Compression=lzma/normal
+SolidCompression=no
+OutputBaseFilename=PaperMeisterSync_v{#AppVersion}_Setup
+UninstallDisplayIcon={app}\PaperMeisterSync.exe
+; A sync running from the window holds files in {app}: ask to close it first.
+CloseApplications=yes
+
+[Files]
+; ignoreversion: the exes carry no version resource, so without it an upgrade would
+; keep the installed copies (Modan2 devlog 285; same note in PaperMeister.iss.template).
+Source: "{{DIST_PATH}}\PaperMeisterSync\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{userprograms}\PaleoBytes\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"
+Name: "{userdesktop}\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
+
+[Run]
+Filename: "{app}\PaperMeisterSync.exe"; Description: "Launch PaperMeister Sync"; Flags: postinstall nowait skipifsilent
