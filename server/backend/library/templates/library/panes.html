@@ -16,19 +16,21 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   .panes.dragging { cursor: col-resize; user-select: none; }
   .panes.dragging iframe { pointer-events: none; }   /* else the document swallows the drag */
   .tree { font-size: .9rem; padding: .6rem .5rem 2rem .8rem; background: var(--panel); }
-  .tree .src { margin: .8rem 0 .2rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
+  .tree details.root { margin-top: .5rem; }
+  .tree .kids { margin-left: 1.1em; }
+  .tree .kind { color: var(--muted); font-size: .72rem; margin-left: .35rem; }
+  .tree .head { display: block; padding: .1rem .3rem; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a { display: block; padding: .1rem .3rem; border-radius: .25rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tree a.on { background: #12304f; }
   .tree .top { margin-bottom: .2rem; }
   .tree .lock { font-size: .7rem; margin-right: .25rem; }
-  .tree .shared-head { margin: 1.4rem 0 .1rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--text); font-size: .82rem; font-weight: 600; }
   /* Collections with sub-collections fold: the triangle toggles, the name opens the collection. */
   .tree summary { list-style: none; position: relative; }
   .tree summary::-webkit-details-marker { display: none; }
   .tree summary::before { content: '▸'; position: absolute; left: 0; width: 1em; text-align: center;
     color: var(--muted); cursor: pointer; padding: .1rem 0; font-size: .8rem; left: var(--d, 0); }
   .tree details[open] > summary::before { content: '▾'; }
-  .tree a.c { margin-left: 1.1em; }
+  .tree .c { margin-left: 1.1em; }
   .list { padding: .6rem .8rem 2rem; }
   .list h2 { font-size: 1.05rem; margin: .1rem 0 .6rem; }
   .list td { padding: .35rem .4rem; }
@@ -58,29 +60,21 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 {% translate "Private: only you see it" as t_private %}
 <div class="panes">
   <aside class="tree">
-    <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q %}on{% endif %}">{% translate "All documents" %}</a>
-    <a href="{% url 'web-library' %}?scope=mine" class="top {% if section == 'mine' and not collection and not source_id and not q %}on{% endif %}">{% translate "All of my library" %}</a>
-    {% for s in tree %}
-      <div class="src">{{ s.source.get_kind_display }} · <a style="display:inline" href="{% url 'web-library' %}?scope=mine&source={{ s.source.pk }}" class="{% if source_id == s.source.pk %}on{% endif %}">{{ s.source.name }}</a></div>
-      {% for c in s.collections %}
-        {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
-        <a href="{% url 'web-library' %}?scope=mine&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
-           class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}{% if c.private %} · {{ t_private }}{% endif %}">{% if c.private %}<span class="lock">🔒</span>{% endif %}{{ c.collection.name }}</a>
-        {% if c.branch %}</summary>{% endif %}
-        {% for _ in c.closes %}</details>{% endfor %}
-      {% endfor %}
-    {% endfor %}
-    {% if shared_tree %}<div class="shared-head">{% translate "Shared in my groups" %}</div>{% endif %}
-    {% for s in shared_tree %}
-      <div class="src">{{ s.source.user.get_full_name|default:s.source.user.username }} · {{ s.source.name }}</div>
-      {% for c in s.collections %}
-        {% if c.branch %}<details{% if c.open %} open{% endif %}><summary style="--d: {{ c.depth }}em">{% endif %}
-        <a href="{% url 'web-library' %}?scope=all&collection={{ c.collection.pk }}" style="padding-left: {{ c.depth }}em"
-           class="c {% if collection.pk == c.collection.pk %}on{% endif %}" title="{{ c.collection.name }}">{{ c.collection.name }}</a>
-        {% if c.branch %}</summary>{% endif %}
-        {% for _ in c.closes %}</details>{% endfor %}
-      {% endfor %}
-    {% endfor %}
+    <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q and not collection %}on{% endif %}">{% translate "All documents" %}</a>
+    {# My library → its sources (folder, Zotero, uploads) → their collections; the shared ones likewise. #}
+    <details class="root" open><summary>
+      <a href="{% url 'web-library' %}?scope=mine" class="top c {% if section == 'mine' and not collection and not source_id and not q %}on{% endif %}">{% translate "My library" %}</a></summary>
+      <div class="kids">
+      {% for s in tree %}{% include "library/_tree_source.html" with scope="mine" label=s.source.name %}{% endfor %}
+      </div>
+    </details>
+    {% if shared_tree %}
+    <details class="root" open><summary><span class="top c head">{% translate "Shared in my groups" %}</span></summary>
+      <div class="kids">
+      {% for s in shared_tree %}{% include "library/_tree_source.html" with scope="all" label=s.source.user.get_full_name|default:s.source.user.username|add:" · "|add:s.source.name %}{% endfor %}
+      </div>
+    </details>
+    {% endif %}
   </aside>
   <div class="gutter" data-var="--w-tree" title="{% translate "Drag to resize · double-click to reset" %}"></div>
 

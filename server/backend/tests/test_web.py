@@ -203,7 +203,12 @@ def test_collections_with_sub_collections_fold(data_dir, web, api):
     trilo = Collection.objects.get(name='Trilobites')
     Collection.objects.create(source=trilo.source, parent=trilo, key='agn', name='Agnostida')
     page = as_(alice).get('/library').content.decode()
-    assert '<details><summary style="--d: 0em">' in page and page.count('</details>') == 1
+    assert '<details><summary style="--d: 0em">' in page and page.count('<summary style="--d:') == 1
+    # Sources hang under "My library", each with its kind; collections under their source.
+    tree = page.split('class="tree"')[1].split('</aside>')[0]
+    mine = tree.index('?scope=mine"')
+    assert mine < tree.index(f'?scope=mine&source={trilo.source.pk}') < tree.index(f'collection={trilo.pk}')
+    assert '<span class="kind">' in tree
     agn = Collection.objects.get(name='Agnostida')
     opened = as_(alice).get(f'/library?collection={agn.pk}').content.decode()
     assert '<details open>' in opened                     # the way to the chosen one stays open

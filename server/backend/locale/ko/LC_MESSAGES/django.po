@@ -700,3 +700,12 @@ msgstr "Windows 설치 프로그램 %(v)s (%(mb)s MB)"
 
 msgid "portable zip (%(mb)s MB)"
 msgstr "포터블 zip (%(mb)s MB)"
+
+msgid "folder"
+msgstr "폴더"
+
+msgid "web upload"
+msgstr "웹 업로드"
+
+msgid "Zotero"
+msgstr "Zotero"
