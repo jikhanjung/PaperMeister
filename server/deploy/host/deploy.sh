@@ -3,7 +3,12 @@
 # Installed as /srv/pmserver/bin/deploy.sh. (.guides/web/deployment.md §5, §9)
 #
 #   1. preflight   the image exists here; the server answers now
-#   2. backup      a verified pre-deploy copy, with the running version (keeps 20)
+#   2. backup      a verified pre-deploy copy, with the running version (keeps 20).
+#                  The worker is stopped first: SQLite's online backup starts over
+#                  whenever another connection writes, and a busy worker (figure
+#                  results about once a minute) kept a 3.4 GB copy looping for 10+
+#                  minutes (0.22.2). up -d starts it again; if the backup fails it
+#                  is started again here.
 #   3. deploy      maintenance-deploy.flag up (nginx → 503 page; removed on exit),
 #                  IMAGE_TAG in .env only (nothing else in .env is rewritten), up -d
 #   4. smoke       /healthz: the new version on both roles, the DB answers, no
@@ -23,7 +28,12 @@ docker image inspect "$image" >/dev/null 2>&1 || { echo "deploy: no image $image
 [ "$v" != "$prev" ] || echo "deploy: $v is already the configured version — restarting it"
 echo "deploy: $prev -> $v  (now: $(health | cut -c1-120))"
 
-bin/backup_hourly.sh --kind pre_deploy --note "before-$v" || { echo "deploy: pre-deploy backup FAILED — not deploying" >&2; exit 1; }
+docker compose stop worker    # finishes its current pass (stop_grace_period 30s)
+if ! bin/backup_hourly.sh --kind pre_deploy --note "before-$v"; then
+    echo "deploy: pre-deploy backup FAILED — not deploying" >&2
+    docker compose start worker
+    exit 1
+fi
 
 # While the containers change, nginx shows the maintenance page (503) instead of a bare 502.
 # Only this short flag is ours; maintenance.flag (planned, by hand) is left alone.

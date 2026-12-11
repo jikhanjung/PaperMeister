@@ -257,7 +257,7 @@ mkdir -p /data/pmserver/logs
 ### 배포 — `bin/deploy.sh X.Y.Z`
 
 1. 이미지가 이 호스트에 있는지 본다(`build.sh`가 만든다).
-2. 지금 버전으로 **배포 전 사본**을 뜬다(`backup/pre_deploy/`, 20개). 실패하면 배포하지 않는다.
+2. worker를 멈추고(지금 패스를 마친다) 지금 버전으로 **배포 전 사본**을 뜬다(`backup/pre_deploy/`, 20개). worker가 쓰는 동안에는 SQLite 온라인 백업이 쓸 때마다 처음부터 다시 시작해 끝나지 않는다(0.22.2 배포 때 10분 넘게 돌았다). 실패하면 worker를 다시 켜고 배포하지 않는다. 성공하면 3의 `up -d`가 새 버전으로 켠다.
 3. `.env`의 `IMAGE_TAG`만 고치고(다른 줄은 건드리지 않는다) `docker compose up -d`.
 4. smoke: 90초 안에 `/healthz`가 새 버전(web·worker 둘 다), DB ok, 무결성 깃발 없음이어야 한다. 아니면 되돌릴 명령을 알려 주고 실패로 끝난다.
 
