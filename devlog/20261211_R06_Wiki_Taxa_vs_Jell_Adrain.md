@@ -97,6 +97,54 @@ error (18 synonym lines of the form "X or Y", "X (=Z)"); Adrain 2011's "Includes
 applied (about 27 pairs; 71 genera in profile 1: Saukiidae 32, Pagodiidae 19, Pilekiidae 17,
 Bohemillidae 2, Scutelluidae 1). Fixes and a re-release are with the user there.
 
+## Phalagnostus vs Phaldagnostus (literature check, same day)
+
+The deciding entries were read from page images rendered from the PDFs, not from OCR text.
+
+**They are two different genera, and both names are correct.**
+
+- *Phalagnostus* Howell, 1955 (J. Paleont. 29: 925; heading seen in the image, doc 7142 p.2).
+  - Type species *Battus nudus* Beyrich, 1845; Jince Fm, Czech Republic; Middle Cambrian.
+  - J&A p.94 places it in Agnostidae (image, doc 4183). Pratt 1992 erected Phalagnostidae for it.
+  - Senior synonym of *Phalacromina* Kobayashi, 1962 (J&A p.94; Treatise 1997, doc 2113 p.50).
+- *Phaldagnostus* Ivshin in Khalfin, 1960.
+  - Type species *P. orbiformis*; Kulbich Fm, Kazakhstan; Upper Cambrian.
+  - J&A p.95 places it in Agnostina, family uncertain (image, doc 4183).
+  - Treatise 1997 (doc 2113 p.50): "type specimen has never been satisfactorily illustrated …
+    does not permit distinction between this and other effaced genera".
+
+**What is disputed is whether *Peratagnostus* Öpik, 1967 is a synonym of *Phaldagnostus*.**
+
+- J&A p.93 (image, all three copies): "j.s.s. of Phaldagnostus, fide SHERGOLD, 1982".
+- J&A p.78 (image): *Monaxagnostus* is a "j.s.s. of Peratagnostus (=Phaldagnostus), fide PENG &
+  ROBISON, 2000". This says the same thing as p.93; it is not a reverse synonymy, as I first read it.
+- J&A p.151 (image): the family list has "Peratagnostus (=Monaxagnostus), Phaldagnostus" as two
+  separate genera. J&A is inconsistent with itself here.
+- Treatise 1997 (Shergold & Laurie, later than Shergold 1982): *Peratagnostus* is a valid genus
+  in Spinagnostidae (doc 2113 p.27), and *Phaldagnostus* is unrecognisable (p.50).
+- Shergold 1982 and Peng & Robison 2000 are not in the library.
+  - Rushton (doc 1233 p.11) and Pratt 1992 (doc 10776 p.12) report Shergold's argument.
+  - Pratt still uses *Peratagnostus*.
+- Every later paper in the library uses *Peratagnostus*: Paterson & Laurie 2004, Choi et al.
+  2004 and Choi et al. 2016.
+- Robison 1994 (doc 7732 p.42) calls *Peratagnostus* and *Phalagnostus* (with an l, not
+  *Phaldagnostus*) "closely related"; this is not a synonymy.
+
+**Errors found on the way:**
+
+| Where | What the text says | What is printed | Kind of error |
+|---|---|---|---|
+| doc 5065 p.93 | OCR "Phalagnostus" | "Phaldagnostus" | OCR |
+| Treatise 1959, doc 3903 p.201 | OCR "Phalagnostus HOWELL, 1935" | "1955" | OCR |
+| Rudolph 1994, doc 1690 p.150 | "Phalagnostus HOWELL 1935" | the same | the author's own error |
+
+Lu & Lin 1989 (doc 3994 p.100) gives "Phalagnostus Whitehouse, 1936". This is probably the
+authors' error; it was not checked against the image.
+
+**The wiki is left as it is.** The *Peratagnostus* species pages say "J&A list the genus as a
+j.s.s. of *Phaldagnostus* following Shergold 1982; later papers use *Peratagnostus*", which
+matches all of the above. A line on the Treatise 1997 treatment could be added.
+
 ## Not done
 
 - Non-trilobite taxon pages (about 50: brachiopods, molluscs, conodonts …) were not checked.
