@@ -30,8 +30,8 @@ of Jell & Adrain 2002 (J&A) or Adrain 2011.
 | Basiliella | Bailiella facts moved out to a new page **Bailiella** | Kobayashi 1960 pp.46–47 is about *Bailiella* Matthew, 1885 (Conocoryphidae, J&A p.16), not *Basiliella* Kobayashi, 1934 (Asaphidae, J&A p.17) |
 | Baijiella ulrichi → **Bailiella ulrichi** | moved, spelling fixed | OCR misreading; Kobayashi 1960 p.47 and J&A p.121 print *Bailiella ulrichi* |
 | Cyclorenzella rotundata → **Jiulongshania rotundata** | moved, overview retold in order of revision | Park et al. 2008 p.12 transfer the species; *Cyclolorenzella* is the genus spelling (J&A p.32) |
-| Quadraticcephalus (genus page holding fauna facts) | merged into **topics/Quadraticcephalus fauna** | a fauna is a topic (AGENTS.md) |
-| topics/Quadraticephalus fauna, Quadraticephalus elongatus | renamed to *Quadraticcephalus* | Sun 1924 p.63 (original) and J&A p.107 spell it *Quadraticcephalus*; the single-c form is a later spelling, kept as alias |
+| Quadraticcephalus (genus page holding fauna facts) | merged into **topics/Quadraticephalus fauna** | a fauna is a topic (AGENTS.md) |
+| Quadraticcephalus coreanicus → **Quadraticephalus coreanicus** | moved (after the correction below) | "cc" is an OCR misreading (J&A copy doc 10806 p.107 prints *Quadraticephalus*) |
 | Erixonium → **Erixanium** | moved | J&A p.44; Lee & Choi 1995 print *Erixanium* in most places |
 | Charchaquia → **Charchaqia** | moved | J&A p.27 |
 | Grönwallia → **Groenwallia** | moved | J&A p.50 |
@@ -63,22 +63,39 @@ asaphoides** (Lee & Choi 1996 p.12).
 Genus pages that are junior synonyms were kept (with the status), not merged into the senior
 genus: subjective synonymy is an opinion, and several are disputed in the library.
 
+## Correction the same day (from the trilobase session)
+
+The J&A copy cited (doc 5065) has OCR misreadings, and two changes were built on them:
+
+- **Quadraticephalus.** Doc 5065 reads "Quadraticcephalus", and so do the scans of Sun 1924 and
+  Kobayashi 1960 — but in the same scans the capitalised headings read "QUADRATICEPHALUS", and
+  copy doc 10806 p.107 reads "Quadraticephalus SUN, 1924". The double c is an OCR artefact.
+  The pages first moved to the cc spelling were moved back (topics/Quadraticephalus fauna,
+  taxa/Quadraticephalus elongatus), Quadraticcephalus coreanicus was moved to the single c,
+  and the cc form stays only as an alias so OCR text still finds the page.
+- **Peratagnostus** is a junior synonym of *Phaldagnostus* (copies doc 10806 and 4183, p.93),
+  not *Phalagnostus*. Fixed on both species pages.
+
+Every other J&A entry cited was checked against copy doc 10806 (and 4183 where 10806 has no
+entry): they agree. Lesson: check a name against a second copy or the capitalised heading
+before acting on one OCR reading.
+
 ## Where the first (SCODA-only) review was wrong
 
-- *Quadraticcephalus* is not a misspelling — it is the original; the fix went the other way.
+- *Quadraticephalus*: SCODA's spelling was right; it was the OCR that was wrong (above).
 - Platysaukia's Dikelocephalidae is Adrain 2011's placement, not an error.
 - Wutingaspis and Yosimuraspis: older families that Adrain 2011 still recognises — a difference
   of placement, not an error.
 - Anomocare 1878 is Kobayashi's own heading, not a misreading.
 
-## SCODA (trilobita 0.3.5) — to report
+## SCODA (trilobita 0.3.5) — reported to the trilobase session
 
-- *Quadraticephalus* is in the list as valid with the single-c spelling; J&A p.107 list
-  *Quadraticcephalus* as a junior synonym of *Changia*.
-- *Peratagnostus* is a synonym of *Phaldagnostus* in SCODA; J&A p.93 say *Phalagnostus*.
-- *Innitagnostus*: synonym of *Agnostus* with the type empty; J&A p.58 say "Agnostus or
-  Micragnostus, fide Peng & Robison 2000".
-- Profile 1 keeps Saukiidae although Adrain 2011 (note 39) includes it in Dikelocephalidae.
+Its answer: *Quadraticephalus* spelling right but is_valid wrong (it has a SYNONYM_OF Changia
+assertion; 97 genera have the same contradiction, is_valid copied from the old DB);
+*Peratagnostus* → *Phaldagnostus* right (our OCR was wrong); *Innitagnostus* a real parsing
+error (18 synonym lines of the form "X or Y", "X (=Z)"); Adrain 2011's "Includes …" notes not
+applied (about 27 pairs; 71 genera in profile 1: Saukiidae 32, Pagodiidae 19, Pilekiidae 17,
+Bohemillidae 2, Scutelluidae 1). Fixes and a re-release are with the user there.
 
 ## Not done
 
