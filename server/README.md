@@ -174,6 +174,7 @@ streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE �
   켜면 두 가지가 붙는다. ① 우리 MCP의 `scoda_genus(name)` — SCODA에는 이름으로 찾는 질의가 없고 `genera_list`(trilobita
   5,155속, 900 KB)는 모델 맥락에 안 들어가므로, 웹이 그 목록과 `assertion_list`를 패키지 버전마다 한 번 읽어 메모리에 두고
   이름 하나에 J&A 원문 줄·출처별 주장·하위 동물이명·프로필별 위치를 한 번에 돌려준다(`assistant/scoda.py`, 근접 철자 제안 포함).
+  이름 찾기는 SCODA의 `search_taxa`(engine 0.3.14)가 한다 — 전에는 `genera_list` 전체를 메모리에 들고 있었다.
   예산에 센다. ② 모델 CLI에 SCODA 서버 자체(`mcp__scoda`, 읽기 전용)도 넘겨 나머지 질의(`taxon_children`, `family_genera` …)를
   쓰게 한다 — 이쪽 호출은 예산에 안 들어가고 질문 시간 한도만 걸린다. 지침은 `assistant/scoda_prompt.md`(켜졌을 때만 붙는다).
   `trilobita` 말고 Treatise 패키지 10개도 찾을 수 있다(engine 0.3.13부터). 그쪽 SYNONYM_OF는 한때 상위명→하위명으로 거꾸로 들어가

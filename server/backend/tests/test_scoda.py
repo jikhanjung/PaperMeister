@@ -10,36 +10,46 @@ from .test_chat import fake_cli, on_path  # noqa: F401 — fixture
 
 GENERA = [
     {'id': 1, 'name': 'Peratagnostus', 'author': 'OPIK', 'year': '1967', 'family': None,
-     'temporal_code': None, 'is_valid': 0, 'location': None},
+     'temporal_code': None, 'is_valid': 0, 'synonym_of': [{'id': 2, 'name': 'Phaldagnostus'}], 'synonyms': []},
     {'id': 2, 'name': 'Phaldagnostus', 'author': 'IVSHIN in KHALFIN', 'year': '1960', 'family': None,
-     'temporal_code': 'UCAM', 'is_valid': 1, 'location': 'Kazakhstan'},
+     'temporal_code': 'UCAM', 'is_valid': 1, 'synonym_of': [],
+     'synonyms': [{'id': 1, 'name': 'Peratagnostus', 'synonym_type': 'j.s.s.'}]},
     {'id': 3, 'name': 'Groenwallia', 'author': 'X', 'year': '1900', 'family': 'F', 'temporal_code': '',
-     'is_valid': 1, 'location': ''},
+     'is_valid': 1, 'synonym_of': [], 'synonyms': []},
 ]
 ASSERTIONS = [
-    {'predicate': 'SYNONYM_OF', 'subject_name': 'Peratagnostus', 'object_name': 'Phaldagnostus',
-     'ref_authors': 'JELL, P.A. & ADRAIN, J.M.', 'ref_year': 2002, 'assertion_status': 'asserted'},
-    {'predicate': 'PLACED_IN', 'subject_name': 'Peratagnostus', 'object_name': 'Spinagnostinae',
+    {'predicate': 'SYNONYM_OF', 'object_name': 'Phaldagnostus', 'synonym_type': 'j.s.s.',
+     'ref_authors': 'JELL, P.A. & ADRAIN, J.M.', 'ref_year': 2002, 'assertion_status': 'asserted',
+     'notes': 'j.s.s., fide SHERGOLD, 1982'},
+    {'predicate': 'PLACED_IN', 'object_name': 'Spinagnostinae',
      'ref_authors': 'SHERGOLD, J.H.', 'ref_year': 1997, 'assertion_status': 'asserted'},
 ]
+
+
+def _search(name, match):
+    """search_taxa as the engine answers it, near enough: names folded, Grönwallia → Groenwallia."""
+    fold = name.lower().replace('ö', 'oe')
+    if match == 'prefix':
+        return [g for g in GENERA if g['name'].lower().startswith(fold)]
+    return [g for g in GENERA if g['name'].lower() == fold]
 
 
 @pytest.fixture
 def fake_scoda(settings, monkeypatch):
     settings.SCODA_URL = 'http://scoda.test/mcp'
-    scoda._cache.clear()
+    scoda._profiles.clear()
     calls = []
 
     def rpc(tool, arguments):
-        calls.append((tool, arguments.get('query_name')))
-        if tool == 'get_metadata':
-            return {'version': '0.3.6'}
+        calls.append((tool, arguments.get('query_name') or arguments.get('match')))
+        if tool == 'search_taxa':
+            return {'results': _search(arguments['name'], arguments['match'])}
         q, params = arguments['query_name'], arguments.get('params') or {}
         rows = {
-            'genera_list': GENERA, 'assertion_list': ASSERTIONS,
             'profile_list': [{'id': 1, 'name': 'Jell & Adrain 2002 + Adrain 2011'}, {'id': 3, 'name': 'treatise1997'}],
-            'taxon_detail': [{'type_species': 'nobilis', 'formation': None,
+            'taxon_detail': [{'type_species': 'nobilis', 'formation': None, 'location': 'Australia',
                               'raw_entry': 'Peratagnostus OPIK, 1967 [nobilis] … [j.s.s. of Phaldagnostus, fide SHERGOLD, 1982].'}],
+            'taxon_assertions': ASSERTIONS if params.get('taxon_id') == 1 else [],
             'genus_synonyms': [{'synonym_type': 'j.s.s.', 'senior_name': 'Phaldagnostus',
                                 'fide_author': 'JELL, P.A. & ADRAIN, J.M.', 'fide_year': '2002',
                                 'notes': 'j.s.s., fide SHERGOLD, 1982'}] if params.get('taxon_id') == 1 else [],
@@ -54,14 +64,16 @@ def fake_scoda(settings, monkeypatch):
 def test_a_genus_by_name_with_its_sources_and_profiles(fake_scoda):
     out = scoda.genus('peratagnostus')
     m, = out['matches']
-    assert out['version'] == '0.3.6' and m['taxon_id'] == 1 and m['valid'] is False
+    assert m['taxon_id'] == 1 and m['valid'] is False and m['location'] == 'Australia'
     assert m['entry'].startswith('Peratagnostus OPIK, 1967')
     assert m['synonyms'] == ['j.s.s. of Phaldagnostus — JELL, P.A. & ADRAIN, J.M., 2002 (j.s.s., fide SHERGOLD, 1982)']
     assert 'PLACED_IN Spinagnostinae — SHERGOLD, J.H. 1997' in m['assertions']
+    assert ('SYNONYM_OF Phaldagnostus (j.s.s.) — JELL, P.A. & ADRAIN, J.M. 2002 [j.s.s., fide SHERGOLD, 1982]'
+            in m['assertions'])
     assert m['placement'] == {'Jell & Adrain 2002 + Adrain 2011': 'Class Trilobita > Family UNCERTAIN',
                               'treatise1997': 'Class Trilobita > Family Spinagnostidae'}
     # The senior name lists its junior synonyms.
-    assert scoda.genus('Phaldagnostus')['matches'][0]['junior_synonyms'] == ['Peratagnostus — JELL, P.A. & ADRAIN, J.M. 2002']
+    assert scoda.genus('Phaldagnostus')['matches'][0]['junior_synonyms'] == ['Peratagnostus (j.s.s.)']
 
 
 def test_accents_and_close_spellings(fake_scoda):
@@ -70,10 +82,10 @@ def test_accents_and_close_spellings(fake_scoda):
     assert out['matches'] == [] and 'Phaldagnostus' in out['close']
 
 
-def test_the_lists_are_read_once_per_version(fake_scoda):
+def test_the_profiles_are_read_once(fake_scoda):
     scoda.genus('Peratagnostus')
     scoda.genus('Phaldagnostus')
-    assert [c for c in fake_scoda if c[1] == 'genera_list'] == [('execute_named_query', 'genera_list')]
+    assert [c for c in fake_scoda if c[1] == 'profile_list'] == [('execute_named_query', 'profile_list')]
 
 
 def test_the_tool_is_offered_only_when_scoda_is_set_up(settings, fake_scoda):
@@ -150,4 +162,4 @@ def test_a_query_a_package_lacks_is_left_out(fake_scoda, monkeypatch):
         return real(tool, arguments)
     monkeypatch.setattr(scoda, '_rpc', rpc)
     m, = scoda.genus('Peratagnostus', 'brachiopoda')['matches']
-    assert m['synonyms'] == [] and 'SYNONYM_OF Phaldagnostus — JELL, P.A. & ADRAIN, J.M. 2002' in m['assertions']
+    assert m['synonyms'] == [] and any(a.startswith('SYNONYM_OF Phaldagnostus') for a in m['assertions'])

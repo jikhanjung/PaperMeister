@@ -1,15 +1,12 @@
 """SCODA (trilobase's systematics) for the assistant: one lookup by genus name.
 
 SCODA's MCP server (settings.SCODA_URL; trilobase's packages, engine scoda-engine)
-answers named queries by taxon id, but has no lookup by name: the one way in is
-`genera_list`, every genus at once (trilobita: 5,155 rows, 900 KB), which does not fit
-in a model's context. So this module reads that list and `assertion_list` (every
-placement and synonymy with its source, 8,383 rows) once per package version, keeps
-them in memory, and answers a name with the genus, what each source says of it, and its
-place in each classification profile — one tool call (`scoda_genus`).
+finds a name with `search_taxa` (engine 0.3.14: case, accents and umlaut spellings
+folded) and answers named queries by taxon id. `genus` puts those together: the genus,
+what each source asserts of it, its synonyms both ways, and its place in each
+classification profile — one tool call (`scoda_genus`) instead of five.
 
 The model CLI may also get SCODA's own server for the other queries (runner.py).
-When SCODA gains a name query of its own, `_genera` can use it.
 """
 from __future__ import annotations
 
@@ -17,17 +14,18 @@ import difflib
 import json
 import threading
 import time
-import unicodedata
 
 import requests
 from django.conf import settings
 
-#: How long a package's lists are trusted before its version is checked again.
+#: How long a package's profile list is kept.
 CHECK_SECONDS = 600
 TIMEOUT = 30
+#: How much of a missing name is searched for close spellings.
+CLOSE_PREFIX = 3
 
 _lock = threading.Lock()
-_cache: dict[str, dict] = {}     # package → {'version', 'checked', 'genera', 'by_key', 'assertions', 'profiles'}
+_profiles: dict[str, tuple[float, list[dict]]] = {}     # package → (when read, profiles)
 
 
 class ScodaError(Exception):
@@ -62,52 +60,23 @@ def query(package: str, name: str, params: dict | None = None) -> list[dict]:
     return _rpc('execute_named_query', {'package': package, 'query_name': name, 'params': params or {}})['rows']
 
 
-def key(name: str) -> str:
-    """A name as compared: case, accents and spaces aside."""
-    folded = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()
-    return ''.join(folded.lower().split())
+def search(name: str, package: str, match: str = 'exact', limit: int = 5) -> list[dict]:
+    return _rpc('search_taxa', {'name': name, 'package': package, 'rank': 'Genus',
+                                'match': match, 'limit': limit}).get('results', [])
 
 
-_UMLAUT = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue'})
-
-
-def keys(name: str) -> list[str]:
-    """The keys a name may be listed under: an umlaut dropped (Grönwallia → Gronwallia) or
-    written out, as the Code has it for older German names (→ Groenwallia)."""
-    return list(dict.fromkeys((key(name), key(name.translate(_UMLAUT)))))
-
-
-def _load(package: str) -> dict:
-    version = _rpc('get_metadata', {'package': package}).get('version', '')
-    genera = query(package, 'genera_list')
-    by_key: dict[str, list[dict]] = {}
-    for g in genera:
-        by_key.setdefault(key(g['name']), []).append(g)
-    try:
-        assertions = query(package, 'assertion_list')
-    except ScodaError:
-        assertions = []
-    try:
-        profiles = [{'id': p['id'], 'name': p['name']} for p in query(package, 'profile_list')]
-    except ScodaError:
-        profiles = []
-    return {'version': version, 'checked': time.monotonic(), 'genera': genera, 'by_key': by_key,
-            'assertions': assertions, 'profiles': profiles}
-
-
-def _package(package: str) -> dict:
-    """The package's lists, read again when its version has changed."""
+def profiles(package: str) -> list[dict]:
     with _lock:
-        held = _cache.get(package)
-        if held and time.monotonic() - held['checked'] < CHECK_SECONDS:
-            return held
-        if held:
-            version = _rpc('get_metadata', {'package': package}).get('version', '')
-            if version == held['version']:
-                held['checked'] = time.monotonic()
-                return held
-        _cache[package] = _load(package)
-        return _cache[package]
+        held = _profiles.get(package)
+        if held and time.monotonic() - held[0] < CHECK_SECONDS:
+            return held[1]
+    try:
+        rows = [{'id': p['id'], 'name': p['name']} for p in query(package, 'profile_list')]
+    except ScodaError:
+        rows = []
+    with _lock:
+        _profiles[package] = (time.monotonic(), rows)
+    return rows
 
 
 def _placement(package: str, taxon_id: int, profiles: list[dict]) -> dict:
@@ -135,37 +104,37 @@ def _source(a: dict) -> str:
 
 
 def genus(name: str, package: str = 'trilobita') -> dict:
-    """A genus by name: its entry, what each source asserts of it, its junior synonyms, and its
-    place in each profile; close spellings when there is no such name."""
+    """A genus by name: its entry, what each source asserts of it, its synonyms both ways, and
+    its place in each profile; close spellings when there is no such name."""
     if not enabled():
         raise ScodaError('SCODA is not set up on this server')
-    held = _package(package)
-    found = [g for k in keys(name) for g in held['by_key'].get(k, [])]
-    out: dict = {'package': package, 'version': held['version'],
-                 'profiles': [p['name'] for p in held['profiles']], 'matches': []}
+    found = search(name, package)
+    held = profiles(package)
+    out: dict = {'package': package, 'profiles': [p['name'] for p in held], 'matches': []}
     for g in found[:3]:
-        first = held['profiles'][0]['id'] if held['profiles'] else 1
+        first = held[0]['id'] if held else 1
         detail = (_optional(package, 'taxon_detail', {'taxon_id': g['id'], 'profile_id': first}) or [{}])[0]
-        mine = [a for a in held['assertions'] if key(a.get('subject_name') or '') == key(g['name'])]
-        juniors = [a for a in held['assertions'] if a.get('predicate') == 'SYNONYM_OF'
-                   and key(a.get('object_name') or '') == key(g['name'])]
+        mine = _optional(package, 'taxon_assertions', {'taxon_id': g['id']})
         out['matches'].append({
             'taxon_id': g['id'], 'name': g['name'], 'author': g.get('author'), 'year': g.get('year'),
             'valid': bool(g.get('is_valid')), 'family': g.get('family'), 'age': g.get('temporal_code'),
             'type_species': detail.get('type_species'), 'formation': detail.get('formation'),
-            'location': g.get('location'),
+            'location': detail.get('location'),
             'entry': detail.get('raw_entry'),     # the source's own line (Jell & Adrain 2002)
-            # Only trilobita has genus_synonyms; elsewhere the SYNONYM_OF assertions say it.
+            # Only trilobita has genus_synonyms (with its fide); elsewhere the assertions say it.
             'synonyms': [_synonym(r) for r in _optional(package, 'genus_synonyms', {'taxon_id': g['id']})],
-            'assertions': [f"{a['predicate']} {a.get('object_name')} — {_source(a)}"
+            'assertions': [f"{a['predicate']} {a.get('object_name')}"
+                           + (f" ({a['synonym_type']})" if a.get('synonym_type') else '') + f' — {_source(a)}'
                            + ('' if a.get('assertion_status') in (None, 'asserted') else f" ({a['assertion_status']})")
+                           + (f" [{a['notes']}]" if a.get('notes') else '')
                            for a in mine],
-            'junior_synonyms': [f"{a.get('subject_name')} — {_source(a)}" for a in juniors],
-            'placement': _placement(package, g['id'], held['profiles']),
+            'junior_synonyms': [s['name'] + (f" ({s['synonym_type']})" if s.get('synonym_type') else '')
+                                for s in g.get('synonyms') or []],
+            'placement': _placement(package, g['id'], held),
         })
     if not found:
-        names = [g['name'] for g in held['genera']]
-        out['close'] = difflib.get_close_matches(name, names, n=8, cutoff=0.75)
+        near = search(name[:CLOSE_PREFIX], package, match='prefix', limit=200)
+        out['close'] = difflib.get_close_matches(name, [g['name'] for g in near], n=8, cutoff=0.75)
     return out
 
 

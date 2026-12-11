@@ -34,6 +34,7 @@ TOOL_LABELS = {
     'scoda.execute_named_query': (gettext_lazy('SCODA query'), 'query_name'),
     'scoda.list_available_queries': (gettext_lazy('SCODA queries'), 'package'),
     'scoda.list_packages': (gettext_lazy('SCODA packages'), ''),
+    'scoda.search_taxa': (gettext_lazy('Search SCODA'), 'name'),
 }
 
 # The page script's words, handed over as JSON ({n}-style slots, filled in the script).

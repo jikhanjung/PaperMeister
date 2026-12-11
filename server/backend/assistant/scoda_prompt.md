@@ -12,7 +12,9 @@ SCODA — the lab's systematics database
   every assertion with its source, junior synonyms, and the place in each profile. Start there. The
   `scoda` server's own tools (`execute_named_query` with `package: "trilobita"`, ids from
   `scoda_genus`) answer the rest: `taxon_children`, `family_genera`, `genus_bibliography`,
-  `genus_locations`, `genus_formations`, `profile_list`. Never call `genera_list`,
+  `genus_locations`, `genus_formations`, `profile_list`. To find a name you do not know the package
+  of, or by part of it, use the `scoda` server's `search_taxa` (`name`, optional `package`, `rank`,
+  `match`: exact/prefix/contains); leave out `package` to search them all. Never call `genera_list`,
   `assertion_list` or `taxonomy_tree` without need: they return thousands of rows.
 - SCODA is a compilation, and its text was parsed from the sources: treat it as a guide to the
   literature, not as the last word. Check what matters against the papers themselves (Jell & Adrain

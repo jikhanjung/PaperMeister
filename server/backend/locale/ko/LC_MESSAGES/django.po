@@ -916,3 +916,6 @@ msgstr "SCODA 질의 목록"
 
 msgid "SCODA packages"
 msgstr "SCODA 패키지"
+
+msgid "Search SCODA"
+msgstr "SCODA 검색"
