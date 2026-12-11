@@ -169,6 +169,14 @@ streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE �
 - 테스트 단계의 결정이다: 구독 로그인 하나를 여럿이 쓴다. 정식 운영은 API 키(사용자별 사용량·상한)로 옮긴다(P01 결정 절).
 - 환경 변수: `PMSERVER_ASSISTANT_BACKENDS`(기본 `claude,codex`), `PMSERVER_ASSISTANT_CLAUDE_MODEL`(기본 `opus`),
   `PMSERVER_ASSISTANT_CODEX_MODEL`(기본 비움 = Codex 기본), `PMSERVER_ASSISTANT_MCP_URL`.
+- **SCODA**(trilobase의 계통분류 DB, `PMSERVER_SCODA_URL`, 비우면 꺼짐): paleoserver에서는 `.env`에
+  `PMSERVER_SCODA_URL=http://172.16.116.98:8080/mcp`(컨테이너 안에서는 `127.0.0.1`도 `host.docker.internal`도 안 된다).
+  켜면 두 가지가 붙는다. ① 우리 MCP의 `scoda_genus(name)` — SCODA에는 이름으로 찾는 질의가 없고 `genera_list`(trilobita
+  5,155속, 900 KB)는 모델 맥락에 안 들어가므로, 웹이 그 목록과 `assertion_list`를 패키지 버전마다 한 번 읽어 메모리에 두고
+  이름 하나에 J&A 원문 줄·출처별 주장·하위 동물이명·프로필별 위치를 한 번에 돌려준다(`assistant/scoda.py`, 근접 철자 제안 포함).
+  예산에 센다. ② 모델 CLI에 SCODA 서버 자체(`mcp__scoda`, 읽기 전용)도 넘겨 나머지 질의(`taxon_children`, `family_genera` …)를
+  쓰게 한다 — 이쪽 호출은 예산에 안 들어가고 질문 시간 한도만 걸린다. 지침은 `assistant/scoda_prompt.md`(켜졌을 때만 붙는다).
+  2026-12-11 현재 쓸 수 있는 패키지는 `trilobita`뿐이다(다른 10개는 `list_available_queries`가 오류).
 
 ## 웹 화면 (S4)
 

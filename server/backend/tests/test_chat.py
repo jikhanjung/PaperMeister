@@ -50,7 +50,7 @@ def test_the_page_lists_conversations_and_turns(client, users):
 
 
 def fake_run(answer='', fail=None, tools=()):
-    def run(backend, question, history, *, user, turn_id, mcp_url, model, timeout, on_tool, stop):
+    def run(backend, question, history, *, user, turn_id, mcp_url, model, timeout, on_tool, stop, scoda_url=''):
         for name, args in tools:
             on_tool(name, args)
         if fail:

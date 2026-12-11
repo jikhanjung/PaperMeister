@@ -29,6 +29,11 @@ TOOL_LABELS = {
     'get_figure': (gettext_lazy('Open figure'), 'figure_id'), 'references': (gettext_lazy('References'), 'doc_id'),
     'cited_by': (gettext_lazy('Cited by'), 'doc_id'), 'list_collections': (gettext_lazy('List collections'), 'under'),
     'wiki_search': (gettext_lazy('Search the wiki'), 'query'), 'wiki_read': (gettext_lazy('Read wiki page'), 'page'),
+    # SCODA: our lookup, and its own server's tools (runner.tool_name: `scoda.<tool>`).
+    'scoda_genus': (gettext_lazy('Look up in SCODA'), 'name'),
+    'scoda.execute_named_query': (gettext_lazy('SCODA query'), 'query_name'),
+    'scoda.list_available_queries': (gettext_lazy('SCODA queries'), 'package'),
+    'scoda.list_packages': (gettext_lazy('SCODA packages'), ''),
 }
 
 # The page script's words, handed over as JSON ({n}-style slots, filled in the script).

@@ -10,6 +10,11 @@ Each reaches the tools at settings.ASSISTANT_MCP_URL as the asking user, with th
 turn's id in `X-PM-Turn`: the MCP endpoint counts the turn's calls and refuses past
 the budget, so a runaway model is stopped the same way under either CLI.
 
+With `scoda_url` (settings.ASSISTANT_SCODA_URL) the CLI also gets SCODA's read-only MCP
+server (trilobase's systematics: Jell & Adrain 2002 + Adrain 2011, the Treatises). Its
+calls are not counted against the budget (another server); the turn's time limit still
+stops a runaway. A SCODA tool reaches `on_tool` as `scoda.<tool>`.
+
 `run()` streams what the CLI prints: `on_tool(name, arguments)` for each tool call as
 it starts, and returns the answer. A timeout or `stop()` returning true kills the CLI.
 The same flags as server/askpapers (the stage 1 runner), where they were tested.
@@ -32,8 +37,17 @@ from django.utils.translation import gettext_noop
 SYSTEM = (Path(__file__).parent / 'system_prompt.md').read_text(encoding='utf-8')
 WEB_NOTE = ('\nYou answer in a web chat that renders Markdown. Earlier turns of the conversation, if any, come '
             'before the question; use them for context, but search again rather than trust an earlier answer '
-            'for a new fact. Use only the papermeister tools; do not run shell commands.\n')
+            'for a new fact. Use only the MCP tools you are given; do not run shell commands.\n')
 TOOL_PREFIX = 'mcp__papermeister__'
+SCODA_PREFIX = 'mcp__scoda__'
+SCODA_NOTE = (Path(__file__).parent / 'scoda_prompt.md').read_text(encoding='utf-8')
+
+
+def tool_name(name: str) -> str:
+    """A Claude tool name as the page knows it: ours bare, SCODA's as `scoda.<tool>`."""
+    if name.startswith(SCODA_PREFIX):
+        return 'scoda.' + name.removeprefix(SCODA_PREFIX)
+    return name.removeprefix(TOOL_PREFIX)
 
 # Earlier turns given back to the model: the last few, each answer clipped.
 HISTORY_TURNS = 4
@@ -103,32 +117,38 @@ def _killed(why: list, timeout: float) -> RunError | None:
 def run(backend: str, question: str, history: list[tuple[str, str]], *, user: str, turn_id: int,
         mcp_url: str, model: str = '', timeout: float = 900.0,
         on_tool: Callable[[str, dict], None] = lambda n, a: None,
-        stop: Callable[[], bool] = lambda: False, system: str = '') -> Result:
+        stop: Callable[[], bool] = lambda: False, system: str = '', scoda_url: str = '') -> Result:
     """`system`: the instructions (default: the question-answering assistant's)."""
     prompt = prompt_for(question, history)
     headers = {'X-PM-User': user, 'X-PM-Turn': str(turn_id)}
     system = system or SYSTEM + WEB_NOTE
+    if scoda_url:
+        system += '\n' + SCODA_NOTE
     started = time.monotonic()
     if backend == 'claude':
-        out = _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system)
+        out = _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system, scoda_url)
     elif backend == 'codex':
-        out = _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system)
+        out = _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system, scoda_url)
     else:
         raise RunError(gettext_noop('That model is not available.') + f'\n{backend}')
     out.seconds = time.monotonic() - started
     return out
 
 
-def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> Result:
+def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system, scoda_url='') -> Result:
     exe = shutil.which('claude')
     if not exe:
         raise RunError(gettext_noop('Claude Code is not installed on this server.'))
     with tempfile.TemporaryDirectory(prefix='pm-turn-') as tmp:
         cfg = Path(tmp) / 'mcp.json'
-        cfg.write_text(json.dumps({'mcpServers': {'papermeister': {
-            'type': 'http', 'url': mcp_url, 'headers': headers}}}))
+        servers = {'papermeister': {'type': 'http', 'url': mcp_url, 'headers': headers}}
+        allowed = 'mcp__papermeister'
+        if scoda_url:
+            servers['scoda'] = {'type': 'http', 'url': scoda_url}
+            allowed += ',mcp__scoda'
+        cfg.write_text(json.dumps({'mcpServers': servers}))
         cmd = [exe, '-p', '--mcp-config', str(cfg), '--strict-mcp-config',
-               '--tools', '', '--allowedTools', 'mcp__papermeister',
+               '--tools', '', '--allowedTools', allowed,
                '--append-system-prompt', system,
                '--output-format', 'stream-json', '--verbose', '--no-session-persistence']
         if model:
@@ -148,7 +168,7 @@ def _claude(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> 
             if ev.get('type') == 'assistant':
                 for b in ev.get('message', {}).get('content', []):
                     if b.get('type') == 'tool_use':
-                        on_tool(b.get('name', '').removeprefix(TOOL_PREFIX), b.get('input') or {})
+                        on_tool(tool_name(b.get('name', '')), b.get('input') or {})
             elif ev.get('type') == 'result':
                 result = ev
         err = proc.stderr.read()
@@ -168,7 +188,7 @@ def _toml(v: str) -> str:
     return json.dumps(v)          # a JSON string is a valid TOML basic string
 
 
-def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> Result:
+def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system, scoda_url='') -> Result:
     exe = shutil.which('codex')
     if not exe:
         raise RunError(gettext_noop('Codex is not installed on this server.'))
@@ -183,6 +203,9 @@ def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> R
                # Tools on our own server (read-only, or the wiki's own checked writes): run them
                # without asking (approval_policy=never alone makes exec decline every MCP call).
                '-c', 'mcp_servers.papermeister.default_tools_approval_mode="approve"']
+        if scoda_url:     # SCODA's server is read-only
+            cmd += ['-c', f'mcp_servers.scoda.url={_toml(scoda_url)}',
+                    '-c', 'mcp_servers.scoda.default_tools_approval_mode="approve"']
         if model:
             cmd += ['-m', model]
         proc = subprocess.Popen(cmd + ['-'], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -201,7 +224,8 @@ def _codex(prompt, mcp_url, headers, model, timeout, on_tool, stop, system) -> R
                 continue
             item = ev.get('item') or {}
             if ev.get('type') == 'item.started' and item.get('type') == 'mcp_tool_call':
-                on_tool(item.get('tool', ''), item.get('arguments') or {})
+                tool = item.get('tool', '')
+                on_tool(f'scoda.{tool}' if item.get('server') == 'scoda' else tool, item.get('arguments') or {})
             elif ev.get('type') == 'turn.completed':
                 usage = ev.get('usage') or usage
             elif ev.get('type') in ('error', 'turn.failed'):

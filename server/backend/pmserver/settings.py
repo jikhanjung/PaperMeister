@@ -240,6 +240,9 @@ ASSISTANT_TOOL_BUDGET = int(os.environ.get('PMSERVER_ASSISTANT_TOOL_BUDGET', '12
 #: A wiki chat turn (devlog 20261210_P02) reads and changes many pages: a bigger budget and more time.
 ASSISTANT_WIKI_TOOL_BUDGET = int(os.environ.get('PMSERVER_ASSISTANT_WIKI_TOOL_BUDGET', '300'))
 ASSISTANT_WIKI_TIMEOUT = float(os.environ.get('PMSERVER_ASSISTANT_WIKI_TIMEOUT', '1800'))
+#: SCODA's MCP server (trilobase's systematics), e.g. http://172.16.116.98:8080/mcp — '' = off.
+#: The web serves the `scoda_genus` tool from it; the assistant hands it to the model CLI too.
+SCODA_URL = os.environ.get('PMSERVER_SCODA_URL', '')
 
 LOGGING = {
     'version': 1,

@@ -19,6 +19,7 @@ services:
     env_file: .env.django
     environment:
       PMSERVER_ROLE: web
+      PMSERVER_SCODA_URL: ${PMSERVER_SCODA_URL:-}      # SCODA's MCP; '' = off (server/README.md)
     volumes:
       - ${PMSERVER_STORAGE:-.}/db:/app/hostdb
       - ${PMSERVER_STORAGE:-.}/data:/app/data
@@ -55,6 +56,7 @@ services:
         required: false
     environment:
       PMSERVER_ROLE: assistant
+      PMSERVER_SCODA_URL: ${PMSERVER_SCODA_URL:-}      # SCODA's MCP; '' = off (server/README.md)
     volumes:
       - ${PMSERVER_STORAGE:-.}/db:/app/hostdb
       - ${PMSERVER_STORAGE:-.}/data:/app/data

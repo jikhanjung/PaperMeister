@@ -487,6 +487,14 @@ def wiki_delete(ctx: Context, page: str, force: bool = False) -> dict:
     return _edited(edit.delete, ctx, page=page, force=bool(force))
 
 
+def scoda_genus(ctx: Context, name: str, package: str = 'trilobita') -> dict:
+    from . import scoda
+    try:
+        return scoda.genus(name, package)
+    except scoda.ScodaError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 # ── the catalogue ───────────────────────────────────────────────────────────
 
 _COLLECTION = {'type': 'integer', 'description': 'Only documents in this collection and those under it '
@@ -572,6 +580,15 @@ TOOLS = {
         'Delete a taxon/formation/locality/topic page. Refused while other pages link to it unless '
         'force is true (their links are then shown as unwritten). Saved at once.'),
         {'page': {'type': 'string'}, 'force': {'type': 'boolean'}}, ['page']),
+    'scoda_genus': (scoda_genus, (
+        'Look a genus up in SCODA, the lab\'s systematics database (package trilobita: every trilobite '
+        'genus in Jell & Adrain 2002, families from Adrain 2011, and the Treatise 1959 and 1997 '
+        'classifications as further profiles). Returns its entry as printed in Jell & Adrain, whether it '
+        'is valid, what each source asserts of it (placement, synonymy, with author and year), its junior '
+        'synonyms, and its place in each profile; close spellings when the name is not there (an OCR '
+        'variant, a misspelling). Genus names only.'),
+        {'name': {'type': 'string', 'description': 'a genus name, e.g. "Peratagnostus"'},
+         'package': {'type': 'string', 'description': 'default trilobita'}}, ['name']),
 }
 
 #: Tools that change the wiki: offered to a wiki chat turn only.
@@ -581,7 +598,13 @@ WIKI_WRITE = ('wiki_write', 'wiki_edit', 'wiki_move', 'wiki_merge', 'wiki_delete
 def catalogue(writes: bool = False) -> list[dict]:
     return [{'name': name, 'description': desc,
              'inputSchema': {'type': 'object', 'properties': props, 'required': required}}
-            for name, (_, desc, props, required) in TOOLS.items() if writes or name not in WIKI_WRITE]
+            for name, (_, desc, props, required) in TOOLS.items()
+            if (writes or name not in WIKI_WRITE) and (name != 'scoda_genus' or _scoda_on())]
+
+
+def _scoda_on() -> bool:
+    from . import scoda
+    return scoda.enabled()
 
 
 def call(ctx: Context, name: str, arguments: dict) -> dict:

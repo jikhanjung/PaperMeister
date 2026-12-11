@@ -56,7 +56,8 @@ def run_turn(turn: Turn, run=runner.run) -> None:
         out = run(turn.backend, turn.question, history_for(turn), user=turn.conversation.user.username,
                   turn_id=turn.pk, mcp_url=settings.ASSISTANT_MCP_URL, model=model,
                   timeout=settings.ASSISTANT_WIKI_TIMEOUT if wiki else settings.ASSISTANT_TIMEOUT,
-                  on_tool=on_tool, stop=stop, **({'system': wiki_system()} if wiki else {}))
+                  on_tool=on_tool, stop=stop, scoda_url=settings.SCODA_URL,
+                  **({'system': wiki_system()} if wiki else {}))
         fields.update(status=Turn.DONE, answer=out.answer, seconds=round(out.seconds, 1),
                       cost_usd=out.cost_usd, usage=out.usage or {})
     except runner.RunError as exc:

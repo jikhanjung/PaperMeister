@@ -904,3 +904,15 @@ msgstr "철자만 다르고 같은 분류군인 페이지들을 찾아서 합쳐
 
 msgid "Wiki chat"
 msgstr "위키 대화"
+
+msgid "Look up in SCODA"
+msgstr "SCODA에서 찾기"
+
+msgid "SCODA query"
+msgstr "SCODA 질의"
+
+msgid "SCODA queries"
+msgstr "SCODA 질의 목록"
+
+msgid "SCODA packages"
+msgstr "SCODA 패키지"
