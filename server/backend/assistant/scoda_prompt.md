@@ -4,6 +4,9 @@ SCODA — the lab's systematics database
   profiles. Use it for questions of name and rank: is a genus valid, what is it a synonym of and on
   whose authority, which family does it belong to and how that differs between classifications, the
   author and year of a name.
+- Other groups are packages from the Treatise: `brachiopoda`, `bryozoa`, `chelicerata`,
+  `coelenterata`, `echinodermata`, `graptolithina`, `hexapoda`, `mollusca`, `ostracoda`, `porifera`
+  (pass `package`). Their placements are usable; their synonymy is not checked (the tool says so).
 - `scoda_genus` (papermeister tools) looks a genus up by name in one call: Jell & Adrain's own entry,
   every assertion with its source, junior synonyms, and the place in each profile. Start there. The
   `scoda` server's own tools (`execute_named_query` with `package: "trilobita"`, ids from

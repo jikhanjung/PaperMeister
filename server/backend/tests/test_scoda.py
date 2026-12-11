@@ -139,3 +139,20 @@ def test_scoda_calls_read_on_the_page():
         assert chat.event_text(ev) == 'SCODA query: family_genera'
         ev = TurnEvent(kind=TurnEvent.TOOL, name='scoda_genus', detail=json.dumps({'name': 'Peratagnostus'}))
         assert chat.event_text(ev) == 'Look up in SCODA: Peratagnostus'
+
+
+def test_a_package_with_unchecked_synonymy_says_so(fake_scoda):
+    assert 'note' not in scoda.genus('Peratagnostus')
+    assert 'not checked' in scoda.genus('Peratagnostus', 'brachiopoda')['note']
+
+
+def test_a_query_a_package_lacks_is_left_out(fake_scoda, monkeypatch):
+    real = scoda._rpc
+
+    def rpc(tool, arguments):
+        if arguments.get('query_name') == 'genus_synonyms':
+            raise scoda.ScodaError("SCODA: Named query 'genus_synonyms' not found.")
+        return real(tool, arguments)
+    monkeypatch.setattr(scoda, '_rpc', rpc)
+    m, = scoda.genus('Peratagnostus', 'brachiopoda')['matches']
+    assert m['synonyms'] == [] and 'SYNONYM_OF Phaldagnostus — JELL, P.A. & ADRAIN, J.M. 2002' in m['assertions']

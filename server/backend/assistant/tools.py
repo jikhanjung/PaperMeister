@@ -588,7 +588,9 @@ TOOLS = {
         'synonyms, and its place in each profile; close spellings when the name is not there (an OCR '
         'variant, a misspelling). Genus names only.'),
         {'name': {'type': 'string', 'description': 'a genus name, e.g. "Peratagnostus"'},
-         'package': {'type': 'string', 'description': 'default trilobita'}}, ['name']),
+         'package': {'type': 'string', 'description': 'default trilobita; also brachiopoda, bryozoa, '
+                     'chelicerata, coelenterata, echinodermata, graptolithina, hexapoda, mollusca, ostracoda, porifera'}},
+        ['name']),
 }
 
 #: Tools that change the wiki: offered to a wiki chat turn only.

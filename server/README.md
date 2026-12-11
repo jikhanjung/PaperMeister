@@ -176,7 +176,8 @@ streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE �
   이름 하나에 J&A 원문 줄·출처별 주장·하위 동물이명·프로필별 위치를 한 번에 돌려준다(`assistant/scoda.py`, 근접 철자 제안 포함).
   예산에 센다. ② 모델 CLI에 SCODA 서버 자체(`mcp__scoda`, 읽기 전용)도 넘겨 나머지 질의(`taxon_children`, `family_genera` …)를
   쓰게 한다 — 이쪽 호출은 예산에 안 들어가고 질문 시간 한도만 걸린다. 지침은 `assistant/scoda_prompt.md`(켜졌을 때만 붙는다).
-  2026-12-11 현재 쓸 수 있는 패키지는 `trilobita`뿐이다(다른 10개는 `list_available_queries`가 오류).
+  `trilobita` 말고 Treatise 패키지 10개도 찾을 수 있다(engine 0.3.13부터). 다만 그쪽 SYNONYM_OF는 상위명→하위명 방향으로 들어가 있고
+  하위명이 유효 속으로 올라 있어서(2026-12-11), 도구가 그 패키지 답에 "동물이명 미검증" 메모를 붙인다(`scoda.CHECKED`).
 
 ## 웹 화면 (S4)
 
