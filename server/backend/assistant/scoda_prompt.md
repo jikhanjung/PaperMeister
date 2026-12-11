@@ -6,7 +6,8 @@ SCODA — the lab's systematics database
   author and year of a name.
 - Other groups are packages from the Treatise: `brachiopoda`, `bryozoa`, `chelicerata`,
   `coelenterata`, `echinodermata`, `graptolithina`, `hexapoda`, `mollusca`, `ostracoda`, `porifera`
-  (pass `package`). Their placements are usable; their synonymy is not checked (the tool says so).
+  (pass `package`). Some of them (bryozoa, chelicerata, coelenterata, echinodermata, hexapoda,
+  ostracoda) record no synonymy at all: no junior synonyms there does not mean there are none.
 - `scoda_genus` (papermeister tools) looks a genus up by name in one call: Jell & Adrain's own entry,
   every assertion with its source, junior synonyms, and the place in each profile. Start there. The
   `scoda` server's own tools (`execute_named_query` with `package: "trilobita"`, ids from

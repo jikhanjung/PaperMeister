@@ -22,14 +22,6 @@ import unicodedata
 import requests
 from django.conf import settings
 
-#: Packages whose synonymy has been checked (trilobase's own). In the Treatise packages of
-#: 2026-12-11 the SYNONYM_OF assertions run senior → junior ("Lingula SYNONYM_OF Pharetra" is
-#: the Treatise's "Lingula [=Pharetra]") and the junior names are listed as valid genera.
-CHECKED = ('trilobita',)
-UNCHECKED_NOTE = ('Synonymy in this package is not checked: its SYNONYM_OF assertions may run from the '
-                  'senior name to the junior (read "A SYNONYM_OF B" as "A [=B]"), and junior names may be '
-                  'listed as valid genera. Rely on the placements; check synonymy in the papers.')
-
 #: How long a package's lists are trusted before its version is checked again.
 CHECK_SECONDS = 600
 TIMEOUT = 30
@@ -151,8 +143,6 @@ def genus(name: str, package: str = 'trilobita') -> dict:
     found = [g for k in keys(name) for g in held['by_key'].get(k, [])]
     out: dict = {'package': package, 'version': held['version'],
                  'profiles': [p['name'] for p in held['profiles']], 'matches': []}
-    if package not in CHECKED:
-        out['note'] = UNCHECKED_NOTE
     for g in found[:3]:
         first = held['profiles'][0]['id'] if held['profiles'] else 1
         detail = (_optional(package, 'taxon_detail', {'taxon_id': g['id'], 'profile_id': first}) or [{}])[0]

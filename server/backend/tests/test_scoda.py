@@ -141,11 +141,6 @@ def test_scoda_calls_read_on_the_page():
         assert chat.event_text(ev) == 'Look up in SCODA: Peratagnostus'
 
 
-def test_a_package_with_unchecked_synonymy_says_so(fake_scoda):
-    assert 'note' not in scoda.genus('Peratagnostus')
-    assert 'not checked' in scoda.genus('Peratagnostus', 'brachiopoda')['note']
-
-
 def test_a_query_a_package_lacks_is_left_out(fake_scoda, monkeypatch):
     real = scoda._rpc
 
