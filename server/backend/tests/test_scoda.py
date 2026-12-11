@@ -38,10 +38,14 @@ def _search(name, match):
 def fake_scoda(settings, monkeypatch):
     settings.SCODA_URL = 'http://scoda.test/mcp'
     scoda._profiles.clear()
+    scoda._queries.clear()
     calls = []
 
     def rpc(tool, arguments):
         calls.append((tool, arguments.get('query_name') or arguments.get('match')))
+        if tool == 'list_available_queries':   # only trilobita has genus_synonyms
+            names = ['profile_list', 'taxon_detail', 'taxon_assertions', 'genus_hierarchy']
+            return [{'name': n} for n in names + (['genus_synonyms'] if arguments['package'] == 'trilobita' else [])]
         if tool == 'search_taxa':
             return {'results': _search(arguments['name'], arguments['match'])}
         q, params = arguments['query_name'], arguments.get('params') or {}
@@ -59,6 +63,14 @@ def fake_scoda(settings, monkeypatch):
         return {'rows': rows}
     monkeypatch.setattr(scoda, '_rpc', rpc)
     return calls
+
+
+def test_a_query_the_package_lacks_is_not_asked(fake_scoda):
+    # SCODA logs "Named query not found" for every such call; the package's own list says not to ask.
+    scoda.genus('Peratagnostus', package='porifera')
+    assert ('execute_named_query', 'genus_synonyms') not in fake_scoda
+    scoda.genus('Peratagnostus')
+    assert ('execute_named_query', 'genus_synonyms') in fake_scoda
 
 
 def test_a_genus_by_name_with_its_sources_and_profiles(fake_scoda):

@@ -26,6 +26,7 @@ CLOSE_PREFIX = 3
 
 _lock = threading.Lock()
 _profiles: dict[str, tuple[float, list[dict]]] = {}     # package → (when read, profiles)
+_queries: dict[str, tuple[float, set[str]]] = {}        # package → (when read, its named queries)
 
 
 class ScodaError(Exception):
@@ -91,8 +92,27 @@ def _placement(package: str, taxon_id: int, profiles: list[dict]) -> dict:
     return out
 
 
+def queries(package: str) -> set[str]:
+    """The named queries a package has; empty when SCODA could not say."""
+    with _lock:
+        held = _queries.get(package)
+        if held and time.monotonic() - held[0] < CHECK_SECONDS:
+            return held[1]
+    try:
+        names = {q['name'] for q in _rpc('list_available_queries', {'package': package})}
+    except (ScodaError, KeyError, TypeError):
+        names = set()
+    with _lock:
+        _queries[package] = (time.monotonic(), names)
+    return names
+
+
 def _optional(package: str, name: str, params: dict) -> list[dict]:
-    """A query not every package has: none of its rows when it is missing."""
+    """A query not every package has: none of its rows when it is missing. Not asked at all when
+    the package's list says it lacks it — otherwise SCODA logs "Named query not found" each time."""
+    have = queries(package)
+    if have and name not in have:
+        return []
     try:
         return query(package, name, params)
     except ScodaError:
