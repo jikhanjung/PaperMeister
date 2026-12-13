@@ -89,6 +89,9 @@ def test_wanted_offers_the_open_stages_of_my_own_documents(client, users, data_d
     # The server did by_server's OCR itself: figures from a desktop would point into another OCR.
     StageRun.objects.filter(document=by_server, stage='ocr').update(state='done', source='wrapper')
     StageRun.objects.filter(document=out_now, stage='ocr').update(state='submitted')      # a job is out
+    # The server's own parse of out_now stopped partway: only a finished one replaces it.
+    Reference.objects.create(citing=out_now, order_index=0, raw_text='Ours 2000.', source='llm-qwen')
+    StageRun.objects.create(document=out_now, stage='refs', state='gave_up', attempts=3, source='qwen')
 
     resp = client.post('/api/v1/results/wanted', {'sha256': [d.sha256 for d in (fresh, by_server, out_now, bobs)]
                                                   + ['0' * 64]},
@@ -96,7 +99,7 @@ def test_wanted_offers_the_open_stages_of_my_own_documents(client, users, data_d
     assert resp.status_code == 200
     assert resp.json()['wanted'] == {fresh.sha256: ['ocr', 'info', 'refs', 'figs'],
                                      by_server.sha256: ['info', 'refs'],
-                                     out_now.sha256: ['info', 'refs']}     # bob's (seen, not owned) left out
+                                     out_now.sha256: ['info', 'refs:finished']}   # bob's (seen, not owned) left out
 
 
 @pytest.mark.django_db

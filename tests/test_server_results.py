@@ -126,6 +126,19 @@ def test_an_ocr_file_name_shared_by_two_pdfs_goes_by_the_pdf_name_or_not_at_all(
     assert server_results.ocr_json(conn, ocr_dir, index, H, set()) is not None
 
 
+def test_where_the_server_has_references_only_a_finished_parse_goes(library):
+    from desktop.services import server_results
+    from papermeister.models import Paper
+    conn, ocr_dir = library
+    server = FakeServer({H: ['refs:finished']})
+    server_results.push(server, conn, ocr_dir=ocr_dir)
+    assert server.sent[H]['refs']['checked'] is True                 # ours is finished: it goes
+    Paper.update(references_checked=False, references_attempts=3).execute()
+    server = FakeServer({H: ['refs:finished']})
+    report = server_results.push(server, conn, ocr_dir=ocr_dir)
+    assert server.sent == {} and (report.offered, report.sent) == (1, 0)   # partial: it would be kept
+
+
 def test_one_documents_failure_does_not_stop_the_rest(library):
     from desktop.services import server_results
     from papermeister.models import Paper, PaperBiblio

@@ -197,6 +197,8 @@
       - 지금 빈 곳은 오늘 올라간 19개 문서다. 데스크톱에 네 단계가 모두 있다.
       - **0.24.0을 배포한 뒤 동기화하면 올라간다.** 옛 서버에는 결과를 보내지 않고 로그에 한 줄만 남긴다.
         → **12-13 21:30 배포 완료**(67f700d, 배포 전 사본 `pmserver_20261213_122925_before-0-24-0.sqlite3`, `/healthz` ok)
+      - 0.24.0 배포 뒤 `wanted`만 물어봤다. 49개였다. 19개는 위의 것이고, 30개는 양쪽 다 PARTIAL로 포기한 References라 보내 봐야 `kept`다.
+        그래서 **0.24.1**에서 서버 행이 있으면 `refs:finished`로 알리고, 데스크톱은 끝난 파싱만 보낸다.
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간

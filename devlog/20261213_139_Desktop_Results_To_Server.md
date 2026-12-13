@@ -92,7 +92,23 @@
 - `test_server_sync_dialog.py`에 결과 줄 로그 테스트를 더했다.
 - 서버 249 passed, 데스크톱 739 passed(1 skipped), ruff 깨끗.
 
+## 배포 뒤: 0.24.1 `refs:finished`
+
+사용자가 0.24.0을 배포했다. 실제 서버에 `results/wanted`만 물어봤다(읽기만, 아무것도 보내지 않음).
+
+- 결과가 있는 데스크톱 PDF 10,795개를 물었고, 서버가 원한 문서는 49개였다.
+- 19개는 위의 그 문서다. 네 단계를 모두 원했고, 데스크톱에 모두 있다.
+- 30개는 References만 원했다.
+  - 모두 데스크톱 파싱이 PARTIAL로 세 번 만에 포기된 문서다.
+  - 서버 쪽도 포기했고(`gave_up`) 행이 있다.
+  - 서버는 PARTIAL로 자기 행을 바꾸지 않으므로 `kept`라고 답할 것이다. 그런데도 동기화할 때마다 30개를 보내게 된다.
+- **고침(서버 0.24.1)**: 서버에 References 행이 있으면 `wanted`가 그 단계를 `refs:finished`로 알린다. 데스크톱은 끝난 파싱일 때만 보낸다.
+  - 0.24.0 데스크톱 코드는 `refs:finished`를 모르므로 그 문서에는 References를 보내지 않는다. 그 경우에도 해가 없다.
+- 테스트
+  - 서버: 원하는 단계 테스트에 "서버 행이 있는 gave_up" 문서를 더했다.
+  - 데스크톱: `test_where_the_server_has_references_only_a_finished_parse_goes`를 더했다. 끝난 파싱은 가고, PARTIAL은 보내지 않는다.
+
 ## 남은 일
 
-- **paleoserver에 0.24.0을 배포한다**(사용자, 다른 계정).
+- **paleoserver에 0.24.1을 배포한다**(사용자, 다른 계정).
 - 배포 뒤 동기화하면 19개 문서의 결과가 올라간다. 서버가 그 사이에 OCR 작업을 내면 그 단계는 `kept`가 된다.

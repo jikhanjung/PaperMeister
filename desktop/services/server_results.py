@@ -83,7 +83,9 @@ def build(db, file_hash: str, stages: list[str], ocr) -> dict:
         out['ocr'] = raw
     if 'info' in stages and (rows := desktop_rows.info_rows(db, file_hash)):
         out['info'] = rows
-    if 'refs' in stages and (refs := desktop_rows.refs_of(db, file_hash)):
+    # 'refs:finished': the server has references of its own and takes only a finished parse.
+    if ('refs' in stages or 'refs:finished' in stages) and (refs := desktop_rows.refs_of(db, file_hash)) \
+            and ('refs' in stages or refs['checked']):
         out['refs'] = refs
     if 'figs' in stages and (figs := desktop_rows.figures_of(db, file_hash)):
         out['figs'] = figs

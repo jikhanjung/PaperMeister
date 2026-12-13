@@ -8,7 +8,8 @@ it has none of its own and isn't making one:
 
 - a stage is open when its run is missing, pending, failed or gave up: not done,
   and not submitted (an OCR or figure job is out, and its answer is on the way);
-- a partial desktop parse of the references doesn't replace rows the server has;
+- a partial desktop parse of the references doesn't replace rows the server has —
+  `wanted` says so up front ('refs:finished'), so such a parse isn't even sent;
 - figures point into the OCR's layout (blocks, boxes), so they are taken only on
   top of the desktop's own OCR: sent now, or brought by the import or a sync before;
 - what comes in is stored as the import stores it (`origin` 'import': made on a
@@ -51,6 +52,9 @@ OPEN = (None, StageRun.PENDING, StageRun.FAILED, StageRun.GAVE_UP)
 #: StageRun.source of a result made on a desktop: the import's, or a sync's.
 FROM_DESKTOP = ('import', 'desktop')
 SOURCE = 'desktop'
+#: In `wanted`: References are open, but there are rows here, so only a finished parse is taken.
+#: (A 0.24.0 client knows only 'refs' and sends nothing for it: no harm.)
+REFS_FINISHED = 'refs:finished'
 WANTED_MAX = 5000
 
 
@@ -65,10 +69,13 @@ def wanted(user, hashes: list[str]) -> dict[str, list[str]]:
         document_id__in=list(docs)).values_list('document_id', 'stage', 'state', 'source')}
     with_figures = set(Figure.objects.filter(document_id__in=list(docs))
                        .values_list('document_id', flat=True).distinct())
+    with_refs = set(Reference.objects.filter(citing_id__in=list(docs)).values_list('citing_id', flat=True).distinct())
     out = {}
     for pk, sha in docs.items():
         state = {s: runs.get((pk, s), (None, ''))[0] for s in STAGES}
-        stages = [s for s in (StageRun.OCR, StageRun.INFO, StageRun.REFS) if state[s] in OPEN]
+        stages = [s for s in (StageRun.OCR, StageRun.INFO) if state[s] in OPEN]
+        if state[StageRun.REFS] in OPEN:
+            stages.append(REFS_FINISHED if pk in with_refs else StageRun.REFS)
         ocr_state, ocr_source = runs.get((pk, StageRun.OCR), (None, ''))
         desktop_ocr = StageRun.OCR in stages or (ocr_state == StageRun.DONE and ocr_source in FROM_DESKTOP)
         if state[StageRun.FIGS] in OPEN and pk not in with_figures and desktop_ocr:
