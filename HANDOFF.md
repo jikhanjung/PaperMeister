@@ -175,6 +175,8 @@
   - **References**(12-09): 대기 0. 데스크톱에서 넘어온 gave_up 45편 중 일반 논문 17편을 다시 돌려 691→1,370건(백업 `/srv/pmserver/data/refs-retry-backup-20261209.json`). 모델 이름은 응답의 `model`에서 기록(0.11.1, `qwen4-35b-a3b-q4_k_m`; 서버 결과는 소급 수정). **후보**: 참고문헌 구간 판정이 표·도판 캡션까지 LLM에 보내는 경우가 있다 — ocrserver 스키마 루프(bad JSON)의 입력이 이것이었다
   - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0)
     - 12-13 Zotero 서지 10항목을 고쳤다(편집본 엮은이·장 저자, [136](./devlog/20261213_136_Zotero_Edited_Volumes_And_Biblio_Fixes.md)). 서버 검색에 나오려면 이 동기화가 필요하다
+    - **12-13 데스크톱 Rail에 "Sync to PaperMeister Server"를 넣었다**([137](./devlog/20261213_137_Desktop_Server_Sync.md)). 서버의 Zotero 소스(id 3)를 갱신하고, 없는 PDF는 pdf_cache에서 올린다.
+      dry run 결과: 항목 10,947, 올릴 PDF 31개. 실제 첫 동기화는 아직 안 했다(사용자가 앱에서)
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간

@@ -37,6 +37,9 @@ hiddenimports = [
     # desktop reuses these frozen dialogs via lazy (in-function) imports.
     'papermeister.ui.process_window',
     'papermeister.ui.preferences_dialog',
+    # Sync to PaperMeister Server runs PaperMeister Sync's code (server/syncclient, on pathex).
+    'pmsync', 'pmsync.client', 'pmsync.config', 'pmsync.hashcache', 'pmsync.sync',
+    'pmsync.sources', 'pmsync.sources.directory', 'pmsync.sources.zotero',
 ]
 
 excludes = [
@@ -54,7 +57,7 @@ excludes = [
 
 a = Analysis(
     ['run_desktop.py'],
-    pathex=['.'],
+    pathex=['.', 'server/syncclient'],
     binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,

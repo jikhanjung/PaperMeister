@@ -67,6 +67,7 @@ class MainWindow(EdgeResizer, QMainWindow):
         self.setCentralWidget(root)
         self._current_selection: tuple[str, object] | None = None
         self._process_window = None  # lazy-init; reuses frozen papermeister/ui ProcessWindow
+        self._server_sync_dialog = None  # lazy-init; Sync to PaperMeister Server
         self._biblio_task = None     # single biblio extraction background task
         self._auto_biblio_queue = []  # [(paper_id, file_id), ...] queued after OCR
         self._biblio_window = None   # batch biblio progress window (lazy)
@@ -211,17 +212,28 @@ class MainWindow(EdgeResizer, QMainWindow):
             self.status_bar.set_task('Search')
 
     def _on_rail_action(self, action: str):
-        """One-shot action (import | sync | works | process | settings). Does not change persistent mode."""
+        """One-shot action (import | sync | server | works | process | settings). Does not change persistent mode."""
         if action == 'import':
             self._import_folder()
         elif action == 'sync':
             self._sync_zotero()
+        elif action == 'server':
+            self._open_server_sync()
         elif action == 'works':
             self._open_cited_works()
         elif action == 'process':
             self._open_process()
         elif action == 'settings':
             self._open_preferences()
+
+    def _open_server_sync(self):
+        """Sync the Zotero library to the PaperMeister server (devlog 137). One window, kept."""
+        from desktop.views.server_sync_dialog import ServerSyncDialog
+        if self._server_sync_dialog is None:
+            self._server_sync_dialog = ServerSyncDialog(self)
+        self._server_sync_dialog.show()
+        self._server_sync_dialog.raise_()
+        self._server_sync_dialog.activateWindow()
 
     def _open_cited_works(self):
         """Open the Cited Works browser (external papers ranked by citations)."""

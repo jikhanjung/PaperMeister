@@ -137,7 +137,8 @@ Source (directory|zotero) → Folder (계층구조, zotero_key) → Paper → Pa
   - `desktop/workers/` — background tasks (QThread)
   - `desktop/windows/main_window.py` — Rail + SourceNav + PaperList + DetailPanel 조립
   - `desktop/theme/` — design tokens (`tokens.py`), QSS generator (`qss.py`), SVG icons + runtime tinting loader (`icons.py`)
-- **Rail** (좌측 아이콘 바): Library/Search는 **checkable 모드** → `section_changed` 시그널, Process/Settings는 **one-shot 액션** → `action_triggered` 시그널. Process/Settings는 **동결된 `papermeister/ui/process_window.ProcessWindow` / `preferences_dialog.PreferencesDialog`를 재사용**
+- **Rail** (좌측 아이콘 바): Library/Search는 **checkable 모드** → `section_changed` 시그널, Process/Settings는 **one-shot 액션** → `action_triggered` 시그널. Process/Settings는 **동결된 `papermeister/ui/process_window.ProcessWindow` / `preferences_dialog.PreferencesDialog`를 재사용**.
+  **Server 동기화**(구름 아이콘, `desktop/views/server_sync_dialog.py` + `services/server_sync.py`)는 이 앱의 Zotero 라이브러리를 PaperMeister 서버로 보낸다 — PaperMeister Sync(`server/syncclient/pmsync`)의 Zotero 소스를 그대로 쓰고, 서버에 없는 PDF는 `pdf_cache`에서 올린다. 단방향(서버 결과는 받지 않음). 빌드에는 `PaperMeister.spec`의 pathex·hiddenimports로 들어간다 ([137](./devlog/20261213_137_Desktop_Server_Sync.md))
 - **용어**: 사용자에게 보이는 곳에서 서지정보 단계는 **Info**(bibliographic information)라고 부른다 — "Biblio"는 코드 안(`PaperBiblio`, `biblio_service`)에만 남긴다(2026-09-22 사용자 결정)
 - **파이프라인 상태**: `paper_service.Stages`(ocr/biblio/refs/figs 각 상태 + detail) 한 곳에서 판정 — 목록 Stages 열 배지(`StagesDelegate`), 우클릭 메뉴 분기, Metadata 탭 PROCESSING 카드가 모두 이걸 읽는다. 단계를 더하면 `STAGE_KEYS`·`_STAGE_COLOURS`·메뉴 분기·카드 순으로 (devlog 112)
 - **SourceNav**: `QTabWidget` — 각 Source마다 탭 하나 (현재 Zotero 하나). 각 탭 내부는 단일 트리에 상단=Library 필터, 하단=hierarchical 컬렉션
