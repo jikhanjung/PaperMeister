@@ -51,6 +51,8 @@ class ServerSyncWorker(QObject):
             self.status.emit(f'Reading files… {i.get("n", 0)}')
         elif stage == 'scanned':
             self.line.emit(f'Zotero: {i.get("items", 0)} items, {i.get("files", 0)} PDFs')
+        elif stage == 'sending':
+            self.status.emit(f'Sending the library… {i.get("done", 0)} / {i.get("total", 0)} items')
         elif stage == 'registered':
             self.line.emit(f'Registered on the server as source {i.get("id")}')
         elif stage == 'snapshot':

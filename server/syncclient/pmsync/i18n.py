@@ -74,6 +74,7 @@ EN = {
         '  Read: {items} items, {files} files ({hashed} hashed, {cached} cached)',
     ', 건너뜀 {n}': ', skipped {n}',
     '{name}: 서버에 보내는 중': '{name}: sending to the server',
+    '{name}: 서버에 보내는 중 {done} / {total}': '{name}: sending to the server {done} / {total}',
     '  서버에 새 소스로 등록 (id {id})': '  Registered on the server as a new source (id {id})',
     '  서버 반영: 컬렉션 +{c_added} ~{c_updated} -{c_removed}, '
     '항목 +{i_added} ~{i_updated} -{i_removed} (그대로 {unchanged}), '

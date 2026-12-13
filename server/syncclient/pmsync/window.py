@@ -154,6 +154,8 @@ def progress_text(name: str, stage: str, i: dict) -> tuple[str, str]:
         return line, T('{name}: 서버에 보내는 중', name=name)
     if stage == 'registered':
         return T('  서버에 새 소스로 등록 (id {id})', id=i['id']), ''
+    if stage == 'sending':
+        return '', T('{name}: 서버에 보내는 중 {done} / {total}', name=name, done=i['done'], total=i['total'])
     if stage == 'snapshot':
         c, it, f = i['summary']['collections'], i['summary']['items'], i['summary']['files']
         return T('  서버 반영: 컬렉션 +{c_added} ~{c_updated} -{c_removed}, '

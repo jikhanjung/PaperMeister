@@ -49,6 +49,12 @@ only if the user agrees. CLI and window share settings and caches.
   the next sync, which lists it as missing again.
 - A sync that would remove more than half of a source's items is refused by the server;
   `--allow-mass-removal` sends it anyway.
+- A source of more than 500 items goes as **partial snapshots** of 500 (sync protocol 2,
+  server 0.23+), then whole: one request each stays inside the server's time limit even when
+  every item changed. A piece only adds and updates; the whole that follows removes and lists
+  the missing files. Each piece names the whole's live item keys, so a sync the guard would
+  refuse is refused at its first piece, before anything lands. An older server answers 426
+  and gets the whole in one request, as before (devlog 138).
 
 ## Windows build (PyInstaller + Inno Setup)
 

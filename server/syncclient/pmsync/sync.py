@@ -17,6 +17,11 @@ from .sources import Scan, directory
 
 log = logging.getLogger(__name__)
 
+#: A snapshot of more items than this goes first in partial snapshots of this many,
+#: then whole: one request each stays inside the server's time limit even when
+#: every item changed (a first sync of a library the server imported — devlog 138).
+PARTIAL_ITEMS = 500
+
 
 @dataclass
 class Report:
@@ -60,6 +65,7 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
     """`progress(stage, **info)`, if given, hears, in order:
     'scanning' (kind, where); 'hashing' (n, name, size) for each file read through;
     'scanned' (items, files, hashed, cached, skipped); 'registered' (id) for a new source;
+    'sending' (done, total) before each partial snapshot of a big source;
     'snapshot' (summary, missing); 'uploading' (total, bytes, duplicates, not_local);
     'fetching' (name) for a Zotero download; 'uploaded' / 'failed' (done, total, name,
     size, sent, elapsed[, error]); 'finished' (elapsed). The upload ones come from
@@ -100,14 +106,32 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
         source_id = ensure_registered(server, cfg)
         tell('registered', id=source_id)
     snap = dict(scan.snapshot, allow_mass_removal=allow_mass_removal)
-    try:
-        result = server.snapshot(source_id, snap)
-    except ServerError as exc:
-        if exc.status != 404:
-            raise
-        source_id = ensure_registered(server, cfg)     # registered under another ID, or removed
-        result = server.snapshot(source_id, snap)
-    report.summary = {k: result[k] for k in ('collections', 'items', 'files')}
+
+    def send(body: dict) -> dict:
+        nonlocal source_id
+        try:
+            return server.snapshot(source_id, body)
+        except ServerError as exc:
+            if exc.status != 404:
+                raise
+            source_id = ensure_registered(server, cfg)     # registered under another ID, or removed
+            return server.snapshot(source_id, body)
+
+    parts = []
+    items = snap['items']
+    if len(items) > PARTIAL_ITEMS:
+        keys = [it['key'] for it in items if not it.get('trashed')]
+        for start in range(0, len(items), PARTIAL_ITEMS):
+            piece = items[start:start + PARTIAL_ITEMS]
+            tell('sending', done=start, total=len(items))
+            try:
+                parts.append((len(piece), send(dict(snap, items=piece, partial=True, keys=keys))))
+            except ServerError as exc:
+                if exc.status != 426 or start:
+                    raise
+                break       # a server before partial snapshots: the whole goes in one request, as before
+    result = send(snap)
+    report.summary = merge_summaries(parts, result)
     tell('snapshot', summary=report.summary, missing=len(result['missing']))
 
     # One job per distinct file content: the same bytes under two items go up once.
@@ -161,3 +185,18 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
                      sent=report.upload_bytes, elapsed=time.monotonic() - up_started, error=str(exc))
     tell('finished', elapsed=time.monotonic() - started)
     return report
+
+
+def merge_summaries(parts: list[tuple[int, dict]], final: dict) -> dict:
+    """One summary for the sync: what the partial snapshots changed plus what the final
+    one did. An item a piece changed, the final snapshot finds unchanged — so each
+    piece's changed items (its size less its unchanged) come off that count."""
+    out = {k: dict(final[k]) for k in ('collections', 'items', 'files')}
+    for size, part in parts:
+        for k in out:
+            for name, n in part[k].items():
+                if name not in ('unchanged', 'missing'):
+                    out[k][name] += n
+        out['items']['unchanged'] -= size - part['items']['unchanged']
+    out['items']['unchanged'] = max(0, out['items']['unchanged'])
+    return out

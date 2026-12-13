@@ -5,7 +5,7 @@ from pathlib import Path
 
 import requests
 
-from . import PROTOCOL, __version__
+from . import PARTIAL_PROTOCOL, PROTOCOL, __version__
 
 
 class ServerError(RuntimeError):
@@ -55,7 +55,7 @@ class Server:
         return self._check(self.http.put(
             f'{self.base}/sources/{source_id}/snapshot', data=body, timeout=max(self.timeout, 600),
             headers={'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
-                     'X-PMSync-Version': str(PROTOCOL)}))
+                     'X-PMSync-Version': str(PARTIAL_PROTOCOL if snap.get('partial') else PROTOCOL)}))
 
     #: The server answers at most this many hashes (both lists together) per lookup.
     LOOKUP_BATCH = 5000
