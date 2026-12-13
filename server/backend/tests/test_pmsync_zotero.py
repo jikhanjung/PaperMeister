@@ -126,6 +126,23 @@ def test_an_item_moved_to_the_trash_leaves_mine(env):
     assert not Item.objects.get(key='P2').trashed
 
 
+def test_a_file_moved_to_the_trash_leaves_its_item(env):
+    url, zdir, cache = env
+    zot = FakeZotero()
+    cfg = SourceConfig(name='Zotero', kind='zotero', library_id='118', api_key='k', zotero_dir=str(zdir))
+    run(url, 'alice', cfg, zot, cache)
+    # A file replaced in Zotero (Manuel 2009, 12-13): the old one to the trash, the new one beside it.
+    zot.ver += 1
+    zot.trash.add('X2')                # items(since) won't list it; the cache still has it
+    new = make_pdf(1, 'replacement')
+    zot.lib['X4'], zot.files['X4'] = att('X4', 'P2', new), new
+    r = run(url, 'alice', cfg, zot, cache)
+    assert (r.uploaded, zot.downloads[-1], r.failed) == (1, 'X4', [])
+    assert r.summary['files']['removed'] == 1
+    p2 = Item.objects.get(key='P2')
+    assert not p2.trashed and list(p2.files.values_list('key', flat=True)) == ['X4']
+
+
 def test_a_collection_deleted_in_zotero_disappears(env):
     url, zdir, cache = env
     zot = FakeZotero()

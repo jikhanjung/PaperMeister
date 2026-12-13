@@ -145,6 +145,10 @@ def scan(cfg: SourceConfig, cache: HashCache, *, api=None) -> Scan:
             if data.get('linkMode') not in LINK_MODES or not _is_pdf(data):
                 continue
             if data.get('parentItem'):
+                if data['key'] in trash or data.get('deleted'):
+                    # A file in Zotero's trash is no longer the item's. /items stops listing it,
+                    # so the cache keeps the copy from before; only the trash keys say so.
+                    continue
                 attachments.setdefault(data['parentItem'], []).append(data)
             else:
                 standalone.append(data)

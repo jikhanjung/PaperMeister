@@ -119,6 +119,8 @@
 - **DOI 필드의 JSTOR SICI 링크 148 + 인코딩된 SICI 3** — 10-22에 그대로 두기로 함(사용자). 진짜 DOI는 대개 JSTOR `10.2307/…`라 Crossref 제목 검색으로 찾을 수 있다(1편 1요청, 천천히)
 - **6355 Manuel 2009(Early evolution of symmetry…)의 Zotero 첨부 `732NKRFK`는 PDF가 아니라 ScienceDirect 페이지 HTML이다**(md5 일치, 117) — 본문 8 passage와 JSON 사이블링 `472HNXXQ`가 그 내용.
   진짜 PDF를 Zotero에 넣으면: `pdf_cache/732NKRFK/` 삭제 → PaperFile 8388 hash 비우고 `pending` + passage 삭제 → JSON 사이블링 휴지통 → 재OCR
+  → **12-13 사용자가 넣었다.** 새 첨부는 `6YL2H25K`다. 옛 `732NKRFK`·`472HNXXQ`는 Zotero 휴지통에 있다. 서버에는 새 PDF가 올라갔다(138).
+  데스크톱 DB는 아직 옛 상태다(8388·14885 processed). 앱의 Zotero 동기화 뒤 새 파일 OCR이 남았다
 - **6988 Barraclough & Nee 2001은 PDF가 없다** — 붙어 있던 건 다른 논문(Zimkus 2010)이라 10-22에 뺐다. 진짜 PDF는 라이브러리에 없다
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
@@ -186,7 +188,9 @@
         - 1회차: 22조각 + 전체, 58초. 갱신 10,915, 추가 32, 제거 20, 올림 19.
         - 제거 20 중 18개는 가져오기가 만든 비PDF 독립 첨부(.doc·.djvu 등)다. 나머지 2개는 휴지통으로 간 항목으로 보인다.
         - 2회차: 10,947개 모두 그대로, 14초. 1회차에 TLS로 실패한 11개를 올렸다(스크립트가 `install_system_trust()`를 빠뜨렸던 탓이고, 앱은 부른다).
-        - 남은 실패는 Manuel 2009(HTML이 PDF 이름을 단 파일, 415) 하나다.
+        - Manuel 2009(HTML이 PDF 이름을 단 파일, 415)은 사용자가 Zotero에서 진짜 PDF로 바꿨다.
+          옛 첨부가 휴지통에 있는데도 pmsync가 보내던 것을 고쳤다(휴지통의 자식 첨부는 뺀다).
+          4회차는 모두 그대로였고, 없는 파일 0개, 실패 0개다.
       - 다음(사용자 결정 12-13): 데스크톱 동기화가 PC에서 만든 OCR·Info·References·도판도 싣는다. 서버에 결과가 없는 문서에 한하고, `importer.py`의 읽기 코드를 재사용한다.
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
