@@ -33,6 +33,7 @@ from .zotero_client import (  # noqa: F401 — the retry helpers live with the c
     _is_retryable_zotero_error,
     _transient_network_errors,
     _zotero_retry,
+    creator_name,
 )
 
 
@@ -112,7 +113,7 @@ def _build_type_upgrade_payload(
 
     authors = _parse_biblio_authors(biblio.authors_json or '')
     if authors:
-        payload['creators'] = _author_creators(authors)
+        payload['creators'] = _with_new_authors(data.get('creators') or [], _author_creators(authors))
     elif data.get('creators'):
         payload['creators'] = data['creators']
 
@@ -302,18 +303,23 @@ def _compute_patch(
 
     # creators — Zotero expects a list of dicts with creatorType.
     # MVP uses single-field `name` to avoid risky first/last split.
+    # An item with editors or contributors (an edited volume) has no empty
+    # author slot: what an extraction reads as its authors is usually those
+    # editors, and the desktop already lists them in the authors' place.
     existing_creators = data.get('creators') or []
     existing_count = sum(1 for c in existing_creators if c.get('creatorType') == 'author')
 
     should_write_creators = False
-    if existing_count == 0 and biblio_authors:
+    if not existing_creators and biblio_authors:
         should_write_creators = True
     elif force_override and biblio_authors and len(biblio_authors) > existing_count:
         # §4.2.1 escape hatch: curated_author_shortfall
         should_write_creators = True
 
     if should_write_creators:
-        patch['creators'] = _author_creators(biblio_authors)
+        creators = _with_new_authors(existing_creators, _author_creators(biblio_authors))
+        if creators != existing_creators:
+            patch['creators'] = creators
 
     return patch
 
@@ -520,6 +526,19 @@ def _author_creators(names) -> list[dict]:
     return [c for c in (_split_name_for_zotero(n) for n in names) if c]
 
 
+def _name_key(name: str) -> str:
+    return re.sub(r'[\s.]+', '', name).casefold()
+
+
+def _with_new_authors(existing: list[dict], authors: list[dict]) -> list[dict]:
+    """`authors` in place of the item's authors. Its editors and contributors
+    stay, and an author that only repeats one of them is dropped — otherwise an
+    edited volume would get its editors a second time, as authors."""
+    others = [c for c in existing if c.get('creatorType') != 'author']
+    taken = {_name_key(creator_name(c)) for c in others}
+    return others + [c for c in authors if _name_key(creator_name(c)) not in taken]
+
+
 def _compute_override_patch(overrides: dict, data: dict) -> dict:
     """Build a Zotero patch from explicit per-field overrides.
 
@@ -570,6 +589,11 @@ def _compute_override_patch(overrides: dict, data: dict) -> dict:
             c for c in (data.get('creators') or [])
             if c.get('creatorType') != 'author'
         ]
+        if not existing:
+            # The desktop listed this item's editors/contributors as its authors
+            # (zotero_client); keeping that list must not re-add them as authors.
+            taken = {_name_key(creator_name(c)) for c in non_authors}
+            new_creators = [c for c in new_creators if _name_key(creator_name(c)) not in taken]
         if not _creators_equal(existing, new_creators):
             patch['creators'] = non_authors + new_creators
 

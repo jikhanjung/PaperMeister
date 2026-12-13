@@ -28,6 +28,22 @@ def extract_year_from_date(date_str: str) -> int | None:
 
 
 
+def creator_name(c: dict) -> str:
+    """One Zotero creator as stored locally. A single-field 'name' (e.g. an
+    institution) is used as-is; firstName/lastName become "Last, First" so
+    split_author_name() can parse it unambiguously."""
+    name = (c.get('name') or '').strip()
+    if name:
+        return name
+    last, first = (c.get('lastName') or '').strip(), (c.get('firstName') or '').strip()
+    return f'{last}, {first}' if first and last else (last or first)
+
+
+def creator_names(creators, creator_type: str) -> list[str]:
+    return [n for c in creators or [] if isinstance(c, dict) and c.get('creatorType') == creator_type
+            if (n := creator_name(c))]
+
+
 def load_cached_collections():
     """Load collections from cache file. Returns list or None."""
     if os.path.exists(COLLECTIONS_CACHE):
@@ -185,19 +201,13 @@ class ZoteroClient:
         The raw `data.date` is always returned as `date` for lossless round-trip.
         """
         creators = data.get('creators', [])
-        authors = []
-        for c in creators:
-            if c.get('creatorType') == 'author':
-                # Single-field 'name' (e.g. institutional authors) is used as-is.
-                # When firstName/lastName are separate, store as "Last, First"
-                # so split_author_name() can parse unambiguously.
-                name = c.get('name', '').strip()
-                if not name:
-                    last = c.get('lastName', '').strip()
-                    first = c.get('firstName', '').strip()
-                    name = f'{last}, {first}' if first and last else (last or first)
-                if name:
-                    authors.append(name)
+        authors = creator_names(creators, 'author')
+        if not authors:
+            # An edited volume has no authors: its editors, then the writers of
+            # its chapters (entered as contributors), stand in so it can still
+            # be listed and searched by them. Writeback never turns these into
+            # authors (zotero_writeback keeps non-author creators as they are).
+            authors = creator_names(creators, 'editor') + creator_names(creators, 'contributor')
 
         raw_date = data.get('date', '') or ''
         year = None
