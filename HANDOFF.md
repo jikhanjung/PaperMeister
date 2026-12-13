@@ -176,12 +176,17 @@
   - 다음: MVP 마지막 조건 — 다른 PC에서 pmsync로 동기화(가져온 Zotero 소스 위, 올릴 것 0)
     - 12-13 Zotero 서지 10항목을 고쳤다(편집본 엮은이·장 저자, [136](./devlog/20261213_136_Zotero_Edited_Volumes_And_Biblio_Fixes.md)). 서버 검색에 나오려면 이 동기화가 필요하다
     - **12-13 데스크톱 Rail에 "Sync to PaperMeister Server"를 넣었다**([137](./devlog/20261213_137_Desktop_Server_Sync.md)). 서버의 Zotero 소스(id 3)를 갱신하고, 없는 PDF는 pdf_cache에서 올린다.
-      dry run 결과: 항목 10,947, 올릴 PDF 31개. 실제 첫 동기화는 아직 안 했다(사용자가 앱에서)
+      dry run 결과: 항목 10,947, 올릴 PDF 31개. 첫 동기화는 아래 0.23.0 배포 뒤에 했다
     - **12-13 서버 0.23.0 / pmsync 0.3.0**([138](./devlog/20261213_138_Snapshot_In_Pieces.md)):
       - 서버는 바뀌지 않은 항목을 건드리지 않는다. 11,000 항목이 그대로일 때 29.5초가 0.7초가 됐다.
       - 큰 소스는 500개씩 조각 스냅숏(프로토콜 2)으로 보낸 뒤 전체를 보낸다.
       - **0.23.0을 paleoserver에 배포한 뒤에 데스크톱 첫 동기화를 할 것.** 옛 서버에는 한 번에 보내고, 그 요청은 시간 제한에 걸릴 수 있다.
         → **12-13 18:06 배포 완료**(8a24d59, 배포 전 사본 `pmserver_20261213_090526_before-0-23-0.sqlite3`, `/healthz` ok). 이제 데스크톱 첫 동기화를 해도 된다 — 하면 136의 Zotero 서지 수정이 서버 검색에 들어간다
+      - **12-13 데스크톱 첫 동기화를 마쳤다**(138 "배포 후 첫 동기화"). Zotero의 현재 서지를 보냈으니 136의 서지 수정도 여기에 실렸다.
+        - 1회차: 22조각 + 전체, 58초. 갱신 10,915, 추가 32, 제거 20, 올림 19.
+        - 제거 20 중 18개는 가져오기가 만든 비PDF 독립 첨부(.doc·.djvu 등)다. 나머지 2개는 휴지통으로 간 항목으로 보인다.
+        - 2회차: 10,947개 모두 그대로, 14초. 1회차에 TLS로 실패한 11개를 올렸다(스크립트가 `install_system_trust()`를 빠뜨렸던 탓이고, 앱은 부른다).
+        - 남은 실패는 Manuel 2009(HTML이 PDF 이름을 단 파일, 415) 하나다.
       - 다음(사용자 결정 12-13): 데스크톱 동기화가 PC에서 만든 OCR·Info·References·도판도 싣는다. 서버에 결과가 없는 문서에 한하고, `importer.py`의 읽기 코드를 재사용한다.
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
