@@ -117,7 +117,7 @@ def run_pass(now: datetime | None = None, beat: Callable[[], None] | None = None
         outcome = process(run, now)
         if outcome == 'down':
             break
-        counts[outcome] += 1
+        counts[outcome] = counts.get(outcome, 0) + 1
         if time.monotonic() - started > budget:     # checked after: every pass makes progress
             break
     return counts
@@ -144,6 +144,11 @@ def process(run: StageRun, now: datetime) -> str:
         return _down(run, now, f'llm_down: {exc}')
     if not isinstance(pred, dict):
         return _wrong(run, 'bad_answer: not an object')
+    run.refresh_from_db(fields=['state'])
+    if run.state != StageRun.PENDING:
+        # Finished meanwhile — a desktop's Info came with its sync (library.results).
+        # Saving this one too would put the newer row, ours, over theirs in the display.
+        return 'stale'
     save_extraction(doc, pred, source=source, model_version=model_version)
     return 'done'
 

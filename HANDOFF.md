@@ -200,6 +200,9 @@
         → **0.24.1 12-13 21:40 배포 완료**(8893af2, References 행이 있으면 refs:finished로, 배포 전 사본 `pmserver_20261213_123901_before-0-24-1.sqlite3`)
       - 0.24.0 배포 뒤 `wanted`만 물어봤다. 49개였다. 19개는 위의 것이고, 30개는 양쪽 다 PARTIAL로 포기한 References라 보내 봐야 `kept`다.
         그래서 **0.24.1**에서 서버 행이 있으면 `refs:finished`로 알리고, 데스크톱은 끝난 파싱만 보낸다.
+      - **12-13 0.24.1 배포 뒤 첫 결과 동기화**: 19개 문서의 OCR 19·Info 19·References 19·도판 18이 들어갔다. 거절·실패는 0이다.
+        도판 1개(ef13dc140e)는 References 해결 사이에 서버 도판 워커가 먼저 집었다.
+        **0.24.2**: 문서 하나를 한 트랜잭션으로 받는다. Info 단계는 그사이 끝난 실행의 답을 버린다. **배포가 필요하다.**
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간

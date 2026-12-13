@@ -108,7 +108,30 @@
   - 서버: 원하는 단계 테스트에 "서버 행이 있는 gave_up" 문서를 더했다.
   - 데스크톱: `test_where_the_server_has_references_only_a_finished_parse_goes`를 더했다. 끝난 파싱은 가고, PARTIAL은 보내지 않는다.
 
+## 0.24.1 배포 뒤 첫 동기화, 그리고 0.24.2
+
+사용자가 0.24.1을 배포했다. 데스크톱 서비스(`server_sync.sync`, 앱의 Sync 버튼과 같은 길)로 동기화했다.
+
+- 라이브러리는 10,947개 모두 그대로였다. 15초 걸렸다.
+- 결과 단계는 11초 걸렸다.
+  - 서버가 원한 문서는 49개였고, 데스크톱이 보낼 것이 있던 문서는 19개였다. 나머지 30개는 `refs:finished`인데 데스크톱 파싱이 PARTIAL이라 보내지 않았다.
+  - 서버가 받은 것: OCR 19, Info 19, References 19, 도판 18. 거절 0, 실패 0.
+  - 19개 모두 표시 서지의 최신 Info가 데스크톱 것이다(`origin` import).
+  - 서버 도판 API의 개수가 데스크톱보다 적은 문서가 있다. API가 dismissed 행을 빼고 보여 주기 때문이다. 행은 모두 넘어갔다.
+- **도판 1개(ef13dc140e, Evaluation of Low-Temperature Cooking…)는 서버가 먼저 가져갔다.**
+  - 한 요청 안에서 OCR을 저장하면 서버의 도판 단계가 `pending`으로 열린다.
+  - References 해결(서버 전체 색인)에 몇 초가 걸리는 사이, 도판 워커가 그 문서를 집어 조립하고 도판 서버에 작업을 냈다.
+  - 그래서 데스크톱 도판은 `kept`가 됐다. 그 문서는 서버가 직접 처리한다(도판 서버 1건).
+- **고침(서버 0.24.2)**
+  - `results.apply`가 문서 하나를 한 트랜잭션으로 저장한다. 워커는 OCR만 끝난 중간 상태를 볼 수 없다.
+  - 잠금은 문서 하나를 저장하는 동안이다. 몇 초 정도이고, busy timeout 20초 안이다.
+  - Info 단계도 Qwen 답을 받은 뒤 실행 상태를 다시 본다. 그사이 데스크톱 Info가 와서 끝났으면 버린다(`stale`).
+    그러지 않으면 더 새 행인 서버 것이 표시 서지에서 데스크톱 것을 덮는다. References 단계는 이미 이렇게 했다.
+- 테스트
+  - `test_one_documents_results_go_in_together_or_not_at_all`: References 저장이 실패하면 OCR·Info도 들어가지 않는다.
+  - `test_an_answer_for_a_run_a_desktop_finished_meanwhile_is_dropped`: Qwen이 읽는 사이 데스크톱 Info가 오면 서버 답을 버린다.
+  - 둘 다 옛 코드에서 실패한다. 서버 251 passed.
+
 ## 남은 일
 
-- **paleoserver에 0.24.1을 배포한다**(사용자, 다른 계정).
-- 배포 뒤 동기화하면 19개 문서의 결과가 올라간다. 서버가 그 사이에 OCR 작업을 내면 그 단계는 `kept`가 된다.
+- **paleoserver에 0.24.2를 배포한다**(사용자, 다른 계정).

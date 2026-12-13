@@ -17,8 +17,11 @@ it has none of its own and isn't making one:
 
 `wanted` answers which stages the server would take for each document, `apply`
 takes one document's results and checks each stage again, in the order the stages
-read each other: OCR first. Only documents with a file in one of the user's own
-sources are offered or taken.
+read each other: OCR first. All of one document in one transaction: saving the OCR
+queues the server's own Info, References and Figures, and a worker that saw the OCR
+done before the rest arrived would start on them (0.24.1 lost one document's figures
+to the figure server that way; References take seconds to resolve). Only documents
+with a file in one of the user's own sources are offered or taken.
 """
 import json
 import logging
@@ -133,10 +136,11 @@ def apply(doc: Document, payload) -> dict:
     'rejected: …'."""
     parts = clean(payload)
     out = {}
-    for stage, take in ((StageRun.OCR, _ocr), (StageRun.INFO, _info), (StageRun.REFS, _refs),
-                        (StageRun.FIGS, _figs)):
-        if stage in parts:
-            out[stage] = take(doc, parts[stage])
+    with transaction.atomic():
+        for stage, take in ((StageRun.OCR, _ocr), (StageRun.INFO, _info), (StageRun.REFS, _refs),
+                            (StageRun.FIGS, _figs)):
+            if stage in parts:
+                out[stage] = take(doc, parts[stage])
     return out
 
 

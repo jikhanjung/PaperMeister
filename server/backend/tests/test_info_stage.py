@@ -52,6 +52,20 @@ def ocr_done(api, tag, text=TEXT, priority=None):
     return Document.objects.get(pk=doc.pk)
 
 
+def test_an_answer_for_a_run_a_desktop_finished_meanwhile_is_dropped(data_dir, users, api, qwen, monkeypatch):
+    doc = ocr_done(api, 'Lee1999')
+
+    def desktop_meanwhile(prompt, base_url, read_timeout=180, **kw):
+        # While Qwen reads, the desktop's Info arrives (library.results) and closes the run.
+        info_stage.save_extraction(doc, {'title': 'From the desktop'}, source='llm-haiku', model_version='h',
+                                   origin=InfoExtraction.IMPORT, run_source='desktop')
+        return json.dumps(ANSWER)
+
+    monkeypatch.setattr(biblio, '_call_qwen', desktop_meanwhile)
+    assert info_stage.run_pass() == {'done': 0, 'wrong': 0, 'failed': 0, 'stale': 1}
+    assert list(InfoExtraction.objects.filter(document=doc).values_list('title', flat=True)) == ['From the desktop']
+
+
 def test_finished_ocr_queues_info_at_its_own_priority(data_dir, users, api):
     doc = ocr_done(api, 'q', priority=StageRun.IMPORT)
     run = StageRun.objects.get(document=doc, stage='info')

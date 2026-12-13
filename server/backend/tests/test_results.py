@@ -144,6 +144,25 @@ def test_a_documents_results_come_in_and_close_its_stages(client, users, data_di
 
 
 @pytest.mark.django_db
+def test_one_documents_results_go_in_together_or_not_at_all(client, users, data_dir, tmp_path, monkeypatch):
+    # Saving the OCR queues the server's own stages; a worker must not see it before the rest.
+    from library import refs as refs_module
+    doc = upload(client, 'alice', make_pdf(1, 'mine'))
+    db = desktop(tmp_path, doc.sha256)
+
+    def boom(*a, **k):
+        raise RuntimeError('resolving failed')
+
+    monkeypatch.setattr(refs_module, 'save', boom)
+    with pytest.raises(RuntimeError):
+        put(client, 'alice', doc.sha256, payload(db, doc.sha256))
+    doc.refresh_from_db()
+    assert (doc.ocr_state, doc.info_state) == ('pending', 'pending')
+    assert run_of(doc, 'ocr').state == 'pending' and not Passage.objects.filter(document=doc).exists()
+    assert not InfoExtraction.objects.filter(document=doc).exists()
+
+
+@pytest.mark.django_db
 def test_what_the_server_made_or_is_making_is_kept(client, users, data_dir, tmp_path):
     doc = upload(client, 'alice', make_pdf(1, 'mine'))
     db = desktop(tmp_path, doc.sha256)
