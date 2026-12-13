@@ -196,6 +196,7 @@
       - 도판은 서버의 OCR이 데스크톱 것일 때만 받는다. 행 모양은 코어 `papermeister/desktop_rows.py`(가져오기와 같음)다.
       - 지금 빈 곳은 오늘 올라간 19개 문서다. 데스크톱에 네 단계가 모두 있다.
       - **0.24.0을 배포한 뒤 동기화하면 올라간다.** 옛 서버에는 결과를 보내지 않고 로그에 한 줄만 남긴다.
+        → **12-13 21:30 배포 완료**(67f700d, 배포 전 사본 `pmserver_20261213_122925_before-0-24-0.sqlite3`, `/healthz` ok)
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간
