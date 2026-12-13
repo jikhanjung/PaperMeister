@@ -171,19 +171,23 @@ class ServerSyncDialog(QDialog):
         self._refused = (removing, live)
 
     def _on_done(self, ok: bool):
-        # Only note it. This runs inside the worker's own signal: dropping the worker here
-        # deletes the PyQt proxy that is making this very call, and the GUI thread crashes
-        # once it returns (Windows CI, 12-13). Finish from the event loop instead.
+        # Only note it: this runs inside the worker's own signal. Finish from the event loop.
         self._done_ok = ok
         QTimer.singleShot(0, self._finish)
 
     def _finish(self):
         ok = self._done_ok
-        thread, self._thread, self._worker = self._thread, None, None
+        # The worker is let go only after its thread has ended. Until then run() may still
+        # be returning, its frame holding the last reference: dropped there, the worker is
+        # freed on the worker thread in the middle of the PyQt call that ran it, and the
+        # heap is corrupted (Windows CI, 12-13 — twice, also with the QTimer above alone).
+        thread, worker = self._thread, self._worker
+        self._thread = self._worker = None
         if thread is not None:
             thread.quit()
-            thread.wait()               # run() has returned: the worker may go now
+            thread.wait()
             thread.deleteLater()
+        del worker                      # the last reference, on this thread
         self._update_buttons()
         self.refresh_last_sync()
         if not ok and self._refused:

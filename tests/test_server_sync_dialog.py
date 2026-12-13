@@ -113,6 +113,31 @@ def test_a_sync_runs_off_the_gui_thread_and_logs_its_result(env):
 
 
 @pytest.mark.ui
+def test_the_worker_is_freed_on_the_gui_thread_after_its_thread_has_ended(env, monkeypatch):
+    # run() still returning when the dialog finishes: if the dialog drops the worker then,
+    # run()'s frame holds the last reference and frees it on the worker thread, inside the
+    # PyQt call that ran it — heap corruption on Windows CI (12-13). Force that moment.
+    import desktop.views.server_sync_dialog as dialog_module
+    from desktop.workers.server_sync_worker import ServerSyncWorker
+    freed_on = []
+
+    class SlowToReturn(ServerSyncWorker):
+        def run(self):
+            super().run()
+            time.sleep(0.3)             # done has been emitted; the dialog finishes meanwhile
+
+        def __del__(self):
+            freed_on.append(threading.current_thread())
+
+    monkeypatch.setattr(dialog_module, 'ServerSyncWorker', SlowToReturn)
+    d = dialog(env)
+    assert d.check()
+    d.start_sync()
+    wait(d)
+    assert freed_on == [threading.main_thread()]
+
+
+@pytest.mark.ui
 def test_what_the_server_took_of_our_results_is_logged(env):
     from collections import Counter
 
