@@ -17,6 +17,7 @@ from pipeline.models import StageRun
 from pipeline.ocr_stage import enqueue
 from pmserver.version import __version__
 
+from . import results
 from .blobs import CHUNK, BlobError, is_sha256, store
 from .display import format_creators
 from .documents import add_upload, document_for
@@ -298,6 +299,42 @@ class SnapshotView(APIView):
         except SnapshotError as exc:
             return Response({'error': exc.code, 'detail': str(exc), **exc.extra}, status=exc.status)
         return Response(summary)
+
+
+class ResultsWantedView(APIView):
+    """{"sha256": [...]} (at most 5000) → {"wanted": {sha256: [stage, …]}}: the stages
+    of the caller's own documents this server would take a desktop's results for
+    (library.results)."""
+
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        hashes = request.data.get('sha256') if isinstance(request.data, dict) else None
+        if (not isinstance(hashes, list) or len(hashes) > results.WANTED_MAX
+                or not all(isinstance(h, str) for h in hashes)):
+            return Response({'error': 'bad_request', 'detail': f'sha256: a list of at most {results.WANTED_MAX} '
+                                                               'hashes'}, status=400)
+        return Response({'wanted': results.wanted(request.user, [h.lower() for h in hashes])})
+
+
+class DocumentResultsView(APIView):
+    """PUT one document's results a desktop made (JSON, gzip allowed):
+    {"ocr": {OCR JSON}, "info": [rows], "refs": {"checked", "attempts", "rows"},
+    "figs": {"figures", "entries", "panels"}} — any of them. The answer says per stage
+    'saved', 'kept' (this server has or is making its own) or 'rejected: …'."""
+
+    parser_classes = []
+
+    def put(self, request, sha256: str):
+        doc = visible_documents(request.user, MINE).filter(sha256=sha256.lower()).first()
+        if doc is None:
+            return Response({'error': 'not_found'}, status=404)
+        try:
+            return Response(results.apply(doc, read_json_body(request)))
+        except SnapshotError as exc:
+            return Response({'error': exc.code, 'detail': str(exc)}, status=exc.status)
+        except results.ResultsError as exc:
+            return Response({'error': 'bad_results', 'detail': str(exc)}, status=400)
 
 
 def read_json_body(request):

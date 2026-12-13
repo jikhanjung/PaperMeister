@@ -32,6 +32,7 @@ SERVER_CORE = [
     'papermeister.figure_review',
     'papermeister.figure_prompts',
     'papermeister.figure_segs',
+    'papermeister.desktop_rows',
 ]
 
 PROBE = """

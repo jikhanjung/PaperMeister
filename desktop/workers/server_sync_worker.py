@@ -41,6 +41,12 @@ class ServerSyncWorker(QObject):
                        + (f', not here {len(r.not_local)}' if r.not_local else ''))
         for name in r.failed[:10]:
             self.line.emit(f'  failed: {name}')
+        results = getattr(r, 'results', None)
+        if results is not None:
+            from desktop.services.server_results import describe
+            self.line.emit(describe(results))
+            for what in (results.rejected + results.failed)[:10]:
+                self.line.emit(f'  {what}')
         self.done.emit(True)
 
     def _progress(self, stage: str, **i):
@@ -73,3 +79,9 @@ class ServerSyncWorker(QObject):
                 self.line.emit(f'  failed: {i.get("name", "")}: {i.get("error", "")}')
         elif stage == 'finished':
             self.status.emit(f'Done in {i.get("elapsed", 0):.0f} s')
+        elif stage == 'results_checking':
+            self.status.emit('Asking the server which results it wants…')
+        elif stage == 'results':
+            self.status.emit(f'Sending results… {i.get("done", 0)} / {i.get("total", 0)} documents')
+        elif stage == 'results_done':
+            self.status.emit(f'Done (results: {i.get("elapsed", 0):.0f} s)')

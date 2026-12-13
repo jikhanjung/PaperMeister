@@ -9,6 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from .client import Server, ServerError
 from .config import SourceConfig
@@ -35,6 +36,9 @@ class Report:
     skipped: list[str] = field(default_factory=list)
     dry_run: bool = False
     would_upload: int = 0
+    #: What a caller that also sends processing results got for them (the desktop app's
+    #: server_results.ResultsReport); pmsync itself sends none.
+    results: Any = None
 
 
 def external_id(cfg: SourceConfig) -> str:

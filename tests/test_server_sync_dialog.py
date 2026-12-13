@@ -113,6 +113,28 @@ def test_a_sync_runs_off_the_gui_thread_and_logs_its_result(env):
 
 
 @pytest.mark.ui
+def test_what_the_server_took_of_our_results_is_logged(env):
+    from collections import Counter
+
+    from desktop.services.server_results import ResultsReport
+    results = ResultsReport(offered=19, sent=19, saved=Counter(ocr=19, info=19, figs=12),
+                            rejected=['ab12cd34ef56 OCR: rejected: no text'])
+
+    def sync_fn(server, cfg, *, allow_mass_removal, progress):
+        progress('results', done=3, total=19)
+        return report(results=results)
+
+    d = dialog(env, sync_fn)
+    assert d.check()
+    d.start_sync()
+    wait(d)
+    log = d.log.toPlainText()
+    assert ('Results: the server wanted 19 documents, we had results for 19; it took OCR 19, Info 19, '
+            'Figures 12; rejected 1') in log
+    assert '  ab12cd34ef56 OCR: rejected: no text' in log
+
+
+@pytest.mark.ui
 @pytest.mark.parametrize('answer', ['No', 'Yes'])
 def test_a_mass_removal_is_asked_about_and_resent_only_if_allowed(env, monkeypatch, answer):
     from PyQt6.QtWidgets import QMessageBox
@@ -146,5 +168,6 @@ def test_the_source_id_the_server_gave_is_remembered(env, monkeypatch):
         return report()
 
     monkeypatch.setattr(pmsync.sync, 'sync_source', sync_source)
+    monkeypatch.setattr(env, 'send_results', lambda server, progress=None: None)
     env.sync(object(), env.zotero_source())
     assert get_pref('server_source_id') == 3 and env.zotero_source().server_id == 3

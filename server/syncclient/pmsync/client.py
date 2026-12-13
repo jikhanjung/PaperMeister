@@ -79,3 +79,22 @@ class Server:
         with open(path, 'rb') as f:
             return self._check(self.http.put(f'{self.base}/blobs/{sha256}', data=f, timeout=max(self.timeout, 1800),
                                              headers={'Content-Type': 'application/pdf'}))
+
+    # ── a desktop's processing results (devlog 139) ─────────────────────────
+
+    def results_wanted(self, sha256: list[str]) -> dict[str, list[str]]:
+        """sha256 → the stages (ocr, info, refs, figs) the server would take a desktop's
+        results for. A server before 0.24 has no such call: ServerError 404."""
+        wanted: dict[str, list[str]] = {}
+        for start in range(0, len(sha256), self.LOOKUP_BATCH):
+            got = self._check(self.http.post(f'{self.base}/results/wanted', timeout=self.timeout,
+                                             json={'sha256': list(sha256[start:start + self.LOOKUP_BATCH])}))
+            wanted.update(got.get('wanted') or {})
+        return wanted
+
+    def put_results(self, sha256: str, results: dict) -> dict:
+        """One document's results; the answer says per stage 'saved', 'kept' or 'rejected: …'."""
+        body = gzip.compress(json.dumps(results, ensure_ascii=False).encode('utf-8'))
+        return self._check(self.http.put(
+            f'{self.base}/documents/{sha256}/results', data=body, timeout=max(self.timeout, 300),
+            headers={'Content-Type': 'application/json', 'Content-Encoding': 'gzip'}))

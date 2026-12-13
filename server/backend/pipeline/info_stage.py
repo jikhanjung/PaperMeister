@@ -62,8 +62,9 @@ def _year(value) -> int | None:
 
 def save_extraction(doc: Document, pred: dict, *, source: str, model_version: str,
                     origin: str = InfoExtraction.SERVER, extracted_at: datetime | None = None,
-                    refresh: bool = True) -> InfoExtraction:
-    """One InfoExtraction from a desktop-shaped prediction dict; marks Info done."""
+                    refresh: bool = True, run_source: str | None = None) -> InfoExtraction:
+    """One InfoExtraction from a desktop-shaped prediction dict; marks Info done.
+    `run_source` names where the run's result came from, if not the origin's default."""
     authors = pred.get('authors') or []
     if isinstance(authors, str):
         authors = [a.strip() for a in authors.split(';')]
@@ -82,8 +83,8 @@ def save_extraction(doc: Document, pred: dict, *, source: str, model_version: st
         info.save()
         StageRun.objects.update_or_create(
             document=doc, stage=StageRun.INFO,
-            defaults={'state': StageRun.DONE, 'error': '', 'source': origin if origin == InfoExtraction.IMPORT
-                      else 'qwen', 'next_check_at': None})
+            defaults={'state': StageRun.DONE, 'error': '', 'next_check_at': None,
+                      'source': run_source or (origin if origin == InfoExtraction.IMPORT else 'qwen')})
         Document.objects.filter(pk=doc.pk).update(info_state=Stage.DONE)
     if refresh:
         refresh_display(doc)

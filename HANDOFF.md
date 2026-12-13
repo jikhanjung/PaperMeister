@@ -191,7 +191,11 @@
         - Manuel 2009(HTML이 PDF 이름을 단 파일, 415)은 사용자가 Zotero에서 진짜 PDF로 바꿨다.
           옛 첨부가 휴지통에 있는데도 pmsync가 보내던 것을 고쳤다(휴지통의 자식 첨부는 뺀다).
           4회차는 모두 그대로였고, 없는 파일 0개, 실패 0개다.
-      - 다음(사용자 결정 12-13): 데스크톱 동기화가 PC에서 만든 OCR·Info·References·도판도 싣는다. 서버에 결과가 없는 문서에 한하고, `importer.py`의 읽기 코드를 재사용한다.
+    - **12-13 서버 0.24.0: 데스크톱 동기화가 PC에서 만든 결과도 싣는다**([139](./devlog/20261213_139_Desktop_Results_To_Server.md)).
+      - 라이브러리 동기화 뒤에 서버에 묻는다(`results/wanted`). 서버가 아직 하지 않았고 하고 있지도 않은 단계에만 OCR·Info·References·도판을 문서마다 보낸다(`documents/{sha256}/results`).
+      - 도판은 서버의 OCR이 데스크톱 것일 때만 받는다. 행 모양은 코어 `papermeister/desktop_rows.py`(가져오기와 같음)다.
+      - 지금 빈 곳은 오늘 올라간 19개 문서다. 데스크톱에 네 단계가 모두 있다.
+      - **0.24.0을 배포한 뒤 동기화하면 올라간다.** 옛 서버에는 결과를 보내지 않고 로그에 한 줄만 남긴다.
 - **S6 Info 끝**(12-08, [131](./devlog/20261208_131_Server_S6_Info.md), 서버 0.7.0):
   - 코어: `biblio.extract_biblio_from_pages`, `papermeister/doi_guard.py`. 서버: `InfoExtraction`, `pipeline/info_stage.py`(Qwen, 패스당 40초 예산)
   - 데스크톱 Info 9,359행을 가져왔다(문서 9,150). 서버가 직접 뽑을 1,606개는 12-08 18:30부터 약 3시간

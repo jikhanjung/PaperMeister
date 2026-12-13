@@ -8,14 +8,19 @@ app, with the desktop's own Zotero credentials:
   so a sync updates it rather than adding a second one;
 - a PDF the server lacks goes up from the desktop's pdf_cache, or is fetched
   from Zotero when the cache doesn't have it. Cached PDFs are not read up front:
-  Zotero's md5 ties each to its document on the server.
+  Zotero's md5 ties each to its document on the server;
+- then this desktop's OCR, Info, References and figures go up for the documents
+  whose stage the server hasn't done and isn't doing (server_results, devlog 139).
 
-Nothing comes back: the server runs its own OCR, Info, References and figures.
+Nothing comes back: what the server makes itself stays there.
 """
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
+
+import requests
 
 from papermeister.paths import PDF_CACHE_DIR
 from papermeister.preferences import get_pref, set_pref
@@ -80,8 +85,10 @@ def last_sync(server: Server, cfg: SourceConfig) -> str | None:
 
 
 def sync(server: Server, cfg: SourceConfig, *, allow_mass_removal: bool = False, progress=None):
-    """One sync of the library; returns pmsync's Report. Raises ServerError (a
-    mass removal comes back as code 'mass_removal'), OSError, requests errors."""
+    """One sync of the library, then this desktop's results; returns pmsync's Report
+    with `results` (a server_results.ResultsReport). Raises ServerError (a mass removal
+    comes back as code 'mass_removal'), OSError, requests errors — from the library
+    sync only: when the results step fails, the report says so."""
     from pmsync.sync import sync_source
     cache = HashCache(data_dir() / 'hashes.sqlite3')
     try:
@@ -89,4 +96,15 @@ def sync(server: Server, cfg: SourceConfig, *, allow_mass_removal: bool = False,
     finally:
         cache.close()
     remember_source(cfg)
+    report.results = send_results(server, progress=progress)
     return report
+
+
+def send_results(server: Server, *, progress=None):
+    from papermeister.models import db
+
+    from . import server_results
+    try:
+        return server_results.push(server, db.connection(), progress=progress)
+    except (ServerError, requests.RequestException, OSError, sqlite3.Error) as exc:
+        return server_results.ResultsReport(error=f'{type(exc).__name__}: {exc}')

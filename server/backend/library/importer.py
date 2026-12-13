@@ -46,6 +46,17 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.db.models import Max
 
+from papermeister.desktop_rows import (
+    ENTRY_COLUMNS,
+    FIGURE_BOOLS,
+    FIGURE_COLUMNS,
+    FIGURE_TIMES,
+    INFO_COLUMNS,
+    PANEL_COLUMNS,
+    REF_COLUMNS,
+    figure_files,
+)
+from papermeister.desktop_rows import names as column_names
 from pipeline import figs_stage, info_stage, ocr_stage, refs_stage
 from pipeline.models import StageRun
 
@@ -345,14 +356,11 @@ def run(db_path: Path, root: Path, user, *, execute: bool, workers: int = 4,
     return report
 
 
-INFO_COLUMNS = ('file_hash', 'title', 'authors_json', 'year', 'journal', 'volume', 'issue', 'pages', 'doi',
-                'abstract', 'doc_type', 'language', 'confidence', 'needs_visual_review', 'notes', 'source',
-                'model_version', 'extracted_at')
 #: The desktop writes local (KST) naive times.
 DESKTOP_TZ = ZoneInfo('Asia/Seoul')
 
 
-def _desktop_time(value: str) -> datetime:
+def desktop_time(value: str) -> datetime:
     dt = datetime.fromisoformat(str(value))
     return dt if dt.tzinfo else dt.replace(tzinfo=DESKTOP_TZ)
 
@@ -372,7 +380,7 @@ def info_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], N
         if pk is None:
             report.info_no_document += 1
             continue
-        at = _desktop_time(r['extracted_at'])
+        at = desktop_time(r['extracted_at'])
         if (pk, r['source'], at) in have:
             report.info_present += 1
             continue
@@ -400,10 +408,6 @@ def info_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], N
         report.info_queued += run.state == StageRun.PENDING
     tell(f'Info: imported {report.info_imported}, already here {report.info_present}, '
          f'no matching document {report.info_no_document}, queued for the Info stage {report.info_queued}')
-
-
-REF_COLUMNS = ('order_index', 'raw_text', 'authors_json', 'year', 'title', 'container', 'volume', 'issue',
-               'pages', 'doi', 'ref_type', 'parse_confidence', 'source', 'model_version')
 
 
 def _paper_documents(db: sqlite3.Connection) -> dict[int, int]:
@@ -516,38 +520,29 @@ def refs_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], N
          f'resolved {report.refs_resolved}; queued for the References stage {report.refs_queued}')
 
 
-FIGURE_COLUMNS = (
-    'file_hash', 'page', 'bbox_page_1000', 'blocks_json', 'assembly', 'plate', 'plate_inferred', 'page_kind',
-    'name', 'kind', 'caption_hint', 'label_hints_json', 'uncertain_reasons_json', 'bbox_source', 'assembled_at',
-    'detect_key', 'detect_attempts', 'detected_at', 'detect_caption_json',
-    'caption', 'caption_source', 'caption_page', 'caption_pages_json', 'link_key', 'link_result_digest',
-    'link_model', 'link_prompt_version', 'link_attempts', 'linked_at',
-    'panel_key', 'panel_entries_digest', 'panel_result_digest', 'panel_model', 'panel_prompt_version',
-    'is_compound', 'panel_notes_json', 'panel_attempts', 'paneled_at',
-    'user_confirmed', 'bbox_locked', 'caption_locked', 'panels_locked', 'dismissed', 'dismissed_by')
-_FIGURE_TIMES = ('assembled_at', 'detected_at', 'linked_at', 'paneled_at')
-_FIGURE_BOOLS = ('plate_inferred', 'user_confirmed', 'bbox_locked', 'caption_locked', 'panels_locked', 'dismissed')
-ENTRY_COLUMNS = ('figure_id', '"order"', 'label', 'printed_label', 'label_status', 'specimen_number', 'description')
-PANEL_COLUMNS = ('figure_id', '"order"', 'label', 'bbox_figure_1000', 'entry_orders_json', 'confidence', 'annotation')
+def figure_fields(r: dict) -> dict:
+    """A desktop figure row (FIGURE_COLUMNS) as Figure fields: times aware, flags bool,
+    NULL text as ''."""
+    r = dict(r)
+    for name in FIGURE_TIMES:
+        r[name] = desktop_time(r[name]) if r[name] else None
+    for name in FIGURE_BOOLS:
+        r[name] = bool(r[name])
+    r['is_compound'] = None if r['is_compound'] is None else bool(r['is_compound'])
+    return {k: ('' if v is None and k not in FIGURE_TIMES + ('plate', 'caption_page', 'is_compound') else v)
+            for k, v in r.items()}
 
 
-def _figure_files(db: sqlite3.Connection) -> dict[str, int]:
-    """PDF hash → the desktop file whose figures come over. The same PDF under two
-    Zotero parents has a set of rows per file (captions copied across); the one
-    with the most captions is taken, then the most rows, then the first."""
-    best: dict[str, tuple] = {}
-    for file_hash, pf, linked, n in db.execute(
-            "SELECT pf.hash, f.paper_file_id, SUM(f.link_key != ''), COUNT(*) FROM figure f "
-            'JOIN paperfile pf ON pf.id = f.paper_file_id GROUP BY f.paper_file_id'):
-        rank = (linked, n, -pf)
-        if file_hash not in best or rank > best[file_hash][0]:
-            best[file_hash] = (rank, pf)
-    return {h: pf for h, (_, pf) in best.items()}
+def child_fields(values: dict) -> dict:
+    """A desktop FigureEntry / FigurePanel row (without figure_id) as model fields."""
+    if 'annotation' in values:
+        values = {**values, 'annotation': bool(values['annotation'])}
+    return {k: ('' if v is None else v) for k, v in values.items()}
 
 
 def figures_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str], None] = print) -> None:
     """Figure / FigureEntry / FigurePanel rows → the server's, then the stage state."""
-    files = _figure_files(db)
+    files = figure_files(db)
     doc_ids = dict(Document.objects.values_list('sha256', 'pk'))
     # A document the server already has figures for (its own stage, or an earlier import) is left alone.
     skip = set(Figure.objects.values_list('document_id', flat=True).distinct())
@@ -568,14 +563,7 @@ def figures_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str]
                           (pf,)).fetchall()
         objs = []
         for row in rows:
-            r = dict(zip(FIGURE_COLUMNS, row[2:], strict=True))
-            for name in _FIGURE_TIMES:
-                r[name] = _desktop_time(r[name]) if r[name] else None
-            for name in _FIGURE_BOOLS:
-                r[name] = bool(r[name])
-            r['is_compound'] = None if r['is_compound'] is None else bool(r['is_compound'])
-            r = {k: ('' if v is None and k not in _FIGURE_TIMES + ('plate', 'caption_page', 'is_compound') else v)
-                 for k, v in r.items()}
+            r = figure_fields(dict(zip(FIGURE_COLUMNS, row[2:], strict=True)))
             objs.append(Figure(document_id=pk, origin=Figure.IMPORT, **r))
             if row[1] is not None:
                 continuation[row[0]] = row[1]
@@ -596,15 +584,12 @@ def figures_from_db(db: sqlite3.Connection, report: Report, tell: Callable[[str]
                                            ('figurepanel', FigurePanel, PANEL_COLUMNS, 'figure_panels')):
         tell(f'Figures: {table} …')
         batch: list = []
-        names = [c.strip('"') for c in columns[1:]]
+        fields = column_names(columns[1:])
         for row in db.execute(f'SELECT {", ".join(columns)} FROM {table} ORDER BY figure_id, "order"'):
             fid = new_id.get(row[0])
             if fid is None:
                 continue
-            values = dict(zip(names, row[1:], strict=True))
-            if 'annotation' in values:
-                values['annotation'] = bool(values['annotation'])
-            batch.append(model(figure_id=fid, **{k: ('' if v is None else v) for k, v in values.items()}))
+            batch.append(model(figure_id=fid, **child_fields(dict(zip(fields, row[1:], strict=True)))))
             if len(batch) >= 20000:
                 model.objects.bulk_create(batch, batch_size=2000)
                 setattr(report, counter, getattr(report, counter) + len(batch))

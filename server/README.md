@@ -83,6 +83,8 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `GET /api/v1/documents/{sha256}` | 표시 서지, 단계 상태, 내 항목. 아무도 안 가진 문서는 관리자에게만 |
 | `GET /api/v1/documents/{sha256}/references` | `{state, cites: [{n, authors, year, title, where, doi, raw, method, score, document}], cited_by: [...]}` (S7) |
 | `GET /api/v1/documents/{sha256}/figures` | `{state, figures: [{id, page, bbox_page_1000, name, kind, caption, entries: [{order, label, specimen_number, description}], panels: [{label, bbox_figure_1000, entries: [order…]}], reasons}]}` (S8) |
+| `POST /api/v1/results/wanted` | `{"sha256": [...]}`(5,000개까지) → `{"wanted": {sha256: ["ocr", "info", "refs", "figs"]}}`. 내 문서 중, 데스크톱이 만든 결과를 받을 단계만 알려 준다. 서버가 아직 하지 않았고 지금 하고 있지도 않은 단계다. 도판은 서버의 OCR이 데스크톱 것일 때만 받는다(데스크톱 동기화, devlog 139) |
+| `PUT /api/v1/documents/{sha256}/results` | 문서 하나의 데스크톱 결과(JSON, gzip 가능): `{"ocr": OCR JSON, "info": [행], "refs": {"checked", "attempts", "rows"}, "figs": {"figures", "entries", "panels"}}`, 일부만 보내도 된다. 행 모양은 `papermeister/desktop_rows.py`(가져오기와 같다). 받을 때 단계마다 다시 확인하고 `saved` / `kept`(서버 것이 있거나 만드는 중) / `rejected: …`로 답한다 |
 
 - 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
 - PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
