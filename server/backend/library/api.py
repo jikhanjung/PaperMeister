@@ -232,7 +232,8 @@ class SearchView(APIView):
 # ── sources and sync (S2) ────────────────────────────────────────────────────
 
 #: Sync protocol versions this server takes; the client sends X-PMSync-Version.
-SYNC_PROTOCOLS = (1,)
+#: 2: a snapshot may be partial (library.snapshot). A version-1 client never sends one.
+SYNC_PROTOCOLS = (1, 2)
 #: A whole library's snapshot is a few MB gzipped (11k items); these bound a bad one.
 SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
 SNAPSHOT_MAX_JSON = 512 * 1024 * 1024

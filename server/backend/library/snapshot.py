@@ -12,9 +12,20 @@ Guard: a snapshot that would remove more than half of the source's live items
 is refused unless `allow_mass_removal` is set — a wrong ID, an unmounted
 folder or a broken client must not empty someone's library in one call.
 
+Partial (sync protocol 2): `"partial": true` applies only what it carries — its
+collections and items are added, updated, revived or trashed, but nothing it
+leaves out is removed, the source's version and last-snapshot time stay, and
+`missing` is not worked out. It also names, in `keys`, the live items of the
+whole snapshot it is a piece of, and the guard judges that whole: a snapshot
+that would be refused is refused at its first piece, before anything lands.
+A client sends a big change as partials and then the full snapshot, which
+removes and lists missing files as always; by then it is mostly unchanged and
+fast. One request each stays well inside the web worker's timeout (devlog 138).
+
 Serialising: the database runs every transaction IMMEDIATE (settings), so the
 write lock is taken at the start and two snapshots never interleave.
 """
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
@@ -134,8 +145,13 @@ def clean(payload) -> dict:
             'files': clean_files,
         })
     _unique((i['key'] for i in out_items), 'item')
+    partial = bool(payload.get('partial', False))
+    keys = payload.get('keys')
+    if partial and (not isinstance(keys, list) or not all(isinstance(k, str) for k in keys)):
+        raise SnapshotError('bad_snapshot', 'a partial snapshot lists the live item keys of the whole in keys')
     return {'source_version': _text(payload.get('source_version'), 64), 'collections': colls,
-            'items': out_items, 'allow_mass_removal': bool(payload.get('allow_mass_removal', False))}
+            'items': out_items, 'allow_mass_removal': bool(payload.get('allow_mass_removal', False)),
+            'partial': partial, 'keys': {_text(k, 255) for k in keys} if partial else set()}
 
 
 # ── apply ────────────────────────────────────────────────────────────────────
@@ -167,6 +183,7 @@ def with_folder_root(snap: dict, name: str) -> dict:
 
 def apply(source: Source, payload) -> dict:
     snap = clean(payload)
+    partial = snap['partial']
     if source.kind == Source.DIRECTORY:
         snap = with_folder_root(snap, source.name)
     now = timezone.now()
@@ -176,17 +193,34 @@ def apply(source: Source, payload) -> dict:
     with transaction.atomic():
         source = Source.objects.get(pk=source.pk)      # re-read inside the write lock
 
-        # Guard first, before anything changes.
-        existing = {i.key: i for i in Item.objects.filter(source=source)}
-        live_keys = {k for k, i in existing.items() if not i.trashed and i.removed_at is None}
+        # Guard first, before anything changes: what the whole snapshot takes away (left
+        # out or trashed). A partial reads only the items it carries, and the whole's keys.
         incoming = {i['key']: i for i in snap['items']}
-        leaving = {k for k in live_keys if k not in incoming or incoming[k]['trashed']}
+        items = Item.objects.filter(source=source)
+        if partial:
+            existing = {i.key: i for i in items.filter(key__in=list(incoming))}
+            live_keys = set(items.filter(trashed=False, removed_at__isnull=True).values_list('key', flat=True))
+            leaving = live_keys - snap['keys']
+        else:
+            existing = {i.key: i for i in items}
+            live_keys = {k for k, i in existing.items() if not i.trashed and i.removed_at is None}
+            leaving = {k for k in live_keys if k not in incoming or incoming[k]['trashed']}
         if (len(leaving) >= MASS_REMOVAL_MIN and len(leaving) * 2 > len(live_keys)
                 and not snap['allow_mass_removal']):
             raise SnapshotError('mass_removal',
                                 f'this snapshot would remove {len(leaving)} of {len(live_keys)} live items; '
                                 'send allow_mass_removal to do it anyway', status=409,
                                 removing=len(leaving), live=len(live_keys))
+
+        # Their files and memberships in two queries, not two per item: a library of
+        # 11,000 items is sent whole on every sync, almost all of it unchanged.
+        scope = {'item__source': source, **({'item__key__in': list(incoming)} if partial else {})}
+        files_of: dict[int, dict[str, ItemFile]] = defaultdict(dict)
+        for row in ItemFile.objects.filter(**scope):
+            files_of[row.item_id][row.key] = row
+        member_of: dict[int, set[int]] = defaultdict(set)
+        for item_id, coll_id in ItemCollection.objects.filter(**scope).values_list('item_id', 'collection_id'):
+            member_of[item_id].add(coll_id)
 
         # Collections: upsert, then parents (a parent may come after its child), then removals.
         colls = {c.key: c for c in Collection.objects.filter(source=source)}
@@ -216,7 +250,7 @@ def apply(source: Source, payload) -> dict:
                 row.save(update_fields=['parent'])
         wanted_colls = {c['key'] for c in snap['collections']}
         for key, row in colls.items():
-            if key not in wanted_colls and row.removed_at is None:
+            if not partial and key not in wanted_colls and row.removed_at is None:
                 row.removed_at = now
                 row.save(update_fields=['removed_at'])
                 summary.collections['removed'] += 1
@@ -247,42 +281,44 @@ def apply(source: Source, payload) -> dict:
                     if changed != ['removed_at']:
                         summary.items['updated'] += 1
                     # Title/creators feed the display bibliography of its documents.
-                    touched_docs.update(item.files.exclude(document=None).values_list('document_id', flat=True))
+                    touched_docs.update(r.document_id for r in files_of[item.pk].values() if r.document_id)
                 else:
                     summary.items['unchanged'] += 1
-            _set_memberships(item, data['collections'], colls)
-            _apply_files(item, data['files'], summary, touched_docs)
+            _set_memberships(item, data['collections'], colls, member_of[item.pk])
+            _apply_files(item, data['files'], summary, touched_docs, files_of[item.pk])
 
-        for key in live_keys - incoming.keys():
+        for key in (set() if partial else live_keys - incoming.keys()):
             item = existing[key]
             item.removed_at = now
             item.save(update_fields=['removed_at'])
             summary.items['removed'] += 1
             touched_docs.update(item.files.exclude(document=None).values_list('document_id', flat=True))
-        summary.items['removed'] += sum(1 for k in leaving if k in incoming)   # newly trashed
+        summary.items['removed'] += sum(1 for k in live_keys if k in incoming and incoming[k]['trashed'])
 
-        source.source_version = snap['source_version']
-        source.last_snapshot_at = now
-        source.save(update_fields=['source_version', 'last_snapshot_at'])
+        if not partial:
+            source.source_version = snap['source_version']
+            source.last_snapshot_at = now
+            source.save(update_fields=['source_version', 'last_snapshot_at'])
 
         for doc in Document.objects.filter(pk__in=touched_docs):
             refresh_display(doc)
 
-        summary.missing = missing_files(source)
-        summary.files['missing'] = len(summary.missing)
+        if not partial:
+            summary.missing = missing_files(source)
+            summary.files['missing'] = len(summary.missing)
     return summary.as_dict()
 
 
-def _set_memberships(item: Item, keys: list[str], colls: dict) -> None:
+def _set_memberships(item: Item, keys: list[str], colls: dict, have: set[int]) -> None:
     want = {colls[k].pk for k in keys}
-    have = set(ItemCollection.objects.filter(item=item).values_list('collection_id', flat=True))
     if want != have:
         ItemCollection.objects.filter(item=item).exclude(collection_id__in=want).delete()
         ItemCollection.objects.bulk_create([ItemCollection(item=item, collection_id=c) for c in want - have])
 
 
-def _apply_files(item: Item, files: list[dict], summary: Summary, touched_docs: set[int]) -> None:
-    rows = {f.key: f for f in item.files.all()}
+def _apply_files(item: Item, files: list[dict], summary: Summary, touched_docs: set[int],
+                 rows: dict[str, ItemFile]) -> None:
+    """`rows`: the item's stored files by key (taken from as they are matched)."""
     for f in files:
         row = rows.pop(f['key'], None)
         if row is None:
@@ -291,6 +327,10 @@ def _apply_files(item: Item, files: list[dict], summary: Summary, touched_docs: 
         same_bytes = row.pk and (
             (f['sha256'] and f['sha256'] == row.sha256) or
             (not f['sha256'] and f['md5'] and f['md5'] == row.md5))
+        if same_bytes and row.filename == f['filename'] and row.size == f['size']:
+            continue            # unchanged: no write, and its document's display stands
+        if row.document_id and row.filename != f['filename']:
+            touched_docs.add(row.document_id)       # the file name is the display's last resort
         row.filename, row.size = f['filename'], f['size']
         if not same_bytes:
             # New file, or its content changed: (re)resolve the document.
@@ -303,8 +343,8 @@ def _apply_files(item: Item, files: list[dict], summary: Summary, touched_docs: 
                 row.sha256 = row.sha256 or doc.sha256
                 row.md5 = row.md5 or doc.md5
                 summary.files['linked'] += 1
-        if row.document_id:
-            touched_docs.add(row.document_id)
+            if row.document_id:
+                touched_docs.add(row.document_id)
         row.save()
     for row in rows.values():           # files gone from the item
         if row.document_id:

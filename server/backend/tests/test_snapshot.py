@@ -4,7 +4,10 @@ import hashlib
 import json
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
+from library import snapshot
 from library.models import Collection, Document, Item, ItemCollection, ItemFile, Source
 
 from .conftest import make_pdf, sha256
@@ -12,6 +15,7 @@ from .conftest import make_pdf, sha256
 pytestmark = pytest.mark.django_db
 
 SYNC = {'X-PMSync-Version': '1'}
+PARTIAL = {'X-PMSync-Version': '2'}
 
 
 @pytest.fixture
@@ -197,6 +201,7 @@ def test_gzip_body(sync, users, data_dir):
     {'items': [{'key': 'a', 'collections': ['nowhere']}]},
     {'items': [{'key': 'a', 'files': [{'key': 'f', 'sha256': 'xyz'}]}]},
     {'items': [{'key': 'a', 'files': [{'key': 'f', 'size': -1}]}]},
+    {'partial': True, 'items': [{'key': 'a'}]},                       # a piece without the whole's keys
 ])
 def test_a_malformed_snapshot_is_refused_whole(sync, users, data_dir, snap):
     s = sync('alice')
@@ -209,7 +214,7 @@ def test_an_old_or_missing_sync_version_is_told_what_to_get(sync, users, data_di
     src = s.source()
     resp = client.put(f'/api/v1/sources/{src}/snapshot', b'{}', content_type='application/json',
                       headers={'X-PM-User': 'alice'})
-    assert resp.status_code == 426 and resp.json()['accepted'] == [1]
+    assert resp.status_code == 426 and resp.json()['accepted'] == [1, 2]
 
 
 def test_only_my_own_non_upload_sources_take_snapshots(sync, users, data_dir):
@@ -335,3 +340,67 @@ def test_a_zotero_item_is_not_edited_here(sync, users, data_dir, client):
     assert client.post(f'/items/{item.pk}/bibliography', {'title': 'x'}).status_code == 404
     item.refresh_from_db()
     assert item.title == 'From Zotero'
+
+
+def test_a_partial_snapshot_changes_only_what_it_carries(sync, users, data_dir):
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/9')
+    coll = [{'key': 'C1', 'name': 'Trilobites'}]
+    whole = [folder_item(f'K{i}', make_pdf(1, f'p{i}'), collection='C1') for i in range(3)]
+    s.snapshot(src, {'source_version': '7', 'collections': coll, 'items': whole})
+    before = Source.objects.get(pk=src)
+
+    new = folder_item('K3', make_pdf(1, 'p3'))
+    piece = {'partial': True, 'keys': ['K0', 'K1', 'K2', 'K3'], 'source_version': '8', 'collections': coll,
+             'items': [whole[0] | {'title': 'Agnostida'}, new]}
+    out = s.snapshot(src, piece, headers=PARTIAL)
+    assert out['items'] == {'added': 1, 'updated': 1, 'removed': 0, 'revived': 0, 'unchanged': 0}
+    assert out['missing'] == [] and out['collections']['removed'] == 0
+    assert Item.objects.live().filter(source_id=src).count() == 4          # K1, K2 left out, not removed
+    assert Item.objects.get(key='K0').title == 'Agnostida'
+    after = Source.objects.get(pk=src)
+    assert (after.source_version, after.last_snapshot_at) == (before.source_version, before.last_snapshot_at)
+
+    # The full snapshot that ends the sync finds it done, and lists what to upload.
+    full = s.snapshot(src, {'source_version': '8', 'collections': coll, 'items': [*piece['items'], *whole[1:]]})
+    assert full['items']['unchanged'] == 4 and full['files']['missing'] == 4
+
+
+def test_a_partial_is_refused_when_its_whole_would_remove_most_of_the_source(sync, users, data_dir):
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/10')
+    s.snapshot(src, {'items': [folder_item(f'K{i}', make_pdf(1, f'g{i}')) for i in range(8)]})
+
+    piece = {'partial': True, 'keys': ['K0', 'X1'], 'items': [folder_item('X1', make_pdf(1, 'x'))]}
+    refused = s.snapshot(src, piece, headers=PARTIAL, status=409)
+    assert (refused['error'], refused['removing'], refused['live']) == ('mass_removal', 7, 8)
+    assert not Item.objects.filter(key='X1').exists()                    # nothing landed
+
+    out = s.snapshot(src, piece | {'allow_mass_removal': True}, headers=PARTIAL)
+    assert out['items']['added'] == 1
+    assert Item.objects.live().filter(source_id=src).count() == 9          # a piece still removes nothing
+
+
+def test_an_unchanged_snapshot_writes_nothing_and_refreshes_no_display(sync, users, data_dir, monkeypatch):
+    s = sync('alice')
+    src = s.source(kind='zotero', external_id='users/11')
+    pdfs = [make_pdf(1, f'u{i}') for i in range(12)]
+    items = [folder_item(f'K{i:02d}', p, collection='C1') | {'title': f'Title {i}'} for i, p in enumerate(pdfs)]
+    snap = {'collections': [{'key': 'C1', 'name': 'C'}], 'items': items}
+    s.snapshot(src, snap)
+    for p in pdfs:
+        s.put_blob(p)
+    refreshed = []
+    monkeypatch.setattr(snapshot, 'refresh_display', lambda doc: refreshed.append(doc.sha256))
+
+    with CaptureQueriesContext(connection) as q:
+        assert s.snapshot(src, snap)['items']['unchanged'] == 12
+    writes = [x['sql'] for x in q.captured_queries if x['sql'].split()[0] in ('INSERT', 'UPDATE', 'DELETE')]
+    assert all('"library_source"' in w for w in writes), writes              # only its last-sync time
+    assert len(q.captured_queries) < 20                                      # not a few per item
+    assert refreshed == []
+
+    items[3] = items[3] | {'title': 'Retitled'}
+    items[5] = items[5] | {'files': [items[5]['files'][0] | {'filename': 'renamed.pdf'}]}
+    s.snapshot(src, snap)
+    assert sorted(refreshed) == sorted([sha256(pdfs[3]), sha256(pdfs[5])])
