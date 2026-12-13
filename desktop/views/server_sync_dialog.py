@@ -48,6 +48,7 @@ class ServerSyncDialog(QDialog):
         self._thread: QThread | None = None
         self._worker: ServerSyncWorker | None = None
         self._refused: tuple[int, int] | None = None
+        self._done_ok = False
 
         url, user = server_sync.server_settings()
         self.server_edit = QLineEdit(url)
@@ -162,7 +163,7 @@ class ServerSyncDialog(QDialog):
         self._worker.status.connect(self.status_label.setText)
         self._worker.refused.connect(self._on_refused)
         self._worker.done.connect(self._on_done)
-        self._refused = None
+        self._refused, self._done_ok = None, False
         self._thread.start()
         self._update_buttons()
 
@@ -170,10 +171,19 @@ class ServerSyncDialog(QDialog):
         self._refused = (removing, live)
 
     def _on_done(self, ok: bool):
+        # Only note it. This runs inside the worker's own signal: dropping the worker here
+        # deletes the PyQt proxy that is making this very call, and the GUI thread crashes
+        # once it returns (Windows CI, 12-13). Finish from the event loop instead.
+        self._done_ok = ok
+        QTimer.singleShot(0, self._finish)
+
+    def _finish(self):
+        ok = self._done_ok
         thread, self._thread, self._worker = self._thread, None, None
         if thread is not None:
             thread.quit()
-            thread.wait()
+            thread.wait()               # run() has returned: the worker may go now
+            thread.deleteLater()
         self._update_buttons()
         self.refresh_last_sync()
         if not ok and self._refused:
