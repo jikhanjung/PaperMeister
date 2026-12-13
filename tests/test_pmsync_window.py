@@ -236,6 +236,25 @@ def test_the_window_switches_to_english_and_remembers_it(env):
     i18n.set_language('ko')
 
 
+def test_the_language_box_outlives_its_own_signal(env):
+    # The switch runs inside the box's currentIndexChanged, and Qt goes on with the box after
+    # (currentTextChanged): deleting it there is a use-after-free — a crash on Windows CI (12-14).
+    from PyQt6 import sip
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    from pmsync import i18n
+    SyncWindow, _ = env
+    w = logged_in(SyncWindow)
+    old = w.lang_box
+    texts = []
+    old.currentTextChanged.connect(texts.append)
+    old.setCurrentIndex(list(i18n.LANGUAGES).index('en'))
+    assert not sip.isdeleted(old) and texts and w.lang_box is not old
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    assert sip.isdeleted(old)                                   # gone once the event loop has it
+    i18n.set_language('ko')
+
+
 def test_every_korean_text_has_english():
     """Every T('…') in the window has an English line (a missing one would show Korean)."""
     import ast

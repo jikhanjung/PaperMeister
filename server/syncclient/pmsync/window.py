@@ -449,7 +449,13 @@ class SyncWindow(QWidget):
         config.save(self.prefs)
         i18n.set_language(code)
         server_text, user_text, log_text = self.server_edit.text(), self.user_edit.text(), self.log.toPlainText()
-        QWidget().setLayout(self.layout())         # the old layout and its widgets go with a throwaway parent
+        # The old layout and its widgets go with a hidden holder, deleted later: this runs
+        # inside the language box's own signal, and the box goes on after we return
+        # (currentTextChanged comes next). Deleting it now crashed on Windows (12-14).
+        holder = QWidget(self)
+        holder.hide()
+        holder.setLayout(self.layout())
+        holder.deleteLater()
         self._build()
         self.server_edit.setText(server_text)
         self.user_edit.setText(user_text)
