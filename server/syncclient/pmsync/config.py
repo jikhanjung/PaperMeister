@@ -35,6 +35,11 @@ class SourceConfig:
     library_id: str = ''          # zotero: user library id
     api_key: str = ''             # zotero
     zotero_dir: str = ''          # zotero: local data folder (storage/), optional
+    #: zotero: a folder laid out like Zotero's storage/ (<attachment key>/<file>) —
+    #: the desktop app's pdf_cache. Optional. A file found here that Zotero gave an
+    #: md5 for is not read up front: the md5 ties it to its document, and it is read
+    #: only if the server lacks it (sources.zotero, sync.upload).
+    storage_dir: str = ''
     #: zotero: only these collections (keys or names) and everything under them;
     #: empty = the whole library.
     collections: list[str] = field(default_factory=list)

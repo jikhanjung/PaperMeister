@@ -114,11 +114,27 @@ def _local_file(att: dict, zotero_dir: Path | None) -> Path | None:
     return None
 
 
+def _stored_file(att: dict, storage_dir: Path | None) -> Path | None:
+    """The attachment in a storage/-like folder: under its own name, or the folder's
+    only PDF (the desktop's pdf_cache may name it differently)."""
+    if storage_dir is None:
+        return None
+    folder = storage_dir / att['key']
+    if att.get('filename') and (folder / att['filename']).is_file():
+        return folder / att['filename']
+    try:
+        pdfs = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == '.pdf']
+    except OSError:
+        return None
+    return pdfs[0] if len(pdfs) == 1 else None
+
+
 def scan(cfg: SourceConfig, cache: HashCache, *, api=None) -> Scan:
     api = api or ZoteroAPI(cfg.library_id, cfg.api_key)
     lib = refresh(cfg, api)
     trash = set(lib['trash'])
     zotero_dir = Path(cfg.zotero_dir) if cfg.zotero_dir else None
+    storage_dir = Path(cfg.storage_dir) if cfg.storage_dir else None
     out = Scan(snapshot={})
 
     attachments: dict[str, list[dict]] = {}
@@ -142,6 +158,12 @@ def scan(cfg: SourceConfig, cache: HashCache, *, api=None) -> Scan:
         entry = {'key': att['key'], 'filename': att.get('filename') or att['key'],
                  'md5': att.get('md5') or '', 'size': None}
         local = _local_file(att, zotero_dir)
+        if local is None and (stored := _stored_file(att, storage_dir)) is not None:
+            if entry['md5']:
+                # Zotero's md5 is enough to match it on the server; read it only if it has to go up.
+                out.local[(item_key, att['key'])] = stored
+                return entry
+            local = stored
         if local is not None:
             try:
                 sha, md5, size = cache.get(local)

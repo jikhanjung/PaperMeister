@@ -40,6 +40,11 @@ only if the user agrees. CLI and window share settings and caches.
   worker and deleted after. The library is cached (`zotero/<library>.json`) and refreshed by
   library version: unchanged means no item calls. `--collection` (key or name, repeatable)
   takes those collections and everything under them; an unknown name is an error.
+  `SourceConfig.storage_dir` (no CLI flag; the desktop app sets it to its `pdf_cache`) is a
+  folder laid out like `storage/` (`<attachment key>/<file>`, or that folder's only PDF). A
+  file found there is **not read up front** when Zotero gives its md5 — the md5 ties it to its
+  document — and is read only if the server lacks it; if its md5 then isn't Zotero's (another
+  edition), Zotero's own file is downloaded instead (desktop devlog 137).
 - **Uploads** go 3 at a time (`--workers`, at most 4), streamed. A failed upload is retried by
   the next sync, which lists it as missing again.
 - A sync that would remove more than half of a source's items is refused by the server;

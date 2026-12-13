@@ -193,3 +193,50 @@ def test_an_unknown_collection_name_is_an_error_not_an_empty_sync(env):
     with pytest.raises(ValueError, match='Typo'):
         run(url, 'alice', cfg, FakeZotero(), cache)
     assert Item.objects.count() == 0
+
+
+def stored(tmp_path, files: dict) -> str:
+    """A storage/-like folder (the desktop's pdf_cache): <attachment key>/<any name>.pdf."""
+    root = tmp_path / 'pdf_cache'
+    for key, data in files.items():
+        (root / key).mkdir(parents=True, exist_ok=True)
+        (root / key / f'cached {key}.pdf').write_bytes(data)
+    return str(root)
+
+
+def test_a_storage_dir_sends_its_files_and_reads_none_the_server_has(env, tmp_path):
+    url, zdir, cache = env
+    zot = FakeZotero()
+    cfg = SourceConfig(name='Z', kind='zotero', library_id='120', api_key='k',
+                       storage_dir=stored(tmp_path, {'X1': PDF_LOCAL, 'X2': PDF_REMOTE}))
+    r = run(url, 'alice', cfg, zot, cache)
+    assert (r.uploaded, zot.downloads) == (3, ['S1'])          # X1 and X2 went up from the folder
+    assert Document.objects.count() == 3
+
+    bob_zot, misses = FakeZotero(), cache.misses
+    cfg = SourceConfig(name='Z', kind='zotero', library_id='121', api_key='k',
+                       storage_dir=stored(tmp_path / 'bob', {'X1': PDF_LOCAL, 'X2': PDF_REMOTE}))
+    r = run(url, 'bob', cfg, bob_zot, cache)
+    assert (r.uploaded, bob_zot.downloads, cache.misses) == (0, [], misses)   # matched by md5, nothing read
+    assert r.summary['files']['linked'] == 3
+
+
+def test_a_stored_copy_that_is_not_zoteros_file_is_downloaded_instead(env, tmp_path):
+    url, zdir, cache = env
+    zot = FakeZotero()
+    cfg = SourceConfig(name='Z', kind='zotero', library_id='122', api_key='k',
+                       storage_dir=stored(tmp_path, {'X2': PDF_LOOSE}))       # another PDF under X2's key
+    r = run(url, 'alice', cfg, zot, cache)
+    assert sorted(zot.downloads) == ['S1', 'X1', 'X2'] and r.uploaded == 3
+    assert Document.objects.filter(sha256=hashlib.sha256(PDF_REMOTE).hexdigest()).exists()
+
+
+def test_a_lookup_bigger_than_one_request_goes_in_batches(env, monkeypatch):
+    url, zdir, cache = env
+    run(url, 'alice', SourceConfig(name='Z', kind='zotero', library_id='123', api_key='k', zotero_dir=str(zdir)),
+        FakeZotero(), cache)
+    monkeypatch.setattr(Server, 'LOOKUP_BATCH', 2)
+    shas = [hashlib.sha256(p).hexdigest() for p in (PDF_LOCAL, PDF_REMOTE)] + ['0' * 64]
+    have = Server(url, 'alice').lookup(sha256=shas, md5=[md5(PDF_LOOSE), 'f' * 32])
+    assert sorted(have['sha256']) == sorted(shas[:2])
+    assert list(have['md5']) == [md5(PDF_LOOSE)]

@@ -125,6 +125,10 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
 
     def upload(m: dict, local: Path | None) -> int:
         path, fetched = local, False
+        if path is not None and not m['sha256'] and m.get('md5') and cache.get(path)[1] != m['md5']:
+            # A stored copy that is not Zotero's file (a storage_dir file not read up front):
+            # send Zotero's own instead.
+            path = None if scan.fetch is not None else path
         if path is None:
             tell('fetching', name=m['filename'] or m['key'])
             path, fetched = scan.fetch(m['item'], m['key']), True

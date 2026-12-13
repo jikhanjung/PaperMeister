@@ -57,9 +57,22 @@ class Server:
             headers={'Content-Type': 'application/json', 'Content-Encoding': 'gzip',
                      'X-PMSync-Version': str(PROTOCOL)}))
 
+    #: The server answers at most this many hashes (both lists together) per lookup.
+    LOOKUP_BATCH = 5000
+
     def lookup(self, sha256: list[str] = (), md5: list[str] = ()) -> dict:
-        return self._check(self.http.post(f'{self.base}/blobs/lookup', timeout=self.timeout,
-                                          json={'sha256': list(sha256), 'md5': list(md5)}))
+        """Which of these the server has: {'sha256': [...], 'md5': {md5: sha256}}.
+        Asked in batches — a whole library is more than one request may carry."""
+        wanted = [('sha256', h) for h in sha256] + [('md5', h) for h in md5]
+        have: dict = {'sha256': [], 'md5': {}}
+        for start in range(0, len(wanted), self.LOOKUP_BATCH) if wanted else [0]:
+            chunk = wanted[start:start + self.LOOKUP_BATCH]
+            got = self._check(self.http.post(f'{self.base}/blobs/lookup', timeout=self.timeout, json={
+                'sha256': [h for kind, h in chunk if kind == 'sha256'],
+                'md5': [h for kind, h in chunk if kind == 'md5']}))
+            have['sha256'] += got.get('sha256') or []
+            have['md5'].update(got.get('md5') or {})
+        return have
 
     def put_blob(self, sha256: str, path: Path) -> dict:
         """Stream the file; a multi-hundred-MB volume never sits in memory."""
