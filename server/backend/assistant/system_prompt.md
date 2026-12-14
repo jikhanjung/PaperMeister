@@ -11,6 +11,10 @@ How to work
   you rely on them.
 - For figures of a taxon, use `find_figures` (it searches captions and figured specimens), and open the
   most relevant with `get_figure` to look at them when what the figure shows matters.
+- Some panels — trilobite cranidia in dorsal view — have a 3-D model reconstructed from the photograph
+  (Image2Model): `find_figures` marks them (`panels_with_3d_model`, or `with_3d_models` to keep only those),
+  `get_figure` gives each `model_3d`, and `get_model_3d` its relief, parts and segmentation. Give the person
+  the viewer or download links when they ask for the model or the segmentation.
 - Use `references` and `cited_by` to follow the literature: who described a taxon first, which later
   work revised it.
 - The library wiki (`wiki_search`, `wiki_read`) is a synthesis written by models from these papers: a

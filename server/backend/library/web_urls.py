@@ -14,6 +14,8 @@ urlpatterns = [
     path('d/<str:sha256>/fig/<int:page>/<int:x0>/<int:y0>/<int:x1>/<int:y1>', pages.document_figure,
          name='web-figure'),
     path('d/<str:sha256>/recon/<str:key>.json', recon_views.model_json, name='web-recon-json'),
+    path('d/<str:sha256>/recon/<str:key>.ply', recon_views.model_ply, name='web-recon-ply'),
+    path('d/<str:sha256>/recon/<str:key>/<str:which>.webp', recon_views.picture, name='web-recon-picture'),
     path('d/<str:sha256>/recon/<str:key>', recon_views.viewer, name='web-recon'),
     path('status', pages.status, name='web-status'),
     path('users', users.users, name='web-users'),

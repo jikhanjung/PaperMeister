@@ -235,5 +235,38 @@ def test_figure_page_viewer_json_and_mcp(recon_dir, users, api, client, monkeypa
 
     ctx = tools.Context(user=alice, url=lambda path: 'http://testserver' + path)
     out = tools.get_figure(ctx, fig.pk, include_image=False)
-    assert out['panels'][0]['model_3d']['url'].endswith(f'/d/{doc.sha256}/recon/552_3a')
+    assert out['panels'][0]['model_3d']['viewer_url'].endswith(f'/d/{doc.sha256}/recon/552_3a')
     assert 'model_3d' not in out['panels'][1]
+
+
+def test_mcp_marks_models_and_hands_them_out(recon_dir, users, api, client):
+    alice, _ = users
+    doc = add_doc(api, 'alice', 'w', [PAGE_1])
+    fig = plate(doc, [('3a', 'Redlichia sp., cranidium, dorsal')], [('3a', 0, (8, 240, 346, 448))])
+    plain = Figure.objects.create(document=doc, file_hash=doc.sha256, page=0, name='Fig. 9', bbox_page_1000='[0, 0, 50, 50]')
+    FigureEntry.objects.create(figure=plain, order=0, label='1', description='Redlichia sp., pygidium')
+    recon.save_model(doc, fig, 0, [67, 67, 961, 938], '3a', [8, 240, 346, 448], model_data(), key='552_3a',
+                     origin=ReconModel.INDEX)
+    ctx = tools.Context(user=alice, url=lambda path: 'http://testserver' + path)
+
+    found = tools.find_figures(ctx, 'Redlichia')
+    marks = {r['figure_id']: r.get('panels_with_3d_model') for r in found['results']}
+    assert marks == {fig.pk: ['3a'], plain.pk: None}
+    assert [r['figure_id'] for r in tools.find_figures(ctx, 'Redlichia', with_3d_models=True)['results']] == [fig.pk]
+
+    m3d = tools.get_figure(ctx, fig.pk, include_image=False)['panels'][0]['model_3d']
+    assert m3d['model_key'] == '552_3a' and m3d['ply_url'].endswith('/recon/552_3a.ply')
+    out = tools.get_model_3d(ctx, '552_3a', image='parts')
+    assert out['figure_id'] == fig.pk and out['parts_legend'] == ['glabella'] and out['_image'][1] == 'image/webp'
+    assert '_image' not in tools.get_model_3d(ctx, '552_3a', image='none')
+    with pytest.raises(tools.ToolError):
+        tools.get_model_3d(ctx, 'nope')
+
+    client.force_login(alice)
+    ply = client.get(f'/d/{doc.sha256}/recon/552_3a.ply?colours=photo')
+    assert ply.status_code == 200 and ply.content.startswith(b'ply\nformat binary_little_endian 1.0')
+    assert b'element vertex 3' in ply.content and b'element face 1' in ply.content
+    body = ply.content.split(b'end_header\n', 1)[1]
+    assert len(body) == 3 * 15 + 1 * 13 and body[12:15] == bytes([229, 229, 229])    # photo colour .9 (float32)
+    assert client.get(f'/d/{doc.sha256}/recon/552_3a/mask.webp')['Content-Type'] == 'image/webp'
+    assert client.get(f'/d/{doc.sha256}/recon/552_3a/other.webp').status_code == 404

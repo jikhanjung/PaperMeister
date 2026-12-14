@@ -138,6 +138,38 @@ def model_json(model: ReconModel) -> dict:
     return out
 
 
+def ply(model: ReconModel, colours: str = 'parts') -> bytes:
+    """The mesh as a binary PLY (x, y, z in units of the half-width E, as i2m's viewer
+    exports it), coloured by the parts (`parts`) or by the photograph (`photo`)."""
+    import struct
+    d = model_dir(model.key, model.document.sha256)
+    arrays = unpack_mesh((d / MESH_NAME).read_bytes())
+    v, f = arrays['V'], arrays['F']
+    c = arrays['Cr' if colours == 'photo' else 'Cp']
+    n, m = len(v) // 12, len(f) // 12
+    xyz = struct.unpack(f'<{n * 3}f', v)
+    rgb = [max(0, min(255, round(x * 255))) for x in struct.unpack(f'<{n * 3}f', c)]
+    tri = struct.unpack(f'<{m * 3}I', f)
+    head = (f'ply\nformat binary_little_endian 1.0\ncomment Image2Model reconstruction {model.key}, '
+            f'units = half-width E, colours = {colours}\nelement vertex {n}\nproperty float x\nproperty float y\n'
+            f'property float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n'
+            f'element face {m}\nproperty list uchar int vertex_indices\nend_header\n').encode('ascii')
+    out = bytearray(head)
+    vert = struct.Struct('<3f3B')
+    for i in range(n):
+        out += vert.pack(*xyz[3 * i:3 * i + 3], *rgb[3 * i:3 * i + 3])
+    face = struct.Struct('<B3i')
+    for j in range(m):
+        out += face.pack(3, *tri[3 * j:3 * j + 3])
+    return bytes(out)
+
+
+def picture_path(model: ReconModel, which: str) -> Path:
+    """One of the two segmentation pictures (WebP): `mask` (the outline over the
+    photograph) or `parts` (the parts, coloured as the legend)."""
+    return model_dir(model.key, model.document.sha256) / (PARTS_NAME if which == 'parts' else MASK_NAME)
+
+
 def _parse_time(value) -> datetime | None:
     if not value:
         return None

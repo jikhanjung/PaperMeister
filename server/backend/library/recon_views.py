@@ -8,7 +8,7 @@ back in i2m's shape (`library.recon.model_json`).
 import json
 
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_GET
@@ -46,6 +46,39 @@ def model_json(request, sha256: str, key: str):
     response = JsonResponse(recon.model_json(_model(request, sha256, key)))
     response['Cache-Control'] = 'private, max-age=86400'
     return response
+
+
+@login_required
+@require_GET
+def picture(request, sha256: str, key: str, which: str):
+    if which not in ('mask', 'parts'):
+        raise Http404('no such picture')
+    model = _model(request, sha256, key)
+    response = FileResponse(open(recon.picture_path(model, which), 'rb'),   # noqa: SIM115 — FileResponse closes it
+                            content_type='image/webp')
+    response['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
+@login_required
+@require_GET
+def model_ply(request, sha256: str, key: str):
+    model = _model(request, sha256, key)
+    colours = 'photo' if request.GET.get('colours') == 'photo' else 'parts'
+    response = HttpResponse(recon.ply(model, colours), content_type='application/octet-stream')
+    response['Content-Disposition'] = f'attachment; filename="{key}-{colours}.ply"'
+    return response
+
+
+def links(model: ReconModel, absolute=lambda path: path) -> dict:
+    """Where to get a model: the viewer, its data (i2m's JSON), a PLY mesh, the two
+    segmentation pictures. `absolute` makes them full URLs (the MCP tools)."""
+    sha, key = model.document.sha256, model.key
+    return {'viewer_url': absolute(reverse('web-recon', args=[sha, key])),
+            'model_json_url': absolute(reverse('web-recon-json', args=[sha, key])),
+            'ply_url': absolute(reverse('web-recon-ply', args=[sha, key])),
+            'mask_url': absolute(reverse('web-recon-picture', args=[sha, key, 'mask'])),
+            'parts_url': absolute(reverse('web-recon-picture', args=[sha, key, 'parts']))}
 
 
 def panel_links(figures, views: list[dict]) -> None:

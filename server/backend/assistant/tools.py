@@ -23,7 +23,7 @@ from django.db import connection
 from django.db.models import Count, Q
 from django.urls import reverse
 
-from library import recon
+from library import recon, recon_views
 from library import search as library_search
 from library.models import (
     Collection,
@@ -31,6 +31,7 @@ from library.models import (
     Figure,
     FigureEntry,
     InfoExtraction,
+    ReconModel,
     Reference,
     Source,
 )
@@ -252,7 +253,7 @@ def _figure_brief(ctx: Context, fig: Figure, entries: list | None = None) -> dic
 
 
 def find_figures(ctx: Context, query: str, collection_id=None, year_from=None, year_to=None,
-                 limit: int = 20) -> dict:
+                 limit: int = 20, with_3d_models: bool = False) -> dict:
     """Figures whose caption, or one of whose entries, matches."""
     query = (query or '').strip()
     if not query:
@@ -280,12 +281,21 @@ def find_figures(ctx: Context, query: str, collection_id=None, year_from=None, y
     figs = (Figure.objects.filter(pk__in=list(rank), dismissed=False, document__in=allowed)
             .exclude(assembly=PAGE).select_related('document'))
     figs = [f for f in figs if _in_years(f.document, year_from, year_to)]
+    with_models: dict[int, list[str]] = {}
+    for fid, label in (ReconModel.objects.filter(figure__in=[f.pk for f in figs], accepted=True)
+                       .exclude(key='').values_list('figure_id', 'label')):
+        with_models.setdefault(fid, []).append(label)
+    if with_3d_models:
+        figs = [f for f in figs if f.pk in with_models]
     figs.sort(key=lambda f: (rank[f.pk], f.document_id, f.page))
     total = len(figs)
     figs = figs[:limit]
     entries = FigureEntry.objects.in_bulk([e for f in figs for e in entry_ids.get(f.pk, [])])
     results = [_figure_brief(ctx, f, [entries[e] for e in entry_ids.get(f.pk, []) if e in entries])
                for f in figs]
+    for r in results:
+        if r['figure_id'] in with_models:   # panels with an i2m 3-D model: get_figure has the links
+            r['panels_with_3d_model'] = sorted(with_models[r['figure_id']])
     return {'query': query, 'total_matches': total, 'count': len(results),
             'documents': len({r['doc_id'] for r in results}), 'results': results}
 
@@ -312,6 +322,34 @@ def figure_image(fig: Figure) -> tuple[str, str]:
     return base64.b64encode(buf.getvalue()).decode('ascii'), 'image/jpeg'
 
 
+def _model_brief(ctx: Context, m: ReconModel) -> dict:
+    return {'model_key': m.key, 'relief_E': m.relief_e, 'symmetry': m.symmetry,
+            **recon_views.links(m, ctx.url)}
+
+
+def get_model_3d(ctx: Context, model_key, image: str = 'mask') -> dict:
+    """One 3-D model: what it shows, its numbers, its parts legend, where to get the
+    mesh and the segmentation, and one segmentation picture to look at."""
+    m = (ReconModel.objects.filter(key=str(model_key or ''), accepted=True, document__in=_visible(ctx))
+         .exclude(key='').select_related('document', 'figure').first())
+    if m is None or not recon.has_files(m):
+        raise ToolError(f'no 3-D model {model_key!r}')
+    fig = m.figure
+    out = {'model_key': m.key, 'doc_id': m.document_id, 'doc_title': clip(m.document.title, 160),
+           'year': m.document.year, 'page': m.page + 1,
+           'figure_id': fig.pk if fig else None, 'figure_name': fig.name if fig else '', 'panel': m.label,
+           'specimen': m.specimen, 'description': m.description, 'relief_E': m.relief_e, 'symmetry': m.symmetry,
+           'parts_legend': [p.get('name') for p in json.loads(m.legend_json or '[]')],
+           'stats': json.loads(m.stats_json or '{}'), 'made_by': 'Image2Model (i2m)', 'i2m_version': m.version,
+           'origin': m.origin, **recon_views.links(m, ctx.url)}
+    if image in ('mask', 'parts'):
+        data = recon.picture_path(m, image).read_bytes()
+        out['_image'] = (base64.b64encode(data).decode('ascii'), 'image/webp')
+        out['image_shown'] = ('the outline found, drawn over the photograph' if image == 'mask'
+                              else 'the parts, coloured as parts_legend')
+    return out
+
+
 def get_figure(ctx: Context, figure_id, include_image: bool = True) -> dict:
     fig = _figure(ctx, figure_id)
     entries = sorted(fig.entries.all(), key=lambda e: e.order)
@@ -325,8 +363,7 @@ def get_figure(ctx: Context, figure_id, include_image: bool = True) -> dict:
     for p, row in zip((p for p in panels if not p.annotation), out['panels'], strict=True):
         m = recon.model_for_panel(models, fig, p.label, p.bbox_figure_1000) if models else None
         if m is not None:   # i2m's 3-D reconstruction of this panel (a cranidium in dorsal view)
-            row['model_3d'] = {'url': ctx.url(reverse('web-recon', args=[fig.document.sha256, m.key])),
-                               'relief_E': m.relief_e}
+            row['model_3d'] = _model_brief(ctx, m)
     if include_image:
         try:
             out['_image'] = figure_image(fig)
@@ -531,12 +568,25 @@ TOOLS = {
         'specimen number, description — usually the taxon name). Same query syntax as search. '
         'Returns figures with caption, matching entries, page and an image_url a person can open.'),
         {'query': {'type': 'string'}, 'collection_id': _COLLECTION, **_YEARS,
-         'limit': {'type': 'integer', 'description': 'figures, at most 60 (default 20)'}}, ['query']),
+         'limit': {'type': 'integer', 'description': 'figures, at most 60 (default 20)'},
+         'with_3d_models': {'type': 'boolean', 'description': 'only figures with a 3-D model of a panel'}},
+        ['query']),
     'get_figure': (get_figure, (
-        'One figure in full: caption, every entry, the panels (a panel with a 3-D model of the '
-        'specimen, made by Image2Model, carries model_3d.url), and the image itself so you can look at it.'),
+        'One figure in full: caption, every entry, the panels, and the image itself so you can look at it. '
+        'A panel with a 3-D model of its specimen (a trilobite cranidium in dorsal view, reconstructed '
+        'by Image2Model) carries model_3d: model_key, relief_E, and URLs for the viewer, the mesh (PLY), '
+        'the model data (JSON) and the two segmentation pictures.'),
         {'figure_id': {'type': 'integer'},
          'include_image': {'type': 'boolean', 'description': 'default true'}}, ['figure_id']),
+    'get_model_3d': (get_model_3d, (
+        'One 3-D model of a figured specimen (model_key from get_figure\'s model_3d): the specimen, '
+        'relief (height over half-width, relief_E), mask symmetry, the parts it was segmented into, '
+        'URLs to download the mesh (PLY, colours=parts|photo), the model data (JSON) and the '
+        'segmentation pictures, and one segmentation picture to look at.'),
+        {'model_key': {'type': 'string'},
+         'image': {'type': 'string', 'enum': ['mask', 'parts', 'none'],
+                   'description': 'mask: the outline over the photograph (default); parts: the parts coloured'}},
+        ['model_key']),
     'references': (references, (
         'The reference list of a paper, in order. Entries that are papers in this library carry '
         'in_library (their doc_id).'),

@@ -49,7 +49,8 @@ python3 askpapers.py --eval questions.json --out runs/<이름> [--only F01,R02] 
 | `get_document` | 서지, 초록, 컬렉션, 쪽 수, 도판·참고문헌 수, 피인용 수, 섹션 목차(쪽) |
 | `read_pages` | 쪽 원문(1부터, 한 번에 30쪽, `max_chars`에서 끊고 `continue_from`) |
 | `find_figures` | 도판 캡션 + 도판 항목(표본 라벨·번호·설명) 검색, image_url |
-| `get_figure` | 도판 하나 전부 + 이미지(모델이 직접 본다) |
+| `get_figure` | 도판 하나 전부 + 이미지(모델이 직접 본다). 3D 모델이 있는 패널에는 `model_3d`(보기·PLY·JSON·분할 그림 주소) |
+| `get_model_3d` | 3D 모델 하나: 표본, 기복, 부위 목록, 내려받을 주소, 분할 그림 하나(모델이 직접 본다) |
 | `references` / `cited_by` | 참고문헌 목록(보유 논문은 `in_library`) / 이 논문을 인용한 보유 논문 |
 | `list_collections` | 컬렉션 트리(id로 검색 범위를 좁힌다) |
 

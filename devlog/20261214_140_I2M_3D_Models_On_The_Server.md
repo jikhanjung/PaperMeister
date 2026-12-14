@@ -40,6 +40,18 @@ i2m(ocrserver)이 삼엽충 cranidium 패널로 만든 3D 모델과 segmentation
   - MCP `get_figure`: 모델이 있는 패널에 `model_3d: {url, relief_E}`.
 - 설정: `PMSERVER_I2M_URL`(기본 `PMSERVER_OCR_WRAPPER_URL` + `/i2m`), `PMSERVER_RECON_DIR`. `server/README.md`에 적었다.
 
+## MCP에서 가져가기 (0.25.1, 사용자 요청)
+
+- `find_figures`: 3D 모델이 있는 도판에 `panels_with_3d_model`(패널 label 목록). `with_3d_models=true`면 그런 도판만.
+- `get_figure`: 모델이 있는 패널의 `model_3d`에 `model_key, relief_E, symmetry`와 주소 다섯:
+  `viewer_url`, `model_json_url`(i2m 모양), `ply_url`(binary PLY, `?colours=photo`면 사진 색), `mask_url`·`parts_url`(WebP).
+- 새 도구 `get_model_3d(model_key, image=mask|parts|none)`: 표본, 설명, 기복, 대칭, 부위 목록, 통계, 주소, 그리고 분할 그림 하나를 이미지로(모델이 직접 본다).
+- 웹 주소: `d/<sha>/recon/<key>.ply`, `d/<sha>/recon/<key>/mask.webp`·`parts.webp`. 권한은 문서 보기와 같다.
+  MCP가 주는 주소는 사람이 브라우저(로그인)로 여는 것이다.
+- PLY는 i2m 보기의 내보내기와 같은 단위(반폭 E)다. 색은 float32를 0–255로 반올림한다.
+- 조수 프롬프트(`assistant/system_prompt.md`)와 `server/askpapers/README.md`에 적었다.
+  공용 스킬 문서 `/usr/local/share/papermeister/skill/SKILL.md`는 root 소유라 고치지 않았다(도구 설명은 MCP가 스스로 알린다).
+
 ## 확인
 
 - 서버 테스트 266 passed, 1 skipped(새 `tests/test_recon.py` 16개). ruff 전체 통과, makemigrations 검사·번역 검사 통과.
