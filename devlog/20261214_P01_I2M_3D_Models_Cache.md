@@ -41,7 +41,7 @@ Image2Model(i2m)이 문헌의 삼엽충 cranidium 패널로 만든 3D 모델과 
   - `legend`: 부위 10개의 이름과 색. 예: anterior border, glabella, occipital ring.
   - `stats`: `width_px, height_px, half_width_px, relief_E, symmetry, seconds(약 1.1), vertices, faces`
   - `source`: index 한 줄과 같은 필드.
-- 크기: 4,220개를 그대로 두면 약 14 GB, gzip이면 약 7 GB다.
+- 크기: 4,220개를 그대로 두면 약 14 GB, gzip이면 약 7 GB다. paleolab 데이터 볼륨에 자리는 충분하다(사용자, 12-14).
 
 ## 서버와 맞춰 본 결과 (12-14, 읽기만)
 
@@ -138,7 +138,6 @@ i2m의 기준이다(i2m 037 `mseg_candidates.py`, 039 `recon_batch.py`). i2m은 
 
 ## 열린 것
 
-- paleolab 데이터 볼륨에 캐시 약 7 GB(gzip)를 둘 자리가 있는가. 12-14에 사용자에게 물었다.
 - dismissed 도판에 붙는 모델을 가져올지.
 - "삼엽충 논문"을 따로 가릴지. i2m 기준이 cranidium이라는 낱말로 거르므로 필요 없을 수도 있다.
 - 배치에 있던 "같은 표본의 옆·앞 패널과 길이·폭 ±30%" 검사를 PM 쪽에서도 할지.
