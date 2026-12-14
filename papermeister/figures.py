@@ -475,10 +475,14 @@ def decoration(box: Box, small_ok: bool) -> str | None:
     return None
 
 
+# A seal impression is an object (an archaeological sealing), not a mark on the page.
+_IMPRESSION = re.compile(r"\bseals?\s+impressions?\b|\bimpressions?\s+of\s+(?:an?\s+|the\s+)?seals?\b", re.I)
+
+
 def emblem_description(alt: str) -> bool:
     """Does the OCR describe this picture as a logo, seal, stamp, icon or ornament?"""
     head = ' '.join((alt or '').split()[:EMBLEM_HEAD_WORDS])
-    return bool(_EMBLEM.search(head)) and not _DEPICTION.search(head)
+    return bool(_EMBLEM.search(head)) and not _DEPICTION.search(head) and not _IMPRESSION.search(head)
 
 
 def is_emblem(picture: Region) -> bool:

@@ -11,11 +11,18 @@ folded) and writes the ids it folded, for undoing:
     python scripts/dismiss_emblem_figures.py --undo <ids file> --execute
 
 A row a person has touched, a named row, or one bigger than the rule's limit is left.
+
+It also applies the calls people made on the server (`scripts/figure_decisions/*.json`,
+devlog 144): a row they judged a logo folds even when the rule would keep it (big
+watermarks, blank pages, screenshots), and a row they judged a real figure is never
+folded — and a logo fold of it is undone. Rows are matched by file hash, page and a
+box overlapping by IoU >= 0.8, since figure ids differ between the two databases.
 """
 from __future__ import annotations
 
 import argparse
 import datetime
+import glob
 import json
 import os
 import sys
@@ -30,14 +37,49 @@ from papermeister.models import Figure, db  # noqa: E402
 from papermeister.paths import DATA_DIR  # noqa: E402
 
 LOGO = 'logo'
+DECISIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'figure_decisions')
+MATCH_IOU = 0.8
 
 
-def candidates():
+def load_decisions(folder: str = DECISIONS_DIR) -> dict[tuple[str, int], list[tuple[list, str]]]:
+    """(file hash, page) -> [(box, 'logo'|'figure')] from every decisions file."""
+    out: dict[tuple[str, int], list[tuple[list, str]]] = {}
+    for path in sorted(glob.glob(os.path.join(folder, '*.json'))):
+        with open(path, encoding='utf-8') as f:
+            for d in json.load(f)['decisions']:
+                out.setdefault((d['sha256'], d['page']), []).append((d['bbox'], d['decision']))
+    return out
+
+
+def _iou(a, b) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    inter = w * h
+    return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
+
+
+def decision(row, decisions) -> str | None:
+    """What a person decided about this row, if anything."""
+    box = json.loads(row.bbox_page_1000)
+    best = max(((_iou(box, b), d) for b, d in decisions.get((row.file_hash, row.page), [])), default=(0.0, None))
+    return best[1] if best[0] >= MATCH_IOU else None
+
+
+def candidates(decisions=None):
     rows = (Figure.select().where((Figure.dismissed == False) & (Figure.name == ''))  # noqa: E712
             .order_by(Figure.file_hash, Figure.page))
+    decisions = decisions if decisions is not None else load_decisions()
     pages: dict[str, list[str]] = {}
     for row in rows:
         if protection(row).assembly:
+            continue
+        said = decision(row, decisions)
+        if said == LOGO:
+            yield row
+            continue
+        if said == 'figure':
             continue
         if row.file_hash not in pages:
             pages = {row.file_hash: load_ocr_pages(row.file_hash)}     # one file's pages at a time
@@ -46,6 +88,13 @@ def candidates():
             continue
         if figures.emblem_figure(text[row.page], tuple(json.loads(row.bbox_page_1000))):
             yield row
+
+
+def revivals(decisions=None) -> list:
+    """Rows folded as 'logo' that a person judged a real figure."""
+    decisions = decisions if decisions is not None else load_decisions()
+    rows = Figure.select().where((Figure.dismissed == True) & (Figure.dismissed_by == LOGO))  # noqa: E712
+    return [r for r in rows if decision(r, decisions) == 'figure']
 
 
 def fold(rows: list, data_dir: str) -> str:
@@ -79,16 +128,24 @@ def main() -> None:
         print(f'unfolded {n}')
         return
 
-    found = list(candidates())
+    decisions = load_decisions()
+    found = list(candidates(decisions))
+    back = revivals(decisions)
     papers = len({r.paper_id for r in found})
     print(f'logo, seal, stamp or icon rows: {len(found)} in {papers} papers')
     for r in found[:20]:
         print(f'  figure {r.id}  paper {r.paper_id}  p.{r.page + 1}  {r.bbox_page_1000}')
+    print(f'logo folds a person judged a real figure: {len(back)}')
     if not args.execute:
-        print('dry run (--execute to fold them)')
+        print('dry run (--execute to fold them and unfold those)')
         return
-    out = fold(found, DATA_DIR)
-    print(f'folded {len(found)}; ids in {out} (undo: --undo {out} --execute)')
+    if found:
+        out = fold(found, DATA_DIR)
+        print(f'folded {len(found)}; ids in {out} (undo: --undo {out} --execute)')
+    if back:
+        n = (Figure.update(dismissed=False, dismissed_by='')
+             .where(Figure.id.in_([r.id for r in back])).execute())
+        print(f'unfolded {n} real figures')
 
 
 if __name__ == '__main__':

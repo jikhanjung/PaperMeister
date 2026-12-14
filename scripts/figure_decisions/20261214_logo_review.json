@@ -1,0 +1,1279 @@
+{
+ "about": "Figure rows a person judged on the server (2026-12-14, devlog 144/R07). Matched on the desktop by file hash, 0-based page and a box overlapping by IoU >= 0.8. decision \"logo\" folds the row as dismissed_by=logo; \"figure\" keeps it (and revives a logo fold).",
+ "decisions": [
+  {
+   "sha256": "192146ab483c308c71cc164cfaf4bf02fc470e9cd122c01fc6ed0f166d8b5810",
+   "page": 168,
+   "bbox": [
+    381,
+    89,
+    874,
+    335
+   ],
+   "decision": "figure",
+   "note": "logo review: a real figure, not a logo",
+   "server_figure": 139933
+  },
+  {
+   "sha256": "192146ab483c308c71cc164cfaf4bf02fc470e9cd122c01fc6ed0f166d8b5810",
+   "page": 278,
+   "bbox": [
+    488,
+    89,
+    872,
+    369
+   ],
+   "decision": "figure",
+   "note": "logo review: a real figure, not a logo",
+   "server_figure": 139985
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 372,
+   "bbox": [
+    294,
+    170,
+    656,
+    295
+   ],
+   "decision": "figure",
+   "note": "logo review: a real figure, not a logo",
+   "server_figure": 143564
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 372,
+   "bbox": [
+    134,
+    590,
+    388,
+    774
+   ],
+   "decision": "figure",
+   "note": "logo review: a real figure, not a logo",
+   "server_figure": 143567
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 372,
+   "bbox": [
+    428,
+    619,
+    762,
+    780
+   ],
+   "decision": "figure",
+   "note": "logo review: a real figure, not a logo",
+   "server_figure": 143568
+  },
+  {
+   "sha256": "192146ab483c308c71cc164cfaf4bf02fc470e9cd122c01fc6ed0f166d8b5810",
+   "page": 411,
+   "bbox": [
+    421,
+    89,
+    875,
+    543
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 140021
+  },
+  {
+   "sha256": "1bc0d684b1e72c007175cc2ebe1ab254199df2c7f16281edc84e8de74bbe2d80",
+   "page": 66,
+   "bbox": [
+    50,
+    80,
+    965,
+    985
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 164402
+  },
+  {
+   "sha256": "37f775e7a1d041e423d724134bc86267e35bef501a0115f2cd813dd103f6d9c7",
+   "page": 749,
+   "bbox": [
+    185,
+    132,
+    890,
+    822
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 132791
+  },
+  {
+   "sha256": "5050f0f1fe0279f3389b8665f48e862a10a76290e014d9a7b12d3213e021218b",
+   "page": 81,
+   "bbox": [
+    84,
+    512,
+    914,
+    699
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 147810
+  },
+  {
+   "sha256": "5050f0f1fe0279f3389b8665f48e862a10a76290e014d9a7b12d3213e021218b",
+   "page": 95,
+   "bbox": [
+    80,
+    717,
+    920,
+    900
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 147841
+  },
+  {
+   "sha256": "5050f0f1fe0279f3389b8665f48e862a10a76290e014d9a7b12d3213e021218b",
+   "page": 134,
+   "bbox": [
+    81,
+    96,
+    914,
+    391
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 147923
+  },
+  {
+   "sha256": "5dd68df26f55b209338ea4d124f346a7492fa4259af8f2e3419c626ab2bce50e",
+   "page": 68,
+   "bbox": [
+    129,
+    194,
+    865,
+    550
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 38386
+  },
+  {
+   "sha256": "5dd68df26f55b209338ea4d124f346a7492fa4259af8f2e3419c626ab2bce50e",
+   "page": 73,
+   "bbox": [
+    165,
+    88,
+    831,
+    714
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 38391
+  },
+  {
+   "sha256": "5f175aa6ff60afcf185bfc5406258e662b54c2f8fa1adcffe9eea4c6dbb32b4f",
+   "page": 113,
+   "bbox": [
+    160,
+    174,
+    830,
+    682
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 116015
+  },
+  {
+   "sha256": "765042611e6f661bf78874c68455ea5e080bad71fddd575188d747a77ab4664f",
+   "page": 300,
+   "bbox": [
+    52,
+    57,
+    959,
+    951
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 164977
+  },
+  {
+   "sha256": "7ae5eaf22370b19d38f858e8cc798da78a0045a5c32336b9165c12cfde85448d",
+   "page": 44,
+   "bbox": [
+    154,
+    184,
+    814,
+    734
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 138697
+  },
+  {
+   "sha256": "81708fea7bbc7f30fc5a22242fd9bda929f00afe7e82a3efa723c942188e5f27",
+   "page": 31,
+   "bbox": [
+    102,
+    106,
+    829,
+    838
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 52686
+  },
+  {
+   "sha256": "83ca4900ef56e579892d27403700b077ab55af93bac5a2a6fd248284346ec3c6",
+   "page": 591,
+   "bbox": [
+    310,
+    208,
+    666,
+    733
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 133285
+  },
+  {
+   "sha256": "8991ffb99cff8df654f2284fc1e9a4165ed4e54249d31ce8b0028e9342ace162",
+   "page": 1,
+   "bbox": [
+    83,
+    253,
+    594,
+    898
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 56666
+  },
+  {
+   "sha256": "a5e50da677e8d0d1304d7a05b39620dac044318cc7ebbb178e85ee752caab3fd",
+   "page": 85,
+   "bbox": [
+    387,
+    89,
+    875,
+    732
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 146637
+  },
+  {
+   "sha256": "a68a090d940dcbc5371e8dfc0e396548a3856a4bf8c67cc178581c829147f297",
+   "page": 191,
+   "bbox": [
+    389,
+    84,
+    891,
+    437
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 141124
+  },
+  {
+   "sha256": "cee31bce73fe3acf2f3b2bbdc9d721652ed04850fd605ab24f18952cdfa40f89",
+   "page": 90,
+   "bbox": [
+    126,
+    117,
+    836,
+    824
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 116370
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 368,
+   "bbox": [
+    0,
+    106,
+    354,
+    995
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 143558
+  },
+  {
+   "sha256": "d7689c292203c290824c7e5bac1df416f895fb47e59193ee94827668a29f4a3e",
+   "page": 297,
+   "bbox": [
+    374,
+    82,
+    877,
+    417
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 130899
+  },
+  {
+   "sha256": "d9359ccddcd2c57ea211c992a151e6d76d3ee8938d3e715bd93c371b8b822821",
+   "page": 284,
+   "bbox": [
+    197,
+    367,
+    817,
+    639
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 128549
+  },
+  {
+   "sha256": "d9359ccddcd2c57ea211c992a151e6d76d3ee8938d3e715bd93c371b8b822821",
+   "page": 341,
+   "bbox": [
+    150,
+    343,
+    847,
+    663
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 128586
+  },
+  {
+   "sha256": "e8b1cbe7abd892dfa06d04c6da3753c6342a3eec2cf14b191cbac9f516202b7d",
+   "page": 32,
+   "bbox": [
+    111,
+    98,
+    840,
+    831
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 95405
+  },
+  {
+   "sha256": "e8b1cbe7abd892dfa06d04c6da3753c6342a3eec2cf14b191cbac9f516202b7d",
+   "page": 59,
+   "bbox": [
+    471,
+    100,
+    903,
+    833
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 95424
+  },
+  {
+   "sha256": "e8b1cbe7abd892dfa06d04c6da3753c6342a3eec2cf14b191cbac9f516202b7d",
+   "page": 68,
+   "bbox": [
+    174,
+    107,
+    902,
+    841
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 95430
+  },
+  {
+   "sha256": "edce22269698de272bf06be43bef3b9b74b4ed0c382d62a52093ebeca8534f90",
+   "page": 181,
+   "bbox": [
+    108,
+    92,
+    472,
+    585
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 163050
+  },
+  {
+   "sha256": "edce22269698de272bf06be43bef3b9b74b4ed0c382d62a52093ebeca8534f90",
+   "page": 181,
+   "bbox": [
+    492,
+    90,
+    861,
+    722
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 163051
+  },
+  {
+   "sha256": "edce22269698de272bf06be43bef3b9b74b4ed0c382d62a52093ebeca8534f90",
+   "page": 182,
+   "bbox": [
+    131,
+    92,
+    496,
+    663
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 163052
+  },
+  {
+   "sha256": "f6c049b3a8399b62a4cd36240a831ba86f5916ccdaf3714d9299fe6587fccbcc",
+   "page": 108,
+   "bbox": [
+    84,
+    66,
+    636,
+    599
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 131421
+  },
+  {
+   "sha256": "f6c049b3a8399b62a4cd36240a831ba86f5916ccdaf3714d9299fe6587fccbcc",
+   "page": 593,
+   "bbox": [
+    86,
+    68,
+    661,
+    670
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 131954
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 212,
+   "bbox": [
+    104,
+    151,
+    715,
+    511
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 157174
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 212,
+   "bbox": [
+    121,
+    412,
+    731,
+    708
+   ],
+   "decision": "figure",
+   "note": "large-box review: a real figure",
+   "server_figure": 157175
+  },
+  {
+   "sha256": "068c056c2e58da191d889e0c2516d311bd05e04af2c5b1dce16e98081c49757a",
+   "page": 169,
+   "bbox": [
+    192,
+    85,
+    941,
+    483
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 134874
+  },
+  {
+   "sha256": "1648b921a52ee47bd45ecb7b50563c5c4ba7fd6fa87bd1310e01fd140e8b6295",
+   "page": 79,
+   "bbox": [
+    178,
+    217,
+    811,
+    523
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 160496
+  },
+  {
+   "sha256": "1648b921a52ee47bd45ecb7b50563c5c4ba7fd6fa87bd1310e01fd140e8b6295",
+   "page": 195,
+   "bbox": [
+    176,
+    311,
+    814,
+    625
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 160570
+  },
+  {
+   "sha256": "1ebe03db2a22aafe49d33061d215c1146b23dd4b3ea3639d546d48336f03dc86",
+   "page": 64,
+   "bbox": [
+    0,
+    361,
+    1000,
+    522
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 13031
+  },
+  {
+   "sha256": "20c1a179b491e0f9f1c72330b4dc11f7eab73a29baa8f916bbee858b131938f8",
+   "page": 20,
+   "bbox": [
+    17,
+    60,
+    982,
+    228
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 14071
+  },
+  {
+   "sha256": "2693e428ab893f7c67d78a2801d89fe0862d35e0fb7e0d06e323bae72c869c9d",
+   "page": 6,
+   "bbox": [
+    235,
+    333,
+    766,
+    708
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 15948
+  },
+  {
+   "sha256": "2693e428ab893f7c67d78a2801d89fe0862d35e0fb7e0d06e323bae72c869c9d",
+   "page": 61,
+   "bbox": [
+    238,
+    328,
+    766,
+    708
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 15954
+  },
+  {
+   "sha256": "2ec3d4a87537440189f1f306dda262bb8c141f34d9cb7b1a4dcf8e2f137e46d8",
+   "page": 159,
+   "bbox": [
+    0,
+    0,
+    955,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 19101
+  },
+  {
+   "sha256": "2ec3d4a87537440189f1f306dda262bb8c141f34d9cb7b1a4dcf8e2f137e46d8",
+   "page": 167,
+   "bbox": [
+    0,
+    0,
+    996,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 19119
+  },
+  {
+   "sha256": "331653ead4e0856bc6d3a508c589886695658cf31c73fa0d80913370cba5520b",
+   "page": 43,
+   "bbox": [
+    213,
+    23,
+    793,
+    348
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157910
+  },
+  {
+   "sha256": "340c914d828096fd414cc78ad21df7c202961214fd45d7027b14723299912cff",
+   "page": 367,
+   "bbox": [
+    238,
+    108,
+    918,
+    825
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 162257
+  },
+  {
+   "sha256": "340c914d828096fd414cc78ad21df7c202961214fd45d7027b14723299912cff",
+   "page": 423,
+   "bbox": [
+    18,
+    18,
+    968,
+    951
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 162340
+  },
+  {
+   "sha256": "38de8a8b447be688d1738ae806373891bfe92861a6aa1a17f516ef074c7e72e4",
+   "page": 18,
+   "bbox": [
+    108,
+    46,
+    882,
+    472
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 23253
+  },
+  {
+   "sha256": "38de8a8b447be688d1738ae806373891bfe92861a6aa1a17f516ef074c7e72e4",
+   "page": 19,
+   "bbox": [
+    139,
+    164,
+    858,
+    903
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 23254
+  },
+  {
+   "sha256": "38de8a8b447be688d1738ae806373891bfe92861a6aa1a17f516ef074c7e72e4",
+   "page": 30,
+   "bbox": [
+    115,
+    154,
+    881,
+    664
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 23260
+  },
+  {
+   "sha256": "3bd6eef3453f8f350939386216b35a3010f0a379b0e5e84b495d2e6f3686b906",
+   "page": 70,
+   "bbox": [
+    263,
+    333,
+    749,
+    677
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 24459
+  },
+  {
+   "sha256": "411c358aeac8249e4993a68f87dd9b19ed33044b0298a111a72243a8d78b2b9a",
+   "page": 119,
+   "bbox": [
+    345,
+    66,
+    873,
+    646
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 26906
+  },
+  {
+   "sha256": "4137b46f45d4f16184d47dc5b2ce83d77aa11a5625bf38c4ebe818095cb2ca1f",
+   "page": 68,
+   "bbox": [
+    0,
+    0,
+    994,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 136074
+  },
+  {
+   "sha256": "460d6378b9e3e3a67eba8d932230e4342b70ac7b2ecd5660f5c4def94480db54",
+   "page": 11,
+   "bbox": [
+    0,
+    738,
+    1000,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 28807
+  },
+  {
+   "sha256": "460d6378b9e3e3a67eba8d932230e4342b70ac7b2ecd5660f5c4def94480db54",
+   "page": 16,
+   "bbox": [
+    0,
+    734,
+    1000,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 28816
+  },
+  {
+   "sha256": "46f17ddcbd395fa3040e81e2d55f521baa4292b85f8eab55b77348decd8ece4d",
+   "page": 50,
+   "bbox": [
+    42,
+    602,
+    791,
+    889
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 29046
+  },
+  {
+   "sha256": "4e35b2f2cb5b38cc6c4043f182fced5f28e0e19a60a539231a650d91aa9ddee5",
+   "page": 117,
+   "bbox": [
+    21,
+    5,
+    982,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 31775
+  },
+  {
+   "sha256": "4e67ba5f908471bb4aea8509b88c6713853b6eb9a53851f871a7dd870bbe5c0d",
+   "page": 12,
+   "bbox": [
+    0,
+    0,
+    994,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 146673
+  },
+  {
+   "sha256": "5163cc910f00512c1f6004bec589a93b8cbeae626684193e29c934655a025f86",
+   "page": 0,
+   "bbox": [
+    226,
+    561,
+    782,
+    845
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 33264
+  },
+  {
+   "sha256": "5a7e48e2b8ca723e18d2962ff7ce1da421b1de70597503da8126b8b00c4abc6b",
+   "page": 10,
+   "bbox": [
+    140,
+    88,
+    852,
+    902
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 136110
+  },
+  {
+   "sha256": "5fa8b06f57e6f189ee5d3e5b5019a68279b39ce06cbffb3fe94190f852cbd640",
+   "page": 9,
+   "bbox": [
+    145,
+    365,
+    682,
+    775
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 39187
+  },
+  {
+   "sha256": "61fcc4b32c8c54dc2b0df8ddcc48aab74bcc3c6b6f0eb697eb377082589c756a",
+   "page": 0,
+   "bbox": [
+    444,
+    131,
+    963,
+    881
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 40201
+  },
+  {
+   "sha256": "66162e586276ed8bdd315ad1153ffe9c1c8640032d5f73fd64cc1efb878960be",
+   "page": 5,
+   "bbox": [
+    143,
+    239,
+    922,
+    742
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 135988
+  },
+  {
+   "sha256": "6af9fbc8a8eb1f85cdaa957bd17ff24798c50cea3e80e48da07ea15e47c2212e",
+   "page": 66,
+   "bbox": [
+    94,
+    675,
+    775,
+    915
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 44153
+  },
+  {
+   "sha256": "73cddb3ba375473f215a119adfe856a358a7635953f343f80a30861dcec62085",
+   "page": 2,
+   "bbox": [
+    246,
+    352,
+    761,
+    678
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 47411
+  },
+  {
+   "sha256": "78137db129d48eb9fb3d5091885fcf8bbb64300f123a4d0baa7ed29852cc8264",
+   "page": 20,
+   "bbox": [
+    175,
+    430,
+    816,
+    795
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 49056
+  },
+  {
+   "sha256": "78137db129d48eb9fb3d5091885fcf8bbb64300f123a4d0baa7ed29852cc8264",
+   "page": 21,
+   "bbox": [
+    201,
+    547,
+    780,
+    970
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 49057
+  },
+  {
+   "sha256": "7ae5eaf22370b19d38f858e8cc798da78a0045a5c32336b9165c12cfde85448d",
+   "page": 25,
+   "bbox": [
+    235,
+    393,
+    777,
+    716
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 138695
+  },
+  {
+   "sha256": "7b80ba899647bfce2eda078e279e0df924012aa5187e91c532d5ce7433d00257",
+   "page": 8,
+   "bbox": [
+    251,
+    282,
+    743,
+    597
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 50571
+  },
+  {
+   "sha256": "7c03fa32714a8da67d3405935061f7ade1d44e2023297a265a7c0ae2673c7396",
+   "page": 0,
+   "bbox": [
+    267,
+    147,
+    719,
+    574
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 50806
+  },
+  {
+   "sha256": "854a85a82fbed023cf44e8fee6938a200a4aec7972a63af2ded7d040c4d5e03f",
+   "page": 14,
+   "bbox": [
+    250,
+    255,
+    740,
+    576
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 54663
+  },
+  {
+   "sha256": "895f6a3e46247be4cdd9e13428733b7a7b8998c486b82f39b30d43fd735f9e14",
+   "page": 10,
+   "bbox": [
+    0,
+    413,
+    1000,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 56212
+  },
+  {
+   "sha256": "895f6a3e46247be4cdd9e13428733b7a7b8998c486b82f39b30d43fd735f9e14",
+   "page": 83,
+   "bbox": [
+    559,
+    96,
+    971,
+    892
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 56639
+  },
+  {
+   "sha256": "9819b64223c6d9236ebe40e66947c7a07c1c315f5e1b43c00cc093f8c1859b88",
+   "page": 26,
+   "bbox": [
+    119,
+    701,
+    869,
+    911
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 62290
+  },
+  {
+   "sha256": "9819b64223c6d9236ebe40e66947c7a07c1c315f5e1b43c00cc093f8c1859b88",
+   "page": 89,
+   "bbox": [
+    115,
+    647,
+    914,
+    915
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 62330
+  },
+  {
+   "sha256": "9dfb1c71860963b0c79842b87aa77531ab298c99d8d63f4e2b2576efe6f24a46",
+   "page": 1,
+   "bbox": [
+    120,
+    210,
+    870,
+    770
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 152981
+  },
+  {
+   "sha256": "a0ed6f8cdf6e4bcd6153f99e447e97edc683dafa13191247fad903d043bf9c7e",
+   "page": 3,
+   "bbox": [
+    322,
+    307,
+    689,
+    824
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 65580
+  },
+  {
+   "sha256": "b254f433c683b639de86f6df088f5a923500d1ebe16c0674042c24f064cf52d8",
+   "page": 1,
+   "bbox": [
+    215,
+    331,
+    787,
+    802
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 152758
+  },
+  {
+   "sha256": "b2561bda390ca8e6c596ce927138a5fdaa85d3ae97c7dc53d228b44c8666b877",
+   "page": 1,
+   "bbox": [
+    0,
+    0,
+    1000,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 120191
+  },
+  {
+   "sha256": "b2561bda390ca8e6c596ce927138a5fdaa85d3ae97c7dc53d228b44c8666b877",
+   "page": 2,
+   "bbox": [
+    0,
+    0,
+    999,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 120192
+  },
+  {
+   "sha256": "ba5ead82ec734bcab31f5edc263a0c3e95b6fe9151a345aa261043831b5d0422",
+   "page": 425,
+   "bbox": [
+    45,
+    45,
+    350,
+    990
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 132129
+  },
+  {
+   "sha256": "bfa6151e7ecc8559e2cbe2a86e1ccf838020721441c7962eb0d7f5cdc50620c1",
+   "page": 0,
+   "bbox": [
+    74,
+    52,
+    258,
+    875
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 122138
+  },
+  {
+   "sha256": "c73500e1e20caadc307451901ac6235a9884a15b0dc88d2dbd6f9cd002c63bc7",
+   "page": 17,
+   "bbox": [
+    0,
+    0,
+    1000,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 81144
+  },
+  {
+   "sha256": "c7ac16f96d2de32085e26c1cd9e85afecb921e37cba0bbfc091ff34784f8b911",
+   "page": 485,
+   "bbox": [
+    114,
+    78,
+    594,
+    557
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 111014
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 259,
+   "bbox": [
+    403,
+    169,
+    750,
+    688
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 143445
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 263,
+   "bbox": [
+    250,
+    120,
+    800,
+    680
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 143448
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 371,
+   "bbox": [
+    240,
+    110,
+    910,
+    860
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 143563
+  },
+  {
+   "sha256": "d05ac8e1ed27892eb1098ceb2562109df522c97983e5d6699dd7586dcf25e5f5",
+   "page": 421,
+   "bbox": [
+    250,
+    400,
+    750,
+    750
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 143635
+  },
+  {
+   "sha256": "dfce713a6de32a81df33a628db956563ed754c2dcc66ad8aeb7605ee3bcd681c",
+   "page": 1,
+   "bbox": [
+    194,
+    329,
+    600,
+    745
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 155940
+  },
+  {
+   "sha256": "e70bcadfd8226cfdb001e4900dbf489bbd718d28e444e2bc3deda4746b546bc5",
+   "page": 1,
+   "bbox": [
+    27,
+    206,
+    967,
+    769
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 138201
+  },
+  {
+   "sha256": "e807950a776b595960d98eb83e8e18d6ee5f407602c211eb5f53e28f3ba055a6",
+   "page": 173,
+   "bbox": [
+    0,
+    0,
+    998,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 124992
+  },
+  {
+   "sha256": "f769d7447df363b7d3136468e4ef1eb4ae701b3596906515da11b6bf11ab286a",
+   "page": 64,
+   "bbox": [
+    0,
+    0,
+    997,
+    1000
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 101036
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 219,
+   "bbox": [
+    349,
+    135,
+    824,
+    825
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157182
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 233,
+   "bbox": [
+    209,
+    104,
+    930,
+    856
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157209
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 337,
+   "bbox": [
+    250,
+    160,
+    860,
+    425
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157336
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 337,
+   "bbox": [
+    250,
+    450,
+    860,
+    725
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157337
+  },
+  {
+   "sha256": "fd9dca0252c1aba8444ac7c6bbd1822bf0bc6fa91632f08d8b94ffb40db7b53c",
+   "page": 345,
+   "bbox": [
+    243,
+    136,
+    864,
+    807
+   ],
+   "decision": "logo",
+   "note": "large-box review: logo, watermark, blank page or screenshot",
+   "server_figure": 157353
+  }
+ ]
+}

@@ -90,6 +90,11 @@ def img(alt):
     ('A line drawing of various ammonites and a large gastropod shell. To the right is a stamp', False),
     ('Engraving of Sir Martin Frobisher, framed by a decorative oval border', False),
     ('Cranidium of Redlichia nobilis, dorsal view', False),
+    # People's calls on the 4,424 logo folds (devlog 144): a seal impression is an object.
+    ('Intagliated stone seal impression, viewed from above showing a design with a balcony.', False),
+    ('Impression of a seal on a clay bulla', False),
+    ('Photograph of an Antarctic fur seal and its pup on South Georgia.', False),
+    ('Anteroposterior view of a seal skull showing the maxilloturbinial bones.', False),
     ('', False),
 ])
 def test_emblems_are_told_by_the_start_of_their_description(alt, emblem):
