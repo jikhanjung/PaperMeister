@@ -1,0 +1,117 @@
+{% load i18n %}<!DOCTYPE html>
+{% get_current_language as LANG %}<html lang="{{ LANG }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% translate "3-D model" %} {{ model.key }} — PaperMeister Server</title>
+<style>
+  :root { --bg:#0b1a2e; --panel:#0f2238; --line:#1e3350; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --bad:#fca5a5; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; line-height: 1.5;
+         display: grid; grid-template-columns: minmax(0, 1fr) 22rem; height: 100vh; }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  #view { position: relative; min-height: 0; background: #101c2c; }
+  #view canvas { display: block; }
+  #msg { position: absolute; left: 1rem; top: 1rem; color: var(--muted); }
+  #msg.err { color: var(--bad); }
+  aside { background: var(--panel); border-left: 1px solid var(--line); padding: 1rem; overflow: auto; font-size: .9rem; }
+  aside h1 { font-size: 1rem; margin: 0 0 .4rem; }
+  .muted { color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: .8rem 0; }
+  .bar button { background: #12304f; color: var(--text); border: 1px solid var(--line); border-radius: .3rem; padding: .2rem .55rem; cursor: pointer; }
+  .bar button.on { border-color: var(--accent); }
+  #legend span { display: inline-flex; align-items: center; gap: .3rem; margin: 0 .6rem .2rem 0; }
+  #legend span::before { content: ''; width: .8rem; height: .8rem; border-radius: 2px; background: var(--c); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin: .8rem 0; }
+  .two img { width: 100%; background: #fff; border-radius: .25rem; }
+  .two figcaption { color: var(--muted); font-size: .8rem; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem .8rem; margin: .8rem 0; }
+  dt { color: var(--muted); }
+</style>
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="view"><div id="msg">{% translate "Loading the model…" %}</div></div>
+<aside>
+  <h1>{% if figure_name %}{{ figure_name }}, {% endif %}{% blocktranslate trimmed with label=model.label %}panel {{ label }}{% endblocktranslate %}</h1>
+  <div class="muted">{{ doc.title|truncatechars:160 }}{% if doc.year %} ({{ doc.year }}){% endif %}</div>
+  {% if model.description %}<p>{{ model.description }}</p>{% endif %}
+  {% if figure_url %}<p><a href="{{ figure_url }}">{% translate "The figure" %}</a></p>{% endif %}
+  <div class="bar" id="colmode"><span class="muted">{% translate "Colour" %}</span>
+    <button data-c="parts" class="on">{% translate "Parts" %}</button><button data-c="photo">{% translate "Photo" %}</button><button data-c="plain">{% translate "Plain" %}</button></div>
+  <div class="bar"><span class="muted">{% translate "Relief" %} ×<span id="exv">1.0</span></span>
+    <input type="range" id="ex" min="0.2" max="3" step="0.1" value="1"> <button id="reset">{% translate "Reset view" %}</button></div>
+  <div id="legend"></div>
+  <div class="two"><figure style="margin:0"><img id="mimg" alt=""><figcaption>{% translate "Outline" %}</figcaption></figure>
+    <figure style="margin:0"><img id="pimg" alt=""><figcaption>{% translate "Parts" %}</figcaption></figure></div>
+  <dl id="stats"></dl>
+  <p class="muted">{% blocktranslate trimmed with key=model.key version=model.version %}Image2Model reconstruction {{ key }} (version {{ version }}).{% endblocktranslate %}
+    {% if model.origin == 'generated' %}{% translate "Made for this server; i2m keeps no copy." %}{% endif %}</p>
+</aside>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const $ = id => document.getElementById(id);
+const f32 = b => new Float32Array(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+const u32 = b => new Uint32Array(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+let res = null, mesh = null, colMode = 'parts';
+
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100); cam.up.set(0, 0, 1);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); scene.add(sun);
+function size() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+new ResizeObserver(size).observe(view); size();
+(function loop() { requestAnimationFrame(loop); ctl.update(); sun.position.copy(cam.position).add(new THREE.Vector3(-0.6, 0.4, 1.5)); renderer.render(scene, cam); })();
+function home() {   // from the front right, above (i2m's view)
+  const e = 50 * Math.PI / 180, a = 75 * Math.PI / 180;
+  let d = 4.2;
+  if (mesh) { mesh.geometry.computeBoundingSphere(); d = 0.95 * mesh.geometry.boundingSphere.radius / Math.sin(cam.fov * Math.PI / 360) / Math.min(1, cam.aspect); }
+  ctl.target.set(0, 0, 0); cam.position.set(d * Math.cos(e) * Math.cos(a), d * Math.cos(e) * Math.sin(a), d * Math.sin(e)); ctl.update();
+}
+function colours() {
+  const n = res._V.length / 3, C = colMode === 'parts' ? res._Cp : colMode === 'photo' ? res._Cr : null, a = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) a[i] = C ? C[i] : [0.86, 0.81, 0.73][i % 3];
+  mesh.geometry.setAttribute('color', new THREE.BufferAttribute(a, 3));
+}
+function heights() {
+  const ex = +$('ex').value, V = res._V, p = mesh.geometry.attributes.position.array;
+  for (let i = 0; i < V.length; i += 3) { p[i] = V[i]; p[i + 1] = V[i + 1]; p[i + 2] = V[i + 2] * ex; }
+  mesh.geometry.attributes.position.needsUpdate = true; mesh.geometry.computeVertexNormals();
+}
+function show() {
+  res._V = f32(res.V); res._F = u32(res.F); res._Cp = f32(res.Cp); res._Cr = f32(res.Cr);
+  let zmin = 1e9, zmax = -1e9; for (let i = 2; i < res._V.length; i += 3) { zmin = Math.min(zmin, res._V[i]); zmax = Math.max(zmax, res._V[i]); }
+  for (let i = 2; i < res._V.length; i += 3) res._V[i] -= (zmin + zmax) / 2;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(res._V), 3)); g.setIndex(new THREE.BufferAttribute(res._F, 1));
+  mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
+  scene.add(mesh); heights(); colours(); home();
+  $('mimg').src = res.mask_png; $('pimg').src = res.parts_png;
+  $('legend').innerHTML = '';
+  for (const l of res.legend) { const s = document.createElement('span'); s.style.setProperty('--c', l.color); s.textContent = l.name; $('legend').appendChild(s); }
+  const s = res.stats, rows = [['{% translate "Photo" %}', `${s.width_px} × ${s.height_px} px`], ['{% translate "Relief H/E" %}', s.relief_E],
+    ['{% translate "Mask symmetry" %}', s.symmetry], ['{% translate "Mesh" %}', `${(s.vertices || 0).toLocaleString()} / ${(s.faces || 0).toLocaleString()}`]];
+  $('stats').innerHTML = '';
+  for (const [a, b] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = a; dd.textContent = b ?? ''; $('stats').append(dt, dd); }
+}
+document.querySelectorAll('#colmode button').forEach(b => b.onclick = () => {
+  colMode = b.dataset.c; document.querySelectorAll('#colmode button').forEach(x => x.classList.toggle('on', x === b)); if (mesh) colours();
+});
+$('ex').oninput = () => { $('exv').textContent = (+$('ex').value).toFixed(1); if (mesh) heights(); };
+$('reset').onclick = home;
+(async () => {
+  try {
+    const r = await fetch('{{ json_url|escapejs }}');
+    if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+    res = await r.json(); show(); $('msg').hidden = true;
+  } catch (e) { $('msg').textContent = '{% translate "Could not load the model:" %} ' + e.message; $('msg').className = 'err'; }
+})();
+</script>
+</body>
+</html>

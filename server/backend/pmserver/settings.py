@@ -84,6 +84,11 @@ PMSERVER_LLM_URL = (os.environ.get('PMSERVER_LLM_URL') or PMSERVER_OCR_WRAPPER_U
 # with a job out.
 PMSERVER_FIGURE_URL = (os.environ.get('PMSERVER_FIGURE_URL') or PMSERVER_OCR_WRAPPER_URL).rstrip('/')
 PMSERVER_FIGS_MAX_JOBS = int(os.environ.get('PMSERVER_FIGS_MAX_JOBS', '2'))
+# i2m (Image2Model): 3-D models of trilobite cranidia, made and kept on ocrserver; the
+# server caches them under PMSERVER_RECON_DIR (devlog 20261214_P01). '' turns the stage off.
+PMSERVER_I2M_URL = (os.environ.get('PMSERVER_I2M_URL')
+                    or (PMSERVER_OCR_WRAPPER_URL + '/i2m' if PMSERVER_OCR_WRAPPER_URL else '')).rstrip('/')
+PMSERVER_RECON_DIR = Path(os.environ.get('PMSERVER_RECON_DIR') or PMSERVER_DATA_DIR / 'recon')
 #: Papers parsed for references at once — Qwen is shared with Info and the desktop (refs_workers 4).
 PMSERVER_REFS_MAX_JOBS = int(os.environ.get('PMSERVER_REFS_MAX_JOBS', '3'))
 

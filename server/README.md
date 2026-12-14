@@ -117,6 +117,11 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - 이미 답을 받은 요청은 다시 내지 않는다(`StageRun.data['asked']`). 같은 요청에는 캐시된 같은 답이 오므로 끝없이 묻게 된다.
   - 도판 서버는 데스크톱 도판 큐와 함께 쓰고 시간당 ~10항목을 처리한다. 그래서 서버는 작업을 낸 문서를 `PMSERVER_FIGS_MAX_JOBS`(2)개까지만 둔다.
     200쪽을 넘는 문서는 조립만 한다. 서버가 꺼져 있으면 기다리고, 답이 하나도 없는 작업은 시도로 센다(세 번이면 gave_up).
+- **3D 모델 단계**(`pipeline/recon_stage.py`, [P01](../devlog/20261214_P01_I2M_3D_Models_Cache.md)·[140](../devlog/20261214_140_I2M_3D_Models_On_The_Server.md)): Figures가 done이면 들어간다.
+  - 항목 설명이 cranidium dorsal인 패널(`library/recon.dorsal_cranidium_panels`)을 PDF에서 잘라 i2m `POST /recon/make`에 하나씩 보낸다(동기, 2–5초, 병렬 금지). 패스당 45초.
+  - 답은 모두 `ReconModel` 행으로 남는다. 모델이거나, 관문에서 떨어진 기록이다. 그래서 한 패널은 한 번만 묻는다. i2m은 이렇게 만든 것을 저장하지 않으므로 서버 캐시가 유일한 사본이다.
+  - 10-22 배치로 i2m이 이미 만든 모델은 `manage.py import_recon [--execute]`로 받는다. 가져온 문서를 다시 보려면 `manage.py recon_queue --server-figures|--docs … [--execute]`.
+  - 도판 패널 상자에 "3D" 링크, 보기는 `d/<sha256>/recon/<key>`(캐시에서, i2m 없이), MCP `get_figure`의 패널에 `model_3d`.
 - 작업 표는 `StageRun`(문서 × 단계)이다. 관리자 화면에서 상태와 오류를 본다.
 - 환경 변수(`.env.django`):
 
@@ -129,6 +134,8 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 | `PMSERVER_FIGURE_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | 도판 서버(ocrserver wrapper의 `/figures`) 주소. 비면 Figures 단계가 꺼진다 |
 | `PMSERVER_FIGS_MAX_JOBS` | `2` | 도판 서버에 작업을 내놓은 문서 수. 데스크톱 도판 큐와 시간당 ~10항목을 나눠 쓰므로 작게 둔다 |
+| `PMSERVER_I2M_URL` | `PMSERVER_OCR_WRAPPER_URL` + `/i2m` | i2m(Image2Model) 주소. 3D 모델 단계와 `import_recon`이 쓴다. 비면 그 단계가 꺼진다 |
+| `PMSERVER_RECON_DIR` | `<PMSERVER_DATA_DIR>/recon` | 3D 모델 캐시(메시 gzip + 분할 그림 WebP, 모델당 ~0.45 MB). offsite 백업에는 들지 않는다(다시 만들 수 있음) |
 | `PMSERVER_REFS_MAX_JOBS` | `3` | 참고문헌을 동시에 파싱하는 문서 수(데스크톱 `refs_workers`). Qwen을 Info와 함께 쓴다 |
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.

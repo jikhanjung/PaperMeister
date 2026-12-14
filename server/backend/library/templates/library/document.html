@@ -40,6 +40,9 @@
   .fig .box i { position: absolute; left: 0; top: 0; font: 600 .72rem/1.2 system-ui, sans-serif; font-style: normal;
                 background: rgba(30, 64, 175, .75); color: #fff; padding: 0 .25rem; }
   .fig .box.hl { border-color: #facc15; background: rgba(250, 204, 21, .12); }
+  .fig .box a.r3d { position: absolute; right: 0; bottom: 0; font: 700 .72rem/1.2 system-ui, sans-serif; color: #0b1a2e;
+                    background: #5eead4; padding: 0 .3rem; border-radius: 2px 0 0 0; }
+  .fig .box a.r3d:hover { background: #99f6e4; text-decoration: none; }
   .fig .box.hl i { background: #a16207; }
   .fig .cap p { margin: 0 0 .6rem; line-height: 1.5; }
   .fig ol.entries { list-style: none; padding: 0; margin: 0; }
@@ -87,7 +90,7 @@
       {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}</h3>
     <div class="fig">
       <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
-        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}</span>{% endfor %}</div>
+        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}{% if p.recon %}<a class="r3d" href="{{ p.recon }}" target="_blank" rel="noopener" title="{% translate "3-D model of this panel" %}">3D</a>{% endif %}</span>{% endfor %}</div>
       <div class="cap">
         {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">{% translate "No caption found yet." %}</p>{% endif %}
         {% if f.entries %}<ol class="entries">{% for e in f.entries %}

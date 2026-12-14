@@ -919,3 +919,57 @@ msgstr "SCODA 패키지"
 
 msgid "Search SCODA"
 msgstr "SCODA 검색"
+
+msgid "3-D model of this panel"
+msgstr "이 패널의 3D 모델"
+
+msgid "3-D model"
+msgstr "3D 모델"
+
+msgid "Loading the model…"
+msgstr "모델을 불러오는 중…"
+
+msgid "The figure"
+msgstr "도판으로"
+
+msgid "Colour"
+msgstr "색"
+
+msgid "Parts"
+msgstr "부위"
+
+msgid "Photo"
+msgstr "사진"
+
+msgid "Plain"
+msgstr "단색"
+
+msgid "Relief"
+msgstr "기복"
+
+msgid "Reset view"
+msgstr "처음 시점"
+
+msgid "Outline"
+msgstr "윤곽"
+
+msgid "Made for this server; i2m keeps no copy."
+msgstr "이 서버를 위해 만든 모델이라 i2m에는 사본이 없습니다."
+
+msgid "Relief H/E"
+msgstr "기복 H/E"
+
+msgid "Mask symmetry"
+msgstr "마스크 대칭"
+
+msgid "Mesh"
+msgstr "메시(점/면)"
+
+msgid "Could not load the model:"
+msgstr "모델을 불러오지 못했습니다:"
+
+msgid "panel %(label)s"
+msgstr "패널 %(label)s"
+
+msgid "Image2Model reconstruction %(key)s (version %(version)s)."
+msgstr "Image2Model 복원 %(key)s (버전 %(version)s)."

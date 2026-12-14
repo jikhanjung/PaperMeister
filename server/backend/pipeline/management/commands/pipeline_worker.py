@@ -81,7 +81,7 @@ class Command(BaseCommand):
 
     def run_pass(self) -> None:
         """Collect finished external jobs, then submit due ones, stage by stage."""
-        from pipeline import figs_stage, info_stage, ocr_stage, refs_stage
+        from pipeline import figs_stage, info_stage, ocr_stage, recon_stage, refs_stage
         counts = ocr_stage.run_pass()
         if any(counts.values()):
             log.info('ocr: %s', counts)
@@ -94,6 +94,9 @@ class Command(BaseCommand):
         counts = figs_stage.run_pass()
         if any(counts.values()):
             log.info('figs: %s', counts)
+        counts = recon_stage.run_pass()
+        if any(counts.values()):
+            log.info('recon: %s', counts)
 
     def beat(self, state: str) -> None:
         WorkerHeartbeat.objects.update_or_create(

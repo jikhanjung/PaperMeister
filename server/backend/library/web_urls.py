@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import downloads, items, pages, server_collections, users
+from . import downloads, items, pages, recon_views, server_collections, users
 
 urlpatterns = [
     path('library', pages.library, name='web-library'),
@@ -13,6 +13,8 @@ urlpatterns = [
     path('d/<str:sha256>/pdf', pages.document_pdf, name='web-pdf'),
     path('d/<str:sha256>/fig/<int:page>/<int:x0>/<int:y0>/<int:x1>/<int:y1>', pages.document_figure,
          name='web-figure'),
+    path('d/<str:sha256>/recon/<str:key>.json', recon_views.model_json, name='web-recon-json'),
+    path('d/<str:sha256>/recon/<str:key>', recon_views.viewer, name='web-recon'),
     path('status', pages.status, name='web-status'),
     path('users', users.users, name='web-users'),
     path('items/<int:pk>/bibliography', items.bibliography, name='web-item-bibliography'),

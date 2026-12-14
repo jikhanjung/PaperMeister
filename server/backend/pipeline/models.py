@@ -34,7 +34,8 @@ class StageRun(models.Model):
     INFO = 'info'
     REFS = 'refs'
     FIGS = 'figs'
-    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures')]
+    RECON = 'recon'      # i2m 3-D models of cranidium panels (devlog 20261214_P01)
+    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures'), (RECON, '3-D models')]
 
     PENDING = 'pending'
     SUBMITTED = 'submitted'

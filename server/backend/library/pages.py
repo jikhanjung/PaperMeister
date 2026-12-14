@@ -421,11 +421,13 @@ def figures_page(doc, at: str, fig_id: str = '') -> dict:
     """The Figures tab: each figure cut from the PDF, its panel boxes over it, its
     caption and entries beside; a window of FIGURES_PER_VIEW at a time — or, with
     `fig`, that one figure alone (the assistant's answers link to it)."""
+    from . import recon_views  # it imports this module
     rows = figure_rows.shown(doc)
     one = doc.figures.filter(pk=int(fig_id)).first() if fig_id.isdigit() else None
     if one is not None:
         v = figure_rows.view(one)
         v['img'] = reverse('web-figure', args=[doc.sha256, one.page, *v['bbox_page_1000']])
+        recon_views.panel_links([one], [v])
         return {'figures': [v], 'figure_count': len(rows), 'one_figure': True}
     first = (int(at) - 1) if at.isdigit() and int(at) > 0 else 0
     first = min(first, max(0, len(rows) - 1))
@@ -435,6 +437,7 @@ def figures_page(doc, at: str, fig_id: str = '') -> dict:
         v = figure_rows.view(fig)
         v['img'] = reverse('web-figure', args=[doc.sha256, fig.page, *v['bbox_page_1000']])
         out.append(v)
+    recon_views.panel_links(rows[first:first + FIGURES_PER_VIEW], out)
     ctx: dict = {'figures': out, 'figure_count': len(rows)}
     if len(rows) > FIGURES_PER_VIEW:
         ctx['figure_windows'] = [{'first': w + 1, 'last': min(w + FIGURES_PER_VIEW, len(rows)), 'on': w == first}

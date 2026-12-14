@@ -23,6 +23,7 @@ from django.db import connection
 from django.db.models import Count, Q
 from django.urls import reverse
 
+from library import recon
 from library import search as library_search
 from library.models import (
     Collection,
@@ -320,6 +321,12 @@ def get_figure(ctx: Context, figure_id, include_image: bool = True) -> dict:
                        for e in entries],
            'panels': [{'label': p.label, 'entries': json.loads(p.entry_orders_json or '[]')} for p in panels
                       if not p.annotation]}
+    models = recon.models_by_panel([fig])
+    for p, row in zip((p for p in panels if not p.annotation), out['panels'], strict=True):
+        m = recon.model_for_panel(models, fig, p.label, p.bbox_figure_1000) if models else None
+        if m is not None:   # i2m's 3-D reconstruction of this panel (a cranidium in dorsal view)
+            row['model_3d'] = {'url': ctx.url(reverse('web-recon', args=[fig.document.sha256, m.key])),
+                               'relief_E': m.relief_e}
     if include_image:
         try:
             out['_image'] = figure_image(fig)
@@ -526,7 +533,8 @@ TOOLS = {
         {'query': {'type': 'string'}, 'collection_id': _COLLECTION, **_YEARS,
          'limit': {'type': 'integer', 'description': 'figures, at most 60 (default 20)'}}, ['query']),
     'get_figure': (get_figure, (
-        'One figure in full: caption, every entry, the panels, and the image itself so you can look at it.'),
+        'One figure in full: caption, every entry, the panels (a panel with a 3-D model of the '
+        'specimen, made by Image2Model, carries model_3d.url), and the image itself so you can look at it.'),
         {'figure_id': {'type': 'integer'},
          'include_image': {'type': 'boolean', 'description': 'default true'}}, ['figure_id']),
     'references': (references, (

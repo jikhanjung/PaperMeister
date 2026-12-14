@@ -331,6 +331,10 @@ def _finish(run: StageRun, doc_state: str, error: str, state: str = StageRun.DON
     run.state, run.error, run.next_check_at, run.source = state, error[:2000], None, 'server'
     run.save(update_fields=['state', 'error', 'next_check_at', 'source', 'updated_at'])
     Document.objects.filter(pk=run.document_id).update(figs_state=doc_state)
+    if state == StageRun.DONE and doc_state == Stage.DONE:
+        from . import recon_stage  # the figures are settled: their cranidia can have 3-D models
+        if recon_stage.configured():
+            recon_stage.enqueue(run.document, run.priority)
     if state == StageRun.GAVE_UP:
         return 'gave_up'
     return 'skipped' if doc_state == Stage.SKIPPED else 'done'

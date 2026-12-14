@@ -401,3 +401,45 @@ class FigurePanel(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['figure', 'order'], name='one_panel_per_order')]
+
+
+class ReconModel(models.Model):
+    """One i2m (Image2Model) 3-D reconstruction of a figure panel — a trilobite
+    cranidium in dorsal view — cached on the server (devlog 20261214_P01).
+
+    i2m keeps the originals; the server finds them by its own key (the PDF, the
+    page, the figure's box, the panel's label and box), never by figure id: the
+    server's ids are not the desktop's, and i2m's are the desktop's. `figure` is
+    the server figure the key landed on, when it did. The cache files live under
+    `library.recon.model_dir(key)`; a row without `accepted` is a panel i2m's gate
+    turned down (or that failed), kept so it is not sent again.
+    """
+
+    INDEX, GENERATED = 'index', 'generated'
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='recon_models')
+    figure = models.ForeignKey(Figure, null=True, blank=True, on_delete=models.SET_NULL, related_name='recon_models')
+    page = models.IntegerField()                                  # 0-based, as Figure.page
+    figure_bbox = models.TextField()                              # JSON [x0,y0,x1,y1], page 0..1000
+    label = models.TextField(blank=True, default='')              # the panel's label
+    panel_bbox = models.TextField(blank=True, default='')         # JSON, figure-image 0..1000
+    key = models.CharField(max_length=128, blank=True, default='')  # i2m's key; '' when there is no model
+    origin = models.CharField(max_length=16, default=INDEX)
+    accepted = models.BooleanField(default=True)
+    gate_json = models.TextField(default='{}')
+    specimen = models.TextField(blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    relief_e = models.FloatField(null=True, blank=True)
+    symmetry = models.FloatField(null=True, blank=True)
+    legend_json = models.TextField(default='[]')
+    stats_json = models.TextField(default='{}')
+    version = models.CharField(max_length=32, blank=True, default='')   # i2m's recon/version digest
+    made_at = models.DateTimeField(null=True, blank=True)          # when i2m made it
+    fetched_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['key'], condition=~Q(key=''), name='one_recon_per_key')]
+        indexes = [models.Index(fields=['figure', 'label'])]
+
+    def __str__(self) -> str:
+        return self.key or f'doc {self.document_id} p{self.page} {self.label} (none)'
