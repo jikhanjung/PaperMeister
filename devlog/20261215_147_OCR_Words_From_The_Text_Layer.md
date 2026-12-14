@@ -173,6 +173,14 @@ dry run(서버 라이브 데이터, app 사용자, 쓰기 없음) 결과는 이�
 HANDOFF의 Treatise 항목에 순서대로 적었다.
 
 1. PalaeoAngelo 재확인(사용자가 알린다).
-2. 8766의 손으로 고칠 4곳. 도구가 필요하고, 서버와 데스크톱 둘 다 고쳐야 한다.
+2. ~~8766의 손으로 고칠 4곳~~ — 서버 반영(아래 절), 데스크톱은 3과 함께.
 3. kopridesktop 실행(dry run 뒤 `--execute`, Zotero 반영 포함).
 4. (선택) 다른 출판사 PDF로 넓힐지.
+
+## 손으로 고친 4곳 반영 (12-15 01:02)
+
+- pm - paleoserver가 `textlayer_manual.json` + `apply_manual`을 만들었다(b476d8c, 0.29.5). 거의 같은 때 pm - ocrserver도 별도 도구를 만들었으나, manual 목록이 `fix_ocr_textlayer` 안에 붙어 `--from-original` 재실행에도 남는 쪽이 나아서 그쪽을 버렸다.
+- 서버는 0.29.4 그대로였으므로, 같은 4개 편집을 `docker exec -u app pmserver-web-1 python -`로 일회성 적용했다(정확히 한 번 나오는지 확인 → JSON 백업 `.pre-edit-20261215_010232` → JSON 쓰기 → 8766 passage 551개 재생성). 쪽 470·475·490.
+- p.470은 글자층대로 `[Yinitidae HUPÉ, 1953a`(저자명 소문자 → 작은 대문자)다. manual 목록 항목도 `Yinittedae Hupé, 1953a` → `Yinitidae HUPÉ, 1953a`로 넓혔다.
+- 확인(읽기 전용, 서버 데이터): 지금 본문에 manual 목록을 대면 4개 모두 `already made`. 원본 OCR(`.pre-textlayer-20261215_003209`)에서 `fix_raw`(3,408) + `apply_manual`(4)을 돌린 결과가 지금 본문과 다른 쪽이 0이다. MCP `read_pages`로 470·475·490을 봤다. p.475의 `librigenae wide`는 글자층에도 그렇게 찍혀 있어 그대로다.
+- 0.29.5를 배포한 뒤 `fix_ocr_textlayer`를 다시 돌릴 필요는 없다. 데스크톱은 새 코드로 한 번 돌리면 manual까지 들어간다.

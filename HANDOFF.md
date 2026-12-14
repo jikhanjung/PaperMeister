@@ -133,19 +133,14 @@
     - 목록은 `~/pm-ocr-fix/treatise_O/textlayer_*_005538.tsv`(paleoserver)에 있다.
     - 명령은 **반드시 `docker exec -u app`으로 돌린다.** root로 돌리면 0.29.3부터 거부한다. 0.29.2 직후에 root 소유 JSON 때문에 MCP 500이 났다.
   - **남은 일**
-    1. **PalaeoAngelo 재확인**(사용자가 알린다).
+    1. **PalaeoAngelo 재확인** — 12-15 4곳까지 고친 뒤 쪽 목록을 보냈다(pm - ocrserver).
        - PalaeoAngelo는 첫 실행 본문에 맞춰 인용 16건을 다시 맞췄다(`04ce83c`). 그 뒤 인용 범위(pdf 453~502)에서 다시 바뀐 쪽이 8766 27쪽, 10809 28쪽이다. 쪽 목록은 147 끝 절에 있다.
        - 원본 오류 목록은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md`(ocrserver)에 있다.
-    2. **손으로 고칠 4곳**(8766만 해당. 10809에는 같은 오독이 없다).
-       - 고칠 곳:
-         - p.470 `[Yinittedae Hupé` → `[Yinitidae HUPÉ`
-         - p.475 `librigenae with genal spine` → `librigena with genal spine`
-         - p.490 `Family REDLICINIDAE` → `Family REDLICHINIDAE`
-         - p.490 `[RedlichinidaeZHANG & LIN` → `[Redlichinidae ZHANG & LIN`
-       - 계획기 규칙으로는 안 잡힌다. librigenae는 그 쪽 글자층에 같은 단어가 있고, 나머지는 닻이 없는 짧은 블록이다.
-       - 손으로 고치는 도구가 아직 없다. JSON(`markdown`)을 고치고 passage를 다시 만드는 작은 명령이 필요하다(`fix_ocr_textlayer`의 쓰기 부분과 같다). 백업과 app 사용자 규칙은 똑같이 지킨다.
-       - 데스크톱에도 같은 4곳을 고쳐야 Zotero 사본과 맞는다.
-       - 고치면 그 쪽(470, 475, 490)을 PalaeoAngelo에 알린다.
+    2. **손으로 고친 4곳 — 서버 반영 완료**(12-15 01:02, 8766만 해당).
+       - p.470 `[Yinittedae Hupé, 1953a` → `[Yinitidae HUPÉ, 1953a`, p.475 `librigenae with genal spine` → `librigena …`, p.490 `Family REDLICINIDAE` → `REDLICHINIDAE`, `[RedlichinidaeZHANG` → `[Redlichinidae ZHANG`.
+       - 목록은 `papermeister/textlayer_manual.json`(0.29.5, `apply_manual`)이다. 서버에는 0.29.5 배포 전이라 같은 편집을 앱 사용자로 일회성 적용했다(JSON 백업 `.pre-edit-20261215_010232`, passage 551개 재생성).
+       - 확인: 지금 서버 본문에 manual 목록을 대면 4개 모두 "already made"이고, 원본 OCR부터 `fix_raw` + `apply_manual`을 돌린 결과가 지금 본문과 **쪽 단위로 같다**. 그래서 0.29.5 배포 뒤 `fix_ocr_textlayer --execute`를 다시 돌릴 필요는 없다(돌려도 바뀌는 쪽 0).
+       - p.470은 글자층대로 저자명도 `HUPÉ`로 바꿨다. manual 목록 항목도 그에 맞췄다.
     3. **kopridesktop**: `git pull`한 뒤 실행한다.
        - `python scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`로 dry run을 돌리고 목록 `<data>/logs/textlayer_*.tsv`를 본다. 그다음 `--execute`.
        - OCR 캐시, passage, Zotero 사이블링 JSON을 고친다. Zotero 쪽은 `zotero_upload_ocr_json` 설정이 켜져 있어야 한다. 꺼져 있으면 "not pushed"로 끝난다.
