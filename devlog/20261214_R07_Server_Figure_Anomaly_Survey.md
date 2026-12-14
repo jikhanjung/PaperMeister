@@ -46,3 +46,10 @@
 
 OCR 라벨만으로는 표처럼 생긴 차트와 진짜 표를 가를 수 없다. 진짜 "글만인 도판"을 세려면 그림 자체를 봐야 한다(잉크·질감 측정, 또는 detect 모델에 묻기).
 범주 1·2의 ~5.6k개면 된다. 로고(4)는 alt 글로 정확도가 높으므로 dismiss 후보로 바로 쓸 수 있다. 빈 상자(5)는 그림의 밝기 분산으로 확인하면 된다. 어느 것부터 할지는 사용자와 정한다.
+
+## 조치 1: 로고·인장 dismiss (12-14, 사용자 요청)
+
+- 범주 4(4,502개) 중 상자가 쪽의 15% 이하인 **4,409개를 `dismissed=True, dismissed_by='logo'`로 숨겼다(2,418편).** 모두 이름 없고, 캡션 항목·패널·사람 확인이 없는 것이다.
+- 상자가 큰 93개는 진짜 도판에 도장이 찍힌 것일 수 있어 남겼다. 캡션 항목이 붙은 2개도 이 안에 있다. 목록은 `~/pm-figure-survey/logo_big_ids_review.txt`, 검토 대기다.
+- 되살아나지 않는다. 재조립은 자기가 접은(`reassembly`) 것만 되살리고(`figure_store` 255행), 데스크톱 결과는 도판이 없는 문서에만 들어간다(`results._figs`).
+- 되돌리기: 숨긴 id 목록 `~/pm-figure-survey/logo_dismissed_20261214.txt`(운영 사본 `/data/pmserver/data/logo_dismissed_20261214.txt`). `dismissed_by='logo'`인 행을 `dismissed=False, dismissed_by=''`로 바꾸면 된다.
