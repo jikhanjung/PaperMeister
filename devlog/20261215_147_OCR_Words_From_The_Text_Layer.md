@@ -81,7 +81,7 @@
   - 앱(uid 1000)은 이 두 문서의 OCR JSON을 읽지 못했고, 그 문서를 읽는 `/mcp` 요청이 `PermissionError`로 500을 냈다. 다른 경로와 worker에는 오류가 없었다.
 - 00:38에 JSON 4개와 TSV 2개를 `chown 1000:1000` 했다. 0600은 worker가 쓰는 OCR JSON과 같은 모드라 그대로 두었다.
 - 고친 뒤 MCP `read_pages`로 두 문서 p.453이 고친 글자(`REDLICHIINA`)로 나오는 것을 확인했다.
-- 재발 방지로 명령이 `--execute`를 root로 돌리면 거부하게 했다. 다음 서버 버전부터 적용된다. 실행은 `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer …`로 한다.
+- 재발 방지로 명령이 `--execute`를 root로 돌리면 거부하게 했다. 0.29.3(12-15 00:41 배포)부터 적용됐다. 배포 뒤 app 사용자로 돌린 dry run은 8766에서 0단어였다(이미 반영됨, 다시 돌려도 바뀌는 것 없음). 실행은 `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer …`로 한다.
 
 ### PalaeoAngelo가 인용한 범위(pdf 453~502)에서 바뀐 것
 
