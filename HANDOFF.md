@@ -133,6 +133,12 @@
   바꿀 단어는 8766 2,651개(433쪽), 10809 3,072개(449쪽)다. 글자층이 잃은 háček 글자는 OCR 쪽을 유지한다.
   **12-15 00:32 서버 반영 완료**(0.29.2, 배포 전 백업 `before-0-29-2`, 옛 JSON `.pre-textlayer-20261215_003209`).
   남은 것: kopridesktop `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`(dry run → `--execute`, Zotero 사이블링 JSON까지) → PalaeoAngelo에 알림(사용자가 직접; 인용 범위 453~502의 바뀐 쪽 목록은 147에 있다)
+  → **12-15 PalaeoAngelo 반영 완료**(8766 인용 16건, check-quotes 299건 불일치 0, PalaeoAngelo `04ce83c`). 0.29.2 직후 MCP 500(root·600 JSON)은 0.29.3에서 정리됨.
+  **남은 것(pm - paleoserver 몫, 급하지 않음)**: 8766에서 기준에 걸려 OCR 글자가 남은 곳 —
+  p.453 Xystiduridae→Xystriduridae, "ab axial"→abaxial / p.468 Olenopidae→Olenopsidae / p.470 Yinittedae→Yinitidae /
+  p.475 librigenae→librigena("librigena with genal spine") / p.478 Redlichiiidae→Redlichiidae / p.488 cranidal→cranidial("anterior cranidial border") /
+  p.490 "Family REDLICINIDAE"→REDLICHINIDAE, "RedlichinidaeZHANG & LIN"→"Redlichinidae ZHANG & LIN"(붙은 단어).
+  목록 원본은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md` 끝 "반영 결과"(ocrserver). 고치면 **쪽만** "PalaeoAngelo - ocrserver"에 알릴 것(그쪽이 인용을 다시 맞춤)
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)
