@@ -10,3 +10,4 @@
   3. **각 도판 제목 옆**: "3D" 칩. 툴팁은 패널 수.
 - 셈은 `pages.model_figure_ids(doc)`이 맡는다: 보이는 도판 중 accepted·key 있는 `ReconModel`이 있는 것. 쿼리는 문서당 하나다.
 - 테스트: `test_recon`의 표시 테스트에 칩 2개(탭·제목)를 추가했다. 창 테스트(`FIGURES_PER_VIEW=1`일 때 다음 창의 "3D 1")도 새로 넣었다. 274 통과, i18n 검사 통과(`python -m pmserver.i18n compile`).
+- 0.29.1로 배포했다(12-14). 배포 전 백업이 평소 1분에서 약 7분 걸렸다 — 다른 사용자의 CPU 작업(부하 32)과 겹쳤다.
