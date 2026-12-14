@@ -308,6 +308,15 @@ def test_segmentation_is_placed_where_i2m_cut_it(recon_dir, users, api, client):
     client.force_login(alice)
     page = client.get(f'/d/{doc.sha256}?tab=figs').content.decode()
     assert 'class="seg"' in page and f'left:{box[0] / 10:.2f}%' in page
+    # The command: dry run, then places what is left.
+    from django.core.management import call_command
+    ReconModel.objects.filter(pk=model.pk).update(seg_fit=None, seg_box='')
+    out = io.StringIO()
+    call_command('recon_place', stdout=out)
+    assert 'not placed yet: 1' in out.getvalue() and recon.seg_unplaced().count() == 1
+    with mock.patch.object(recon, 'render_panel', return_value=panel):
+        call_command('recon_place', '--execute', stdout=out)
+    assert 'placed 1, could not place 0' in out.getvalue() and not recon.seg_unplaced().exists()
     # Nothing to match against: noted, not tried again.
     with mock.patch.object(recon, 'render_panel', side_effect=RuntimeError('no page')):
         ReconModel.objects.filter(pk=model.pk).update(seg_fit=None, seg_box='')

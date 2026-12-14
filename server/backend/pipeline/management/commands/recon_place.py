@@ -4,8 +4,10 @@ them all at once. Dry run by default."""
 import time
 
 from django.core.management.base import BaseCommand
+from django.db import OperationalError
 
 from library import recon
+from library.models import ReconModel
 
 
 class Command(BaseCommand):
@@ -22,13 +24,25 @@ class Command(BaseCommand):
         if not execute:
             self.stdout.write('dry run (--execute to place them)')
             return
+        # The ids first: an open read over the table while writing it meets the worker's
+        # writes as "database is locked" (12-14). A row the worker placed meanwhile is skipped.
+        ids = list(todo.values_list('pk', flat=True)[:limit] if limit else todo.values_list('pk', flat=True))
         placed = failed = 0
         started = time.monotonic()
-        for i, model in enumerate(todo[:limit] if limit else todo.iterator(), 1):
-            if recon.place_seg(model):
-                placed += 1
+        for i, pk in enumerate(ids, 1):
+            model = ReconModel.objects.select_related('document').filter(pk=pk, seg_fit__isnull=True).first()
+            if model is None:
+                continue
+            for _attempt in range(5):
+                try:
+                    ok = recon.place_seg(model)
+                    break
+                except OperationalError:
+                    time.sleep(2)
             else:
-                failed += 1
+                ok = False
+            placed += ok
+            failed += not ok
             if i % 200 == 0:
                 self.stdout.write(f'  … {i}/{n} ({time.monotonic() - started:.0f} s)')
         self.stdout.write(f'placed {placed}, could not place {failed}')
