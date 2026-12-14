@@ -122,24 +122,39 @@
   → **12-13 사용자가 넣었다.** 새 첨부는 `6YL2H25K`다. 옛 `732NKRFK`·`472HNXXQ`는 Zotero 휴지통에 있다. 서버에는 새 PDF가 올라갔다(138).
   데스크톱 DB는 아직 옛 상태다(8388·14885 processed). 앱의 Zotero 동기화 뒤 새 파일 OCR이 남았다
 - **6988 Barraclough & Nee 2001은 PDF가 없다** — 붙어 있던 건 다른 논문(Zimkus 2010)이라 10-22에 뺐다. 진짜 PDF는 라이브러리에 없다
-- **Treatise 1997 Part O(서버 doc 8766, 중복 doc 10809) OCR 오류를 PDF 글자층으로 고칠지**(12-14, PalaeoAngelo 요청).
-  PDF(`6da83e8d…0615aae`, 554쪽)는 PageMaker 6.5 → Distiller 5.0.5 출판사 원본이라 글자층이 조판 그대로다.
-  PalaeoAngelo가 인용한 쪽(pdf 453~502)에서만 오류 25가지를 확인했다(REDLICHINA→REDLICHIINA, CENTROLEURIDAE→CENTROPLEURIDAE, intergolden→intergenal 등).
-  쪽별 표는 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md`(ocrserver, PalaeoAngelo `d04af1a`)에 있다.
-  선택지: ① 두 문서만 쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체(레이아웃 HTML·bbox 유지, 권장) ② 보고된 25가지만 손으로 ③ 출판사 PDF는 글자층을 본문으로 — 판별(creator/producer, 쪽별 글자 유무)·단 순서(pdf 490 "Terriwith")·레이아웃 손실 때문에 P 문서부터.
-  PalaeoAngelo는 인용 규칙("OCR 본문 글자 그대로")을 유지하고, 고쳐지면 바뀐 문서·쪽을 받아 인용 27건을 다시 맞춘다 — **반영하면 "PalaeoAngelo - ocrserver" 세션에 문서·쪽을 알릴 것**.
-  고치는 곳은 paleoserver 라이브 데이터이므로 사전 백업
-  → **12-15 선택지 ①을 만들었다(dry run까지, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).** 10809는 바이트 중복이 아니라 같은 권의 다른 PDF(1998판)라 각자 대조한다.
-  바꿀 단어는 8766 2,651개(433쪽), 10809 3,072개(449쪽)다. 글자층이 잃은 háček 글자는 OCR 쪽을 유지한다.
-  **12-15 00:32 서버 반영 완료**(0.29.2, 배포 전 백업 `before-0-29-2`, 옛 JSON `.pre-textlayer-20261215_003209`).
-  남은 것: kopridesktop `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`(dry run → `--execute`, Zotero 사이블링 JSON까지) → PalaeoAngelo에 알림(사용자가 직접; 인용 범위 453~502의 바뀐 쪽 목록은 147에 있다)
-  → **12-15 PalaeoAngelo 반영 완료**(8766 인용 16건, check-quotes 299건 불일치 0, PalaeoAngelo `04ce83c`). 0.29.2 직후 MCP 500(root·600 JSON)은 0.29.3에서 정리됨.
-  **남은 것(pm - paleoserver 몫, 급하지 않음)**: 8766에서 기준에 걸려 OCR 글자가 남은 곳 —
-  p.453 Xystiduridae→Xystriduridae, "ab axial"→abaxial / p.468 Olenopidae→Olenopsidae / p.470 Yinittedae→Yinitidae /
-  p.475 librigenae→librigena("librigena with genal spine") / p.478 Redlichiiidae→Redlichiidae / p.488 cranidal→cranidial("anterior cranidial border") /
-  p.490 "Family REDLICINIDAE"→REDLICHINIDAE, "RedlichinidaeZHANG & LIN"→"Redlichinidae ZHANG & LIN"(붙은 단어).
-  목록 원본은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md` 끝 "반영 결과"(ocrserver). 고치면 **쪽만** "PalaeoAngelo - ocrserver"에 알릴 것(그쪽이 인용을 다시 맞춤)
-  → **12-15 00:50 첫 실행에 결함**(U+FFFE 미처리로 조각 교체 50~70개, 쪽 단위 정렬로 단 순서가 다른 쪽 누락). 계획기를 고쳤고(블록 정렬·띄어쓰기·다회), `--from-original`로 다시 돌리면 8766 3,408 / 10809 3,953단어다. 남은 9곳 중 5곳이 풀리고 4곳(librigenae, Yinittedae, REDLICINIDAE, RedlichinidaeZHANG)은 손으로 고칠 대상이다. **12-15 00:55 0.29.4로 다시 반영 완료**(배포 전 백업 `before-0-29-4`). 인용 범위에서 다시 바뀐 쪽은 8766 27쪽, 10809 28쪽이다(147 끝 절) — PalaeoAngelo 재확인 필요, 알리는 일은 사용자가 한다. 남은 것: 손으로 고칠 4곳, kopridesktop 실행 — [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)
+- **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
+  - **지금 상태**
+    - 서버 doc 8766(`6da83e8d…`, 2004판)과 doc 10809(`75bf277f…`, 1998판)는 같은 권의 다른 PDF다. 각자 자기 글자층과 대조했다.
+    - 0.29.4의 `manage.py fix_ocr_textlayer --from-original --execute`로 반영했다(12-15 00:55). 원본 OCR 기준 8766 3,408단어, 10809 3,953단어다.
+    - 0.29.2의 첫 실행에는 결함이 있었다(U+FFFE로 조각 교체, 쪽 단위 정렬로 누락). 다시 반영하면서 그 결과는 대체했다.
+    - 백업은 셋이다.
+      - DB: `before-0-29-2`, `before-0-29-4`.
+      - JSON: `.pre-textlayer-20261215_003209`(원본 OCR), `.pre-textlayer-20261215_005538`(첫 실행 결과).
+    - 목록은 `~/pm-ocr-fix/treatise_O/textlayer_*_005538.tsv`(paleoserver)에 있다.
+    - 명령은 **반드시 `docker exec -u app`으로 돌린다.** root로 돌리면 0.29.3부터 거부한다. 0.29.2 직후에 root 소유 JSON 때문에 MCP 500이 났다.
+  - **남은 일**
+    1. **PalaeoAngelo 재확인**(사용자가 알린다).
+       - PalaeoAngelo는 첫 실행 본문에 맞춰 인용 16건을 다시 맞췄다(`04ce83c`). 그 뒤 인용 범위(pdf 453~502)에서 다시 바뀐 쪽이 8766 27쪽, 10809 28쪽이다. 쪽 목록은 147 끝 절에 있다.
+       - 원본 오류 목록은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md`(ocrserver)에 있다.
+    2. **손으로 고칠 4곳**(8766만 해당. 10809에는 같은 오독이 없다).
+       - 고칠 곳:
+         - p.470 `[Yinittedae Hupé` → `[Yinitidae HUPÉ`
+         - p.475 `librigenae with genal spine` → `librigena with genal spine`
+         - p.490 `Family REDLICINIDAE` → `Family REDLICHINIDAE`
+         - p.490 `[RedlichinidaeZHANG & LIN` → `[Redlichinidae ZHANG & LIN`
+       - 계획기 규칙으로는 안 잡힌다. librigenae는 그 쪽 글자층에 같은 단어가 있고, 나머지는 닻이 없는 짧은 블록이다.
+       - 손으로 고치는 도구가 아직 없다. JSON(`markdown`)을 고치고 passage를 다시 만드는 작은 명령이 필요하다(`fix_ocr_textlayer`의 쓰기 부분과 같다). 백업과 app 사용자 규칙은 똑같이 지킨다.
+       - 데스크톱에도 같은 4곳을 고쳐야 Zotero 사본과 맞는다.
+       - 고치면 그 쪽(470, 475, 490)을 PalaeoAngelo에 알린다.
+    3. **kopridesktop**: `git pull`한 뒤 실행한다.
+       - `python scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`로 dry run을 돌리고 목록 `<data>/logs/textlayer_*.tsv`를 본다. 그다음 `--execute`.
+       - OCR 캐시, passage, Zotero 사이블링 JSON을 고친다. Zotero 쪽은 `zotero_upload_ocr_json` 설정이 켜져 있어야 한다. 꺼져 있으면 "not pushed"로 끝난다.
+       - 처음 돌리는 것이라 `--from-original`은 필요 없다.
+       - 데스크톱 OCR은 서버 것과 다를 수 있으니 결과 수를 서버(3,408 / 3,953)와 비교한다. 많이 다르면 원인부터 본다.
+    4. (나중, 선택) **다른 출판사 PDF로 넓힐지.**
+       - 판별 기준을 정해야 한다: creator/producer, 쪽별 글자층 유무, 표본 대조로 본 글자층 품질.
+       - 이 권에서 본 함정을 다른 PDF에서도 확인해야 한다: Mac Roman에 없는 악센트, U+FFFE가 하이픈 겸용인 것, 단 순서.
+       - 계획(P) 문서부터 쓴다.
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)

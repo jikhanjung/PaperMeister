@@ -167,3 +167,12 @@ dry run(서버 라이브 데이터, app 사용자, 쓰기 없음) 결과는 이�
   - PalaeoAngelo는 첫 실행 본문에 맞춰 인용 16건(8766)을 다시 맞췄으므로, 이 쪽들의 인용은 다시 확인해야 한다. **알리는 일은 사용자가 한다.**
 - 손으로 고칠 4곳(8766)이 남았다: p.470 `Yinittedae`→Yinitidae, p.475 `librigenae`→librigena, p.490 `Family REDLICINIDAE`→REDLICHINIDAE, `RedlichinidaeZHANG`→`Redlichinidae ZHANG`.
 - 데스크톱(kopridesktop)은 아직 안 돌렸다. 처음 돌리는 것이라 `--from-original`은 필요 없다.
+
+## 남은 일 (12-15 정리)
+
+HANDOFF의 Treatise 항목에 순서대로 적었다.
+
+1. PalaeoAngelo 재확인(사용자가 알린다).
+2. 8766의 손으로 고칠 4곳. 도구가 필요하고, 서버와 데스크톱 둘 다 고쳐야 한다.
+3. kopridesktop 실행(dry run 뒤 `--execute`, Zotero 반영 포함).
+4. (선택) 다른 출판사 PDF로 넓힐지.
