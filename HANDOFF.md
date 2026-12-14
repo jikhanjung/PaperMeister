@@ -228,7 +228,11 @@
   - 12-14 맞춰 본 결과: i2m 4,220개 중 4,109개가 서버 figure에 붙는다. 111개(PDF 6개가 10-22 뒤에 바뀜)는 새 PDF로 다시 만든다.
   - **구현은 paleolab에서 pull해 이어서 한다**(사용자). 캐시는 3D 모델(이진 gzip) + 분할 그림 둘(WebP)로 약 2 GB다(사용자, 원본 그대로면 7 GB). 열린 것: dismissed 도판, 같은 표본 ±30% 검사, 캐시 백업.
   - **12-14 구현, 서버 0.25.0**([140](./devlog/20261214_140_I2M_3D_Models_On_The_Server.md)): `ReconModel` + 캐시(`library/recon.py`), `manage.py import_recon`, 3D 모델 단계(`pipeline/recon_stage.py`, Figures done 뒤 자동, `recon_queue`로 옛 문서), 도판 패널 "3D" 링크·보기 페이지(`d/<sha>/recon/<key>`, 캐시에서)·MCP `model_3d`.
-    열린 것은 이렇게 정했다: dismissed도 가져옴, ±30% 검사 안 함, 캐시는 offsite 백업 밖. 남은 것: 배포 → `import_recon --execute` → `recon_queue --server-figures --execute`(모두 사용자 확인 뒤), 바뀐 PDF 6편은 `--docs`로
+    열린 것은 이렇게 정했다: dismissed도 가져옴, ±30% 검사 안 함, 캐시는 offsite 백업 밖.
+  - **0.25.1(12-14 12:30 배포)**: MCP `find_figures`의 `panels_with_3d_model`·`with_3d_models`, `get_figure`의 `model_3d`(보기·PLY·JSON·분할 그림 주소), 새 도구 `get_model_3d`. 배포 뒤 MCP로 직접 확인함.
+  - 12-14 운영: `import_recon --execute`로 4,109개 가져오는 중(dry run대로 exact 4,088 + IoU 21, 분당 ~30개, 모델당 ~0.38 MB, 로그 `/data/pmserver/data/import_recon.log`, 끊겨도 다시 돌리면 이어감).
+    `recon_queue --server-figures --docs 9830,469,7647 --execute`로 1,770편을 3D 단계에 넣었다.
+    PDF가 바뀐 6편의 111개 중 106개는 같은 논문의 다른 사본(이미 받는 문서)에 같은 모델이 있다. 빠진 5개가 있는 9830·469·7647만 넣었다
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
