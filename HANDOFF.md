@@ -139,7 +139,7 @@
   p.475 librigenae→librigena("librigena with genal spine") / p.478 Redlichiiidae→Redlichiidae / p.488 cranidal→cranidial("anterior cranidial border") /
   p.490 "Family REDLICINIDAE"→REDLICHINIDAE, "RedlichinidaeZHANG & LIN"→"Redlichinidae ZHANG & LIN"(붙은 단어).
   목록 원본은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md` 끝 "반영 결과"(ocrserver). 고치면 **쪽만** "PalaeoAngelo - ocrserver"에 알릴 것(그쪽이 인용을 다시 맞춤)
-  → **12-15 00:50 첫 실행에 결함**(U+FFFE 미처리로 조각 교체 50~70개, 쪽 단위 정렬로 단 순서가 다른 쪽 누락). 계획기를 고쳤고(블록 정렬·띄어쓰기·다회), `--from-original`로 다시 돌리면 8766 3,408 / 10809 3,953단어다. 남은 9곳 중 5곳이 풀리고 4곳(librigenae, Yinittedae, REDLICINIDAE, RedlichinidaeZHANG)은 손으로 고칠 대상이다. **반영 전(배포 + `--from-original --execute`, 사용자 결정 대기)** — [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md) 끝 절
+  → **12-15 00:50 첫 실행에 결함**(U+FFFE 미처리로 조각 교체 50~70개, 쪽 단위 정렬로 단 순서가 다른 쪽 누락). 계획기를 고쳤고(블록 정렬·띄어쓰기·다회), `--from-original`로 다시 돌리면 8766 3,408 / 10809 3,953단어다. 남은 9곳 중 5곳이 풀리고 4곳(librigenae, Yinittedae, REDLICINIDAE, RedlichinidaeZHANG)은 손으로 고칠 대상이다. **12-15 00:55 0.29.4로 다시 반영 완료**(배포 전 백업 `before-0-29-4`). 인용 범위에서 다시 바뀐 쪽은 8766 27쪽, 10809 28쪽이다(147 끝 절) — PalaeoAngelo 재확인 필요, 알리는 일은 사용자가 한다. 남은 것: 손으로 고칠 4곳, kopridesktop 실행 — [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)

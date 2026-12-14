@@ -101,7 +101,7 @@ DB 전체가 필요하면 배포 전 백업이 있다.
 1. kopridesktop에서 `git pull` 뒤 데스크톱 스크립트를 돌린다. dry run 먼저, 그다음 `--execute`(Zotero 사이블링 JSON 포함)다. 데스크톱 OCR은 서버 것과 다를 수 있으니 목록을 따로 확인한다.
 2. 바뀐 문서·쪽을 "PalaeoAngelo - ocrserver" 세션에 알린다. **사용자가 직접 하기로 했다**(12-15). 알릴 내용은 위 "인용한 범위" 절과 TSV다.
 
-## 첫 실행의 결함과 고친 계획기 (12-15 00:50, 아직 반영 전)
+## 첫 실행의 결함과 고친 계획기 (12-15 00:50)
 
 다른 세션이 PalaeoAngelo 재인용 뒤 8766에 남은 9곳을 HANDOFF에 적었다(`232f9a5`). 그 원인을 보다가 첫 실행의 결함 셋을 찾았다.
 
@@ -141,3 +141,29 @@ dry run(서버 라이브 데이터, app 사용자, 쓰기 없음) 결과는 이�
 2. `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer --docs 8766,10809 --from-original --execute`를 실행한다.
 3. 반영하면 바뀐 쪽 목록을 PalaeoAngelo 쪽에 다시 넘겨야 한다(인용 16건이 다시 어긋날 수 있다).
 4. 데스크톱은 아직 안 돌렸으므로 새 코드로 처음부터 돌리면 된다.
+
+## 고친 계획기로 다시 반영 (12-15 00:55, 0.29.4)
+
+- 0.29.4로 배포했다. 배포 전 백업은 `pmserver_20261214_155426_before-0-29-4.sqlite3`이다.
+- `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer --docs 8766,10809 --from-original --execute`를 실행했다. 결과는 dry run과 같다.
+
+  | doc | 바꾼 단어(원본 OCR 기준) | 첫 실행 뒤 본문과 달라진 쪽 | passage |
+  |---|---|---|---|
+  | 8766 | 3,408 | 308 | 551 |
+  | 10809 | 3,953 | 335 | 554 |
+
+- 목록은 `<data>/textlayer_{8766,10809}_20261215_005538.tsv`이고, `~/pm-ocr-fix/treatise_O/`에 사본이 있다.
+- JSON 백업은 둘이다.
+  - `.pre-textlayer-20261215_003209`: 원본 OCR.
+  - `.pre-textlayer-20261215_005538`: 첫 실행 결과.
+  - 모두 app(1000) 소유다.
+- 확인한 것은 이렇다.
+  - 조각 교체(` ment `, ` lami `, `odonto `)가 0이 됐다.
+  - `Xystriduridae`와 `abaxial to fulcrum`이 들어갔다.
+  - MCP `read_pages`가 정상이고, 반영 뒤 500은 0이다.
+- **PalaeoAngelo 인용 범위(pdf 453~502)에서 첫 실행 뒤 본문과 달라진 쪽**:
+  - 8766: 453, 454, 455, 456, 457, 458, 459, 461, 463, 465, 467, 468, 469, 471, 475, 478, 479, 480, 482, 484, 486, 488, 490, 491, 492, 494, 500
+  - 10809: 453, 454, 455, 456, 458, 459, 461, 463, 465, 468, 469, 470, 471, 473, 478, 480, 482, 484, 485, 486, 487, 488, 490, 491, 494, 496, 498, 502
+  - PalaeoAngelo는 첫 실행 본문에 맞춰 인용 16건(8766)을 다시 맞췄으므로, 이 쪽들의 인용은 다시 확인해야 한다. **알리는 일은 사용자가 한다.**
+- 손으로 고칠 4곳(8766)이 남았다: p.470 `Yinittedae`→Yinitidae, p.475 `librigenae`→librigena, p.490 `Family REDLICINIDAE`→REDLICHINIDAE, `RedlichinidaeZHANG`→`Redlichinidae ZHANG`.
+- 데스크톱(kopridesktop)은 아직 안 돌렸다. 처음 돌리는 것이라 `--from-original`은 필요 없다.
