@@ -11,7 +11,9 @@ With --execute, for each file:
 - the Zotero sibling JSON is replaced in place (key kept), when the
   `zotero_upload_ocr_json` pref is on and the sibling exists.
 
-A list of every change goes to `<data>/logs/textlayer_<hash8>_<ts>.tsv`.
+A list of every change goes to `<data>/logs/textlayer_<hash8>_<ts>.tsv`. Fixes are
+planned again on their own result (up to three passes); `--from-original` starts from
+the OCR before the first fix, so a newer planner replaces an older run.
 
     python scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f            # dry run
     python scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f --execute
@@ -57,7 +59,7 @@ def find_files(prefixes: list[str]) -> list[PaperFile]:
     return files
 
 
-def fix_file(pf: PaperFile, execute: bool, stamp: str) -> None:
+def fix_file(pf: PaperFile, execute: bool, stamp: str, from_original: bool = False) -> None:
     name = ocr_json_filename(pf)
     json_path = os.path.join(OCR_JSON_DIR, name)
     print(f'file {pf.id} (paper {pf.paper_id}, {pf.hash[:12]}): {name}')
@@ -75,25 +77,30 @@ def fix_file(pf: PaperFile, execute: bool, stamp: str) -> None:
     if not pdf or not os.path.isfile(pdf):
         print('  no PDF on this machine')
         return
+    source = json_path
+    if from_original:
+        source = textlayer_fix.original_backup(json_path) or json_path
     with open(json_path, encoding='utf-8') as f:
+        current = json.load(f)
+    with open(source, encoding='utf-8') as f:
         raw = json.load(f)
     stats: Counter = Counter()
-    fixes = textlayer_fix.plan_raw(raw, textlayer_fix.layer_pages(pdf), stats)
-    pages = sorted({f.page for f in fixes})
+    fixed, fixes, tsv = textlayer_fix.fix_raw(raw, textlayer_fix.layer_pages(pdf), stats)
+    pages = sorted({p['page'] + 1 for p, q in zip(current['pages'], fixed['pages'], strict=True) if p != q})
     os.makedirs(LOG_DIR, exist_ok=True)
     out = os.path.join(LOG_DIR, f'textlayer_{pf.hash[:8]}_{stamp}.tsv')
     with open(out, 'w', encoding='utf-8') as f:
         f.write('\t'.join(textlayer_fix.TSV_HEADER) + '\n')
-        for row in textlayer_fix.tsv_rows(raw, fixes):
+        for row in tsv:
             f.write('\t'.join(map(str, row)) + '\n')
     pairs = Counter((f.old, f.new) for f in fixes)
-    print(f'  {len(fixes)} words on {len(pages)} pages {dict(stats)}')
+    print(f'  {len(fixes)} words from {os.path.basename(source)}; '
+          f'{len(pages)} pages differ from the current text {dict(stats)}')
     print('  ' + ', '.join(f'{o}→{n} {k}' for (o, n), k in pairs.most_common(12)))
     print(f'  list: {out}')
-    if not execute or not fixes:
+    if not execute or not pages:
         return
 
-    fixed = textlayer_fix.apply_raw(raw, fixes)
     shutil.copy2(json_path, f'{json_path}.pre-textlayer-{stamp}')
     write_ocr_json(json_path, fixed)
     with db.atomic():
@@ -112,11 +119,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--hashes', required=True, help='comma-separated PDF sha256 prefixes')
     ap.add_argument('--execute', action='store_true')
+    ap.add_argument('--from-original', action='store_true',
+                    help='start from the OCR before the first fix (.pre-textlayer-*), if there is one')
     args = ap.parse_args()
     init_db()
     stamp = f'{datetime.now():%Y%m%d_%H%M%S}'
     for pf in find_files([h.strip().lower() for h in args.hashes.split(',') if h.strip()]):
-        fix_file(pf, args.execute, stamp)
+        fix_file(pf, args.execute, stamp, args.from_original)
     if not args.execute:
         print('dry run (--execute to write)')
 

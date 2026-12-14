@@ -13,6 +13,10 @@ A word is replaced only when:
 - both words are at least 3 letters long and alike (ratio >= MIN_RATIO);
 - the words differ in more than letter case.
 
+A run of up to MAX_JOIN words that differs only in where the spaces fall
+(`ab axial` → `abaxial`, `RedlichinidaeZHANG` → `Redlichinidae ZHANG`) is respaced,
+when nothing but white space lies between the OCR words.
+
 The layer drops accents Mac Roman cannot hold (the caron is drawn as a separate
 glyph, so `ŠNAJDR` comes out as `SNAJDR`). Where the layer has the bare letter, the
 OCR's letter is kept.
@@ -33,6 +37,8 @@ from dataclasses import asdict, dataclass
 SKIP_BLOCKS = frozenset({'Image', 'Figure', 'Diagram', 'Table'})
 MIN_RATIO = 0.6
 MIN_LEN = 3
+MAX_JOIN = 3
+ANCHOR = 3  # words in a row that place a block in the layer
 MIN_LAYER_WORDS = 10  # fewer than this on a page: scanned or blank, leave it alone
 
 _WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
@@ -46,7 +52,7 @@ class Fix:
     offset: int  # into the page's OCR text
     old: str
     new: str
-    category: str  # 'spelling' | 'accent'
+    category: str  # 'spelling' | 'accent' | 'spacing'
     ratio: float
     block: str
 
@@ -81,24 +87,46 @@ def keep_marks(old: str, new: str) -> str:
 
 
 def layer_words(text: str) -> list[str]:
-    text = text.replace('\xad', '').replace('\x02', '')
+    # Discretionary hyphens: U+FFFE in these Distiller files (`incom\ufffeplete`,
+    # 6,435 a volume), U+00AD / U+0002 elsewhere. Left in, they split the word.
+    text = _strip_marks(text)
     text = re.sub(r'(\w)-\r?\n(\w)', r'\1\2', text)  # line-end hyphenation
     return _WORD.findall(text)
 
 
-def ocr_words(html: str) -> list[tuple[str, int, str]]:
-    """(word, offset in `html`, block label) for the text of the kept blocks."""
+def ocr_blocks(html: str) -> list[list[tuple[str, int, str]]]:
+    """Per kept block: (word, offset in `html`, block label) for its text."""
     out = []
     for b in _BLOCK.finditer(html):
         if b.group(1) in SKIP_BLOCKS:
             continue
         start, body = b.start(2), b.group(2)
-        pos = 0
+        words, pos = [], 0
         for m in _TAG.finditer(body + '<>'):
             for w in _WORD.finditer(body[pos:m.start()]):
-                out.append((w.group(), start + pos + w.start(), b.group(1)))
+                words.append((w.group(), start + pos + w.start(), b.group(1)))
             pos = m.end()
+        if words:
+            out.append(words)
     return out
+
+
+def ocr_words(html: str) -> list[tuple[str, int, str]]:
+    return [w for block in ocr_blocks(html) for w in block]
+
+
+def _window(words: list[str], lw: list[str]) -> tuple[int, int] | None:
+    """Where in the layer this block is: the span of its matching runs of
+    ANCHOR words or more. Aligning block by block, not the page at once, keeps
+    pages whose layer runs the columns in another order from losing whole
+    stretches to one long unmatched run."""
+    runs = [m for m in difflib.SequenceMatcher(None, words, lw, autojunk=False).get_matching_blocks()
+            if m.size >= min(ANCHOR, len(words))]
+    if not runs:
+        return None
+    first, last = runs[0], runs[-1]
+    tail = len(words) - (last.a + last.size)
+    return max(0, first.b - first.a - 3), min(len(lw), last.b + last.size + tail + 3)
 
 
 def plan_page(page: int, html: str, layer_text: str, stats: Counter | None = None) -> list[Fix]:
@@ -107,35 +135,94 @@ def plan_page(page: int, html: str, layer_text: str, stats: Counter | None = Non
     if len(lw) < MIN_LAYER_WORDS:
         stats['pages without text layer'] += 1
         return []
-    ow = ocr_words(html)
     vocab = set(lw)
+    # For respacing: words as printed, line-end hyphens not joined and U+FFFE taken
+    # as a break, since it also stands for a real hyphen (`lower\ufffeank`).
+    plain = set(_WORD.findall(_strip_marks(layer_text.replace('\ufffe', ' '))))
+    fixes, unplaced = [], []
+    for block in ocr_blocks(html):
+        span = _window([w for w, _, _ in block], lw)
+        if span is None:
+            unplaced += block  # a short heading has no anchor: aligned with the page below
+            continue
+        fixes += _align(page, html, block, lw[span[0]:span[1]], vocab, plain, stats)
+    if unplaced:
+        offsets = {o for _, o, _ in unplaced}
+        everything = [w for b in ocr_blocks(html) for w in b]
+        fixes += [f for f in _align(page, html, everything, lw, vocab, plain, Counter())
+                  if f.offset in offsets]
+        stats['blocks placed by the whole page'] += 1
+    return sorted(fixes, key=lambda f: f.offset)
+
+
+def _align(page, html, words, window, vocab, plain, stats) -> list[Fix]:
     fixes = []
-    sm = difflib.SequenceMatcher(None, [w for w, _, _ in ow], lw, autojunk=False)
+    sm = difflib.SequenceMatcher(None, [w for w, _, _ in words], window, autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag != 'replace' or i2 - i1 != j2 - j1:
+        if tag != 'replace':
+            continue
+        n = i2 - i1
+        # A block's edge words meet the window's slack: pair them with the layer
+        # words next to the matched run, not with the whole slack.
+        if j2 - j1 > n and i2 == len(words):
+            j2 = j1 + n
+        elif j2 - j1 > n and i1 == 0:
+            j1 = j2 - n
+        if n != j2 - j1:
+            fix = _respace(page, html, words[i1:i2], window[j1:j2], plain)
+            if fix:
+                stats['spacing'] += 1
+                fixes.append(fix)
             continue
         for k in range(i2 - i1):
-            old, offset, block = ow[i1 + k]
-            new = lw[j1 + k]
-            if "'" in old:
-                new = new.replace('’', "'")
-            new = keep_marks(old, new)
-            if old == new or old in vocab:
-                continue
-            if min(len(old), len(new)) < MIN_LEN:
-                stats['rejected: short'] += 1
-                continue
-            if old.casefold() == new.casefold():
-                stats['rejected: case only'] += 1
-                continue
-            ratio = difflib.SequenceMatcher(None, fold(old), fold(new)).ratio()
-            if ratio < MIN_RATIO:
-                stats['rejected: unlike'] += 1
-                continue
-            category = 'accent' if fold(old) == fold(new) else 'spelling'
-            stats[category] += 1
-            fixes.append(Fix(page, offset, old, new, category, round(ratio, 2), block))
+            fix = _replace(page, words[i1 + k], window[j1 + k], vocab, stats)
+            if fix:
+                fixes.append(fix)
     return fixes
+
+
+def _strip_marks(text: str) -> str:
+    return text.replace('\ufffe', '').replace('\xad', '').replace('\x02', '')
+
+
+def _replace(page: int, word: tuple[str, int, str], new: str, vocab: set, stats: Counter) -> Fix | None:
+    old, offset, block = word
+    if "'" in old:
+        new = new.replace('’', "'")
+    new = keep_marks(old, new)
+    if old == new or old in vocab:
+        return None
+    if '-' in old and old.replace('-', '') == new:
+        stats['rejected: hyphen joined by layer'] += 1  # lower-rank, not lowerrank
+        return None
+    if min(len(old), len(new)) < MIN_LEN:
+        stats['rejected: short'] += 1
+        return None
+    if old.casefold() == new.casefold():
+        stats['rejected: case only'] += 1
+        return None
+    ratio = difflib.SequenceMatcher(None, fold(old), fold(new)).ratio()
+    if ratio < MIN_RATIO:
+        stats['rejected: unlike'] += 1
+        return None
+    category = 'accent' if fold(old) == fold(new) else 'spelling'
+    stats[category] += 1
+    return Fix(page, offset, old, new, category, round(ratio, 2), block)
+
+
+def _respace(page: int, html: str, old: list, new: list[str], plain: set) -> Fix | None:
+    if len(old) > MAX_JOIN or len(new) > MAX_JOIN:
+        return None
+    if ''.join(w for w, _, _ in old) != ''.join(new):
+        return None
+    if any(w not in plain for w in new):
+        return None  # the layer word only exists by joining a line-end hyphen
+    start = old[0][1]
+    end = old[-1][1] + len(old[-1][0])
+    span = html[start:end]
+    if '<' in span or '&' in span:
+        return None
+    return Fix(page, start, span, ' '.join(new), 'spacing', 1.0, old[0][2])
 
 
 def apply_page(html: str, fixes: list[Fix]) -> str:
@@ -210,3 +297,27 @@ def tsv_rows(raw: dict, fixes: list[Fix]):
 
 def as_dicts(fixes: list[Fix]) -> list[dict]:
     return [asdict(f) for f in fixes]
+
+
+def fix_raw(raw: dict, layer: dict[int, str], stats: Counter | None = None,
+            passes: int = 3) -> tuple[dict, list[Fix], list[tuple]]:
+    """Plan and make the fixes, again on the result until nothing is left (a fix can
+    let its neighbours line up), at most `passes` times. Returns the fixed result,
+    every fix, and TSV rows whose context is the text each pass saw."""
+    stats = Counter() if stats is None else stats
+    fixes, rows = [], []
+    for _ in range(passes):
+        found = plan_raw(raw, layer, stats)
+        if not found:
+            break
+        rows += list(tsv_rows(raw, found))
+        fixes += found
+        raw = apply_raw(raw, found)
+    return raw, fixes, rows
+
+
+def original_backup(json_path: str) -> str | None:
+    """The OCR result as it was before the first text-layer fix, if one was made."""
+    import glob
+    found = sorted(glob.glob(glob.escape(json_path) + '.pre-textlayer-*'))
+    return found[0] if found else None

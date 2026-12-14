@@ -76,3 +76,61 @@ def test_raw_result_round_trip():
     assert 'cranium' in raw['pages'][0]['markdown']  # the input is not changed
     assert tf.plan_raw(out, layer) == []  # a second run finds nothing
     assert 'cranium' in next(tf.tsv_rows(raw, fixes))[-1]
+
+
+def test_discretionary_hyphens_do_not_split_words():
+    html = page(('Text', f'<p>incomplete Xystiduridae are {PAD}</p>'))
+    layer = f'incom￾plete Xystriduridae are {PAD}'
+    assert [(f.old, f.new) for f in tf.plan_page(1, html, layer)] == [('Xystiduridae', 'Xystriduridae')]
+
+
+def test_words_split_or_joined_by_ocr_are_respaced():
+    html = page(('Text', f'<p>section ab axial to [RedlichinidaeZHANG &amp; LIN] {PAD}</p>'))
+    layer = f'section abaxial to [Redlichinidae ZHANG & LIN] {PAD}'
+    fixes = tf.plan_page(1, html, layer)
+    assert [(f.old, f.new, f.category) for f in fixes] == [
+        ('ab axial', 'abaxial', 'spacing'), ('RedlichinidaeZHANG', 'Redlichinidae ZHANG', 'spacing')]
+    assert 'section abaxial to [Redlichinidae ZHANG &amp; LIN]' in tf.apply_page(html, fixes)
+
+
+def test_respacing_does_not_cross_tags():
+    html = page(('Text', f'<p>ab <i>axial</i> {PAD}</p>'))
+    assert tf.plan_page(1, html, f'abaxial {PAD}') == []
+
+
+def test_blocks_are_placed_in_a_layer_with_other_column_order():
+    left = 'the cranium is wide and the glabella tapers forward to the front'
+    right = 'pygidium small with three axial rings and a narrow pygidal border'
+    html = page(('Text', f'<p>{left}</p>'), ('Text', f'<p>{right}</p>'))
+    layer = right.replace('pygidal', 'pygidial') + '\r\n' + left.replace('cranium', 'cranidium')
+    assert sorted((f.old, f.new) for f in tf.plan_page(1, html, layer)) == [
+        ('cranium', 'cranidium'), ('pygidal', 'pygidial')]
+
+
+def test_compound_hyphen_is_not_joined():
+    html = page(('Text', f'<p>a lower-rank taxon {PAD}</p>'))
+    assert tf.plan_page(1, html, f'a lower-\r\nrank taxon {PAD}') == []
+
+
+def test_block_edge_word_is_fixed():
+    body = 'the line between the facial sutures is the cranium'
+    html = page(('Text', f'<p>{body}</p>'), ('Text', f'<p>{PAD}</p>'))
+    layer = body.replace('cranium', 'cranidium') + ' GLABELLA A small knob ' + PAD
+    assert [(f.old, f.new) for f in tf.plan_page(1, html, layer)] == [('cranium', 'cranidium')]
+
+
+def test_ufffe_as_a_real_hyphen_is_not_joined():
+    html = page(('Text', f'<p>affect only lower rank categories {PAD}</p>'))
+    assert tf.plan_page(1, html, f'affect only lower￾ank categories {PAD}'.replace('eank', 'erank')) == []
+
+
+def test_fix_raw_and_original_backup(tmp_path):
+    raw = {'pages': [{'page': 0, 'markdown': page(('Text', f'<p>cranium {PAD}</p>'))}]}
+    fixed, fixes, rows = tf.fix_raw(raw, {1: f'cranidium {PAD}'})
+    assert [f.new for f in fixes] == ['cranidium'] and len(rows) == 1
+    assert 'cranidium' in fixed['pages'][0]['markdown']
+    path = tmp_path / 'a.json'
+    assert tf.original_backup(str(path)) is None
+    for ts in ('20261215_2', '20261215_1'):
+        (tmp_path / f'a.json.pre-textlayer-{ts}').write_text('{}')
+    assert tf.original_backup(str(path)).endswith('pre-textlayer-20261215_1')

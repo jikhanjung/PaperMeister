@@ -100,3 +100,44 @@ DB 전체가 필요하면 배포 전 백업이 있다.
 
 1. kopridesktop에서 `git pull` 뒤 데스크톱 스크립트를 돌린다. dry run 먼저, 그다음 `--execute`(Zotero 사이블링 JSON 포함)다. 데스크톱 OCR은 서버 것과 다를 수 있으니 목록을 따로 확인한다.
 2. 바뀐 문서·쪽을 "PalaeoAngelo - ocrserver" 세션에 알린다. **사용자가 직접 하기로 했다**(12-15). 알릴 내용은 위 "인용한 범위" 절과 TSV다.
+
+## 첫 실행의 결함과 고친 계획기 (12-15 00:50, 아직 반영 전)
+
+다른 세션이 PalaeoAngelo 재인용 뒤 8766에 남은 9곳을 HANDOFF에 적었다(`232f9a5`). 그 원인을 보다가 첫 실행의 결함 셋을 찾았다.
+
+1. **U+FFFE.** 이 Distiller 파일들은 단어 안의 하이픈 자리를 U+FFFE로 적는다(`incom\ufffeplete`, `Olenop\ufffesidae`, 권마다 6,435개). 계획기는 `\xad`·`\x02`만 지웠다.
+   - 그래서 그런 단어가 둘로 쪼개졌고, 주변 정렬이 어긋나 고칠 곳을 놓쳤다.
+   - **조각을 넣은 잘못된 교체도 생겼다.** `fragment→ment`, `lamina→lami`, `tively→spectively`, `odontopleurid→odonto`, `cranium→crani`, `Tokyo→kyo` 등이다. 8766에 55개 안팎, 10809에 73개 안팎이고, 아포스트로피·háček 때문에 잘못 걸린 것도 섞인 수다.
+2. **쪽 전체를 한 번에 정렬했다.** 글자층이 단 순서를 OCR과 다르게 적는 쪽에서는 한쪽 단 전체가 "일치 없음"으로 빠졌다. 그 안의 오류는 운에 따라 잡히거나 빠졌다.
+3. **띄어쓰기만 다른 것(`ab axial`, `RedlichinidaeZHANG`)은 1:1이 아니라 건너뛰었다.**
+
+고친 것은 이렇다.
+
+- U+FFFE를 지운다.
+- **블록마다 정렬한다.** 3단어 이상 일치하는 구간으로 블록이 글자층의 어디인지 찾고, 그 창에서 맞춘다. 블록 끝 단어는 창의 여유분이 아니라 바로 옆 글자층 단어와 짝짓는다. 닻이 없는 짧은 블록은 쪽 전체 정렬로 맞춘다.
+- **띄어쓰기를 고친다**(`spacing`, 3단어 이하, 사이에 태그가 없을 때). 단, 글자층 단어가 줄 끝 하이픈이나 U+FFFE를 붙여서만 생기는 경우는 안 고친다. U+FFFE는 진짜 하이픈 자리이기도 하다(`lower\ufffeank`, `assemblage\ufffezones`).
+- **OCR이 하이픈을 가진 단어를 글자층이 붙여 쓴 경우는 OCR을 유지한다**(`Dolicho-harpes`, `deutero-lobe`). 줄 끝 하이픈인지 복합어인지 구별할 수 없어서다.
+- 고친 결과에 다시 계획을 세운다(최대 3회, `fix_raw`).
+- `--from-original`: 가장 오래된 `.pre-textlayer-*`(첫 실행 전 OCR)에서 시작한다. 그래서 첫 실행 결과 위에 덧대지 않고 통째로 바꾼다. 데스크톱 스크립트에도 같은 옵션을 넣었다.
+- 테스트는 16개다.
+
+dry run(서버 라이브 데이터, app 사용자, 쓰기 없음) 결과는 이렇다.
+
+| doc | 바꿀 단어(원본 OCR 기준) | 지금 본문과 달라지는 쪽 | 목록 |
+|---|---|---|---|
+| 8766 | 3,408 | 308 | `textlayer_8766_20261215_004945.tsv` |
+| 10809 | 3,953 | 335 | `textlayer_10809_20261215_004945.tsv` |
+
+- 첫 실행이 고쳤는데 이번에는 안 고치는 것은 8766 43개, 10809 39개다. 대부분 하이픈 규칙(`EDGE-COMBE`, `deutero-lobate`)이고, 일부는 정렬이 안 잡힌 쪽(p.392)이다.
+- **남은 9곳 중 5곳이 풀린다**: Xystriduridae, abaxial, Olenopsidae, Redlichiidae, cranidial.
+- 남는 4곳은 이렇다.
+  - p.475 `librigenae`: 그 쪽 글자층에 같은 단어가 있어 규칙상 건너뛴다.
+  - p.470 `[Yinittedae Hupé…]`, p.490 `Family REDLICINIDAE`, `[RedlichinidaeZHANG`: 짧은 블록이라 닻이 없다.
+  - 4곳 모두 손으로 고칠 대상이다.
+
+반영 절차는 다음과 같다.
+
+1. 이 코드로 서버를 배포한다.
+2. `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer --docs 8766,10809 --from-original --execute`를 실행한다.
+3. 반영하면 바뀐 쪽 목록을 PalaeoAngelo 쪽에 다시 넘겨야 한다(인용 16건이 다시 어긋날 수 있다).
+4. 데스크톱은 아직 안 돌렸으므로 새 코드로 처음부터 돌리면 된다.

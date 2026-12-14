@@ -3,6 +3,9 @@
 text: Treatise Part O (docs 8766, 10809) was the first. Dry run by default.
 
 Writes `textlayer_<doc>_<ts>.tsv` (every change, with context) under the data dir.
+Fixes are planned again on their own result, up to three passes. --from-original
+starts from the oldest `.pre-textlayer-*` backup, so a better planner replaces an
+earlier run rather than adding to it; pages are reported against the current text.
 With --execute it also keeps the old OCR JSON beside the new one
 (`<sha>.json.pre-textlayer-<ts>`), writes the corrected JSON, and rebuilds the
 document's passages from it, split the same way the OCR stage does. No stage is
@@ -21,6 +24,7 @@ import shutil
 import time
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -38,8 +42,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--docs', required=True, help='comma-separated document ids')
         parser.add_argument('--execute', action='store_true')
+        parser.add_argument('--from-original', action='store_true',
+                            help='start from the OCR as it was before the first fix (.pre-textlayer-*), '
+                                 'so a better planner replaces the earlier run instead of adding to it')
 
-    def handle(self, *args, docs='', execute=False, **opts):
+    def handle(self, *args, docs='', execute=False, from_original=False, **opts):
         if execute and hasattr(os, 'geteuid') and os.geteuid() == 0:
             raise CommandError('run as the app user (docker exec -u app …): '
                                'files written as root are unreadable to the server')
@@ -51,26 +58,33 @@ class Command(BaseCommand):
             json_path = blobs.ocr_json_path(doc.sha256)
             if not json_path.exists():
                 raise CommandError(f'doc {doc_id}: no OCR JSON')
-            raw = json.loads(json_path.read_text(encoding='utf-8'))
+            source = json_path
+            if from_original:
+                found = textlayer_fix.original_backup(str(json_path))
+                if found is None:
+                    raise CommandError(f'doc {doc_id}: no .pre-textlayer-* backup to start from')
+                source = Path(found)
+            current = json.loads(json_path.read_text(encoding='utf-8'))
+            raw = json.loads(source.read_text(encoding='utf-8'))
             stats: Counter = Counter()
             layer = textlayer_fix.layer_pages(str(blobs.blob_path(doc.sha256)))
-            fixes = textlayer_fix.plan_raw(raw, layer, stats)
-            pages = sorted({f.page for f in fixes})
+            fixed, fixes, tsv = textlayer_fix.fix_raw(raw, layer, stats)
+            pages = sorted({p['page'] + 1 for p, q in zip(current['pages'], fixed['pages'], strict=True) if p != q})
 
             out = settings.PMSERVER_DATA_DIR / f'textlayer_{doc_id}_{stamp}.tsv'
             with open(out, 'w', encoding='utf-8') as f:
                 f.write('\t'.join(textlayer_fix.TSV_HEADER) + '\n')
-                for row in textlayer_fix.tsv_rows(raw, fixes):
+                for row in tsv:
                     f.write('\t'.join(map(str, row)) + '\n')
             pairs = Counter((f.old, f.new) for f in fixes)
-            self.stdout.write(f'doc {doc_id} ({doc.sha256[:12]}): {len(fixes)} words on {len(pages)} pages '
+            self.stdout.write(f'doc {doc_id} ({doc.sha256[:12]}): {len(fixes)} words from {source.name[-40:]}; '
+                              f'{len(pages)} pages differ from the current text '
                               f'{dict(stats)}')
             self.stdout.write('  ' + ', '.join(f'{o}→{n} {k}' for (o, n), k in pairs.most_common(12)))
             self.stdout.write(f'  list: {out}')
-            if not execute or not fixes:
+            if not execute or not pages:
                 continue
 
-            fixed = textlayer_fix.apply_raw(raw, fixes)
             shutil.copy2(json_path, json_path.with_name(f'{json_path.name}.pre-textlayer-{stamp}'))
             write_json(doc, fixed)
             rows = [Passage(document=doc, page=page, text=text)
