@@ -132,7 +132,7 @@
   → **12-15 선택지 ①을 만들었다(dry run까지, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).** 10809는 바이트 중복이 아니라 같은 권의 다른 PDF(1998판)라 각자 대조한다.
   바꿀 단어는 8766 2,651개(433쪽), 10809 3,072개(449쪽)다. 글자층이 잃은 háček 글자는 OCR 쪽을 유지한다.
   **12-15 00:32 서버 반영 완료**(0.29.2, 배포 전 백업 `before-0-29-2`, 옛 JSON `.pre-textlayer-20261215_003209`).
-  남은 것: kopridesktop `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`(dry run → `--execute`, Zotero 사이블링 JSON까지) → PalaeoAngelo에 알림
+  남은 것: kopridesktop `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`(dry run → `--execute`, Zotero 사이블링 JSON까지) → PalaeoAngelo에 알림(사용자가 직접; 인용 범위 453~502의 바뀐 쪽 목록은 147에 있다)
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)
