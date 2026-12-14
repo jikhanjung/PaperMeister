@@ -188,6 +188,7 @@ def test_stage_sends_dorsal_cranidia_once_and_keeps_refusals(recon_dir, users, a
     assert run.state == StageRun.DONE
     made = ReconModel.objects.get(accepted=True)
     assert made.key == f'pm{fig.pk}_0' and made.origin == 'generated' and recon.has_files(made)
+    assert made.description == 'Redlichia sp., cranidium, dorsal view'    # from the entry: i2m names none
     assert json.loads(ReconModel.objects.get(accepted=False).gate_json)['why'] == 'asymmetric'
     recon_stage.enqueue(doc)
     assert recon_stage.run_pass() == {'documents': 1, 'made': 0, 'refused': 0, 'down': 0} and len(sent) == 2

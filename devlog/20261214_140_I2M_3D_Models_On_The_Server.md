@@ -52,6 +52,11 @@ i2m(ocrserver)이 삼엽충 cranidium 패널로 만든 3D 모델과 segmentation
 - 조수 프롬프트(`assistant/system_prompt.md`)와 `server/askpapers/README.md`에 적었다.
   공용 스킬 문서 `/usr/local/share/papermeister/skill/SKILL.md`는 root 소유라 고치지 않았다(도구 설명은 MCP가 스스로 알린다).
 
+## 서버가 만든 모델의 표본·설명 (0.25.2)
+
+`recon/make` 응답의 `source`에는 표본 번호도 설명도 없다. 그래서 0.25.1까지 서버가 만든 모델은 둘 다 빈칸이었다(`get_model_3d`로 보고 알았다).
+이제 패널이 가리키는 도판 항목의 `specimen_number`·`description`을 넣는다(`recon.panel_entry`). 이미 만든 80개는 마이그레이션 `library 0013`이 채운다.
+
 ## 확인
 
 - 서버 테스트 266 passed, 1 skipped(새 `tests/test_recon.py` 16개). ruff 전체 통과, makemigrations 검사·번역 검사 통과.

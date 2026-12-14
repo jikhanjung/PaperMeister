@@ -116,8 +116,11 @@ def send(doc: Document, fig, panel) -> str:
         recon.save_refusal(doc, fig, panel, gate or {'accepted': False, 'why': 'no model in the reply'},
                            version=(reply.get('source') or {}).get('version', ''))
         return 'refused'
+    entry = recon.panel_entry(fig, panel)   # i2m's reply names no specimen: the entry does
     recon.save_model(doc, fig, fig.page, box, panel.label, json.loads(panel.bbox_figure_1000), reply,
-                     key=key_for(fig, panel), origin=ReconModel.GENERATED)
+                     key=key_for(fig, panel), origin=ReconModel.GENERATED,
+                     specimen=entry.specimen_number if entry else '',
+                     description=entry.description if entry else '')
     return 'made'
 
 

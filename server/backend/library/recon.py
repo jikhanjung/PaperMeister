@@ -30,7 +30,7 @@ from pathlib import Path
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Document, Figure, FigurePanel, ReconModel
+from .models import Document, Figure, FigureEntry, FigurePanel, ReconModel
 
 MESH_NAME, MASK_NAME, PARTS_NAME = 'mesh.bin.gz', 'mask.webp', 'parts.webp'
 MESH_MAGIC = b'PMRECON1\n'
@@ -181,7 +181,8 @@ def _parse_time(value) -> datetime | None:
 
 
 def save_model(doc: Document, figure: Figure | None, page: int, figure_bbox, label: str, panel_bbox,
-               data: dict, *, key: str, origin: str, written: bool = False) -> ReconModel:
+               data: dict, *, key: str, origin: str, written: bool = False,
+               specimen: str | None = None, description: str | None = None) -> ReconModel:
     """Cache one model i2m sent (`recon/<key>.json` or a `recon/make` reply that passed
     the gate) and keep its row. Files first: a row always has its files (`written`:
     the caller wrote them already, off this thread)."""
@@ -194,7 +195,8 @@ def save_model(doc: Document, figure: Figure | None, page: int, figure_bbox, lab
         'document': doc, 'figure': figure, 'page': page, 'figure_bbox': json.dumps(list(figure_bbox)),
         'label': label or '', 'panel_bbox': json.dumps(list(panel_bbox)) if panel_bbox else '',
         'origin': origin, 'accepted': True, 'gate_json': json.dumps(data.get('gate') or {}),
-        'specimen': source.get('specimen') or '', 'description': source.get('desc') or '',
+        'specimen': specimen if specimen is not None else source.get('specimen') or '',
+        'description': description if description is not None else source.get('desc') or '',
         'relief_e': stats.get('relief_E', source.get('relief_E')), 'symmetry': stats.get('symmetry'),
         'legend_json': json.dumps(data.get('legend') or []), 'stats_json': json.dumps(stats),
         'version': source.get('version') or '', 'made_at': _parse_time(source.get('updated')) or timezone.now(),
@@ -333,6 +335,14 @@ def dorsal_cranidium_panels(fig: Figure) -> list[FigurePanel]:
         elif len(vs) == len(ps):
             out.extend(p for p, v in zip(ps, vs, strict=True) if v == 'dorsal')
     return sorted(out, key=lambda p: p.order)
+
+
+def panel_entry(fig: Figure, panel: FigurePanel) -> FigureEntry | None:
+    """The entry a panel shows (the one it is linked to), or None."""
+    orders = json.loads(panel.entry_orders_json or '[]')
+    if len(orders) != 1:
+        return None
+    return next((e for e in fig.entries.all() if e.order == orders[0]), None)
 
 
 def panel_image(fig: Figure, panel: FigurePanel, long_side: int = 1024) -> bytes:
