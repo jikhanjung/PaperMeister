@@ -184,3 +184,8 @@ HANDOFF의 Treatise 항목에 순서대로 적었다.
 - p.470은 글자층대로 `[Yinitidae HUPÉ, 1953a`(저자명 소문자 → 작은 대문자)다. manual 목록 항목도 `Yinittedae Hupé, 1953a` → `Yinitidae HUPÉ, 1953a`로 넓혔다.
 - 확인(읽기 전용, 서버 데이터): 지금 본문에 manual 목록을 대면 4개 모두 `already made`. 원본 OCR(`.pre-textlayer-20261215_003209`)에서 `fix_raw`(3,408) + `apply_manual`(4)을 돌린 결과가 지금 본문과 다른 쪽이 0이다. MCP `read_pages`로 470·475·490을 봤다. p.475의 `librigenae wide`는 글자층에도 그렇게 찍혀 있어 그대로다.
 - 0.29.5를 배포한 뒤 `fix_ocr_textlayer`를 다시 돌릴 필요는 없다. 데스크톱은 새 코드로 한 번 돌리면 manual까지 들어간다.
+- (pm - paleoserver 덧붙임)
+  - 0.29.5는 12-15 01:03에 배포됐다(배포 전 백업 `before-0-29-5`).
+  - 배포 직후 `fix_ocr_textlayer --docs 8766 --execute`를 app 사용자로 돌렸다. 4개 모두 `manual: already made`, 바뀌는 쪽 0이라 아무것도 쓰지 않았다.
+  - 0.29.5 이미지의 manual 목록은 p.470 항목이 좁은 옛것(`Yinittedae` → `Yinitidae`)이다. 지금 서버 본문에는 영향이 없다.
+  - 다만 그 이미지로 `--from-original`을 다시 돌리면 저자명이 `Hupé`로 남는다. 넓힌 항목은 다음 서버 배포 때 들어간다.
