@@ -129,6 +129,10 @@
   선택지: ① 두 문서만 쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체(레이아웃 HTML·bbox 유지, 권장) ② 보고된 25가지만 손으로 ③ 출판사 PDF는 글자층을 본문으로 — 판별(creator/producer, 쪽별 글자 유무)·단 순서(pdf 490 "Terriwith")·레이아웃 손실 때문에 P 문서부터.
   PalaeoAngelo는 인용 규칙("OCR 본문 글자 그대로")을 유지하고, 고쳐지면 바뀐 문서·쪽을 받아 인용 27건을 다시 맞춘다 — **반영하면 "PalaeoAngelo - ocrserver" 세션에 문서·쪽을 알릴 것**.
   고치는 곳은 paleoserver 라이브 데이터이므로 사전 백업
+  → **12-15 선택지 ①을 만들었다(dry run까지, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).** 10809는 바이트 중복이 아니라 같은 권의 다른 PDF(1998판)라 각자 대조한다.
+  바꿀 단어는 8766 2,651개(433쪽), 10809 3,072개(449쪽)다. 글자층이 잃은 háček 글자는 OCR 쪽을 유지한다.
+  남은 것: 사용자 TSV 검토(`~/pm-ocr-fix/treatise_O/`) → 서버 백업·배포 뒤 `manage.py fix_ocr_textlayer --docs 8766,10809 --execute`
+  → kopridesktop `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`(dry run → `--execute`, Zotero 사이블링 JSON까지) → PalaeoAngelo에 알림
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)

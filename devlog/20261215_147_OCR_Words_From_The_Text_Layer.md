@@ -1,0 +1,69 @@
+# 147 — OCR 단어를 PDF 글자층으로 바로잡기 (Treatise Part O, dry run까지)
+
+2026-12-15. PalaeoAngelo가 Treatise 1997 Part O에서 OCR 오류를 보고했고(12-14 HANDOFF 대기 항목),
+그 선택지 ①(쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체)을 만들었다. **아직 어느 쪽 데이터에도 쓰지 않았다.**
+
+## 확인한 것
+
+- 서버 doc 8766(`6da83e8d…`)과 doc 10809(`75bf277f…`)는 **바이트 중복이 아니다.** 같은 권의 다른 PDF다.
+
+  | doc | 만든 프로그램 | 연도 | 글자층 없는 쪽 |
+  |---|---|---|---|
+  | 8766 | PageMaker 6.5 → Distiller 5.0.5 | 2004 | 12 |
+  | 10809 | PageMaker 6.5 → Distiller 3.01 | 1998 | 14 |
+
+  둘 다 554쪽이고 쪽 번호가 같다. OCR이 틀린 곳은 서로 다르다. 예를 들어 p.453이 8766은 `REDLICHINA`, 10809는 `REDLIIHIA`다.
+  그래서 문서마다 자기 글자층과 대조한다.
+- 오류는 보고된 25가지보다 훨씬 많고 체계적이다.
+  - cranidium→`cranium`·`crania`, doublure→`doubleure`·`doubling`·`double`
+  - FORTEY→`FORTÉY`·`FORTY`·`FORTHEY`, RASETTI→`RASSETTI`, Centropleura→`Centroleura`
+  - 보고된 REDLICHIINA·CENTROPLEURIDAE·intergenal 예도 모두 잡힌다.
+- **글자층도 완벽하지 않다.**
+  - Mac Roman에 없는 발음 구별 기호(체코어 háček 등)는 따로 떨어진 글리프로 그려진다. 그래서 글자층에는 `SNAJDR`, `Vestník`, `Ústredního`처럼 맨 글자만 남는다. 이런 곳은 OCR(`ŠNAJDR`, `Věstník`)이 맞다.
+  - 단 순서가 OCR과 다른 쪽이 있다(p.490). 그래서 글자층을 본문으로 통째로 쓰는 선택지 ③은 버렸다.
+
+## 만든 것
+
+- **`papermeister/textlayer_fix.py`**(순수 함수, 코어): 쪽마다 OCR 텍스트 블록의 단어 열과 글자층 단어 열을 `difflib`로 맞춘다. 단어를 바꾸는 조건은 모두 이렇다.
+  - 1:1 쌍이고 앞뒤가 일치하는 구간 사이에 있다.
+  - OCR 단어가 그 쪽 글자층 어디에도 없다.
+  - 두 단어가 3자 이상이고 닮았다(ratio ≥ 0.6).
+  - 대소문자만 다른 것이 아니다.
+
+  다음은 건드리지 않는다.
+  - Image·Figure·Diagram·Table 블록, 태그, 속성, bbox.
+  - 글자층이 Mac Roman에 없는 악센트를 잃은 글자. 이런 글자는 OCR 글자를 유지한다.
+  - 줄 끝 하이픈은 붙여서 비교하고, `'`와 `’` 차이는 무시한다.
+
+  고칠 때는 원본 OCR JSON(`markdown`)의 위치를 확인한 뒤 바꾼다(`apply_page`). 계획 뒤에 글자가 바뀌었으면 거부한다.
+- **서버** `manage.py fix_ocr_textlayer --docs 8766,10809 [--execute]`
+  - 실행하면 옛 JSON을 `<sha>.json.pre-textlayer-<ts>`로 남기고 고친 JSON을 쓴다.
+  - 같은 분할 규칙으로 passage를 다시 만든다. 검색 색인은 트리거가 따라간다.
+  - 단계는 다시 돌리지 않는다. 도판·Info·References는 그대로다.
+  - 목록은 `<data>/textlayer_<doc>_<ts>.tsv`에 쓴다.
+- **데스크톱** `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f [--execute]`
+  - OCR 캐시 JSON(옛것은 `.pre-textlayer-<ts>`)과 그 논문의 passage를 고친다.
+  - `push_sibling_json`으로 Zotero 사이블링 JSON을 키를 유지한 채 교체한다. `zotero_upload_ocr_json` 설정이 켜져 있어야 한다.
+  - 논문에 처리된 PDF가 둘 이상이면 건너뛴다. passage가 논문 단위라 다른 PDF 것을 지우게 되기 때문이다.
+- 테스트 `tests/test_textlayer_fix.py` 8개.
+
+## dry run 결과 (서버, 12-15 00:26)
+
+| doc | 바꿀 단어 | 쪽 | 철자 | 악센트 | 거부(닮지 않음/대소문자/짧음) |
+|---|---|---|---|---|---|
+| 8766 | 2,651 | 433 | 2,394 | 257 | 91 / 68 / 56 |
+| 10809 | 3,072 | 449 | 2,831 | 241 | 112 / 85 / 74 |
+
+- 무작위 표본 35개를 문맥과 함께 보니 대부분 맞았다.
+- 의심스러운 것은 몇 개다.
+  - `gonidium→genicranium`(ratio 0.63)은 정렬이 어긋난 것으로 보인다.
+  - 10809 p.492 `Redlichina→Redlichia`는 확인이 필요하다.
+- `figs→fig`(16)는 맞다. Treatise는 실제로 `fig. 8–9`로 찍혀 있다.
+- 목록은 `~/pm-ocr-fix/treatise_O/textlayer_{8766,10809}_20261215_002641.tsv`(paleoserver)에 있다.
+
+## 남은 것
+
+1. 사용자가 TSV를 검토한다.
+2. 서버에 반영한다. 순서는 DB 백업, 이 명령이 들어간 버전 배포, `--execute`다.
+3. kopridesktop에서 `git pull` 뒤 데스크톱 스크립트를 돌린다. dry run 먼저, 그다음 `--execute`(Zotero 반영 포함)다. 데스크톱 OCR은 서버 것과 다를 수 있으니 목록을 따로 확인한다.
+4. 바뀐 문서·쪽을 "PalaeoAngelo - ocrserver" 세션에 알린다.

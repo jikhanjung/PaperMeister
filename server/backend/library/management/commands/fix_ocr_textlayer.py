@@ -1,0 +1,83 @@
+"""Correct a document's OCR words against its PDF's own text layer
+(`papermeister.textlayer_fix`). For publisher PDFs whose text layer is the printed
+text: Treatise Part O (docs 8766, 10809) was the first. Dry run by default.
+
+Writes `textlayer_<doc>_<ts>.tsv` (every change, with context) under the data dir.
+With --execute it also keeps the old OCR JSON beside the new one
+(`<sha>.json.pre-textlayer-<ts>`), writes the corrected JSON, and rebuilds the
+document's passages from it, split the same way the OCR stage does. No stage is
+re-run: figures, info and references keep what they have. The search index follows
+the passages by trigger.
+
+The desktop does the same with `scripts/fix_ocr_textlayer.py` (and pushes the JSON to
+Zotero); the two use one planner, so they make the same changes to the same OCR."""
+import json
+import shutil
+import time
+from collections import Counter
+from datetime import datetime
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.db import OperationalError, transaction
+
+from library import blobs
+from library.models import Document, Passage
+from papermeister import ocr_text, textlayer_fix
+from pipeline.ocr_stage import write_json
+
+
+class Command(BaseCommand):
+    help = "Correct OCR words against the PDF's own text layer."
+
+    def add_arguments(self, parser):
+        parser.add_argument('--docs', required=True, help='comma-separated document ids')
+        parser.add_argument('--execute', action='store_true')
+
+    def handle(self, *args, docs='', execute=False, **opts):
+        stamp = f'{datetime.now():%Y%m%d_%H%M%S}'
+        for doc_id in [int(d) for d in docs.split(',') if d.strip()]:
+            doc = Document.objects.filter(pk=doc_id).first()
+            if doc is None:
+                raise CommandError(f'no document {doc_id}')
+            json_path = blobs.ocr_json_path(doc.sha256)
+            if not json_path.exists():
+                raise CommandError(f'doc {doc_id}: no OCR JSON')
+            raw = json.loads(json_path.read_text(encoding='utf-8'))
+            stats: Counter = Counter()
+            layer = textlayer_fix.layer_pages(str(blobs.blob_path(doc.sha256)))
+            fixes = textlayer_fix.plan_raw(raw, layer, stats)
+            pages = sorted({f.page for f in fixes})
+
+            out = settings.PMSERVER_DATA_DIR / f'textlayer_{doc_id}_{stamp}.tsv'
+            with open(out, 'w', encoding='utf-8') as f:
+                f.write('\t'.join(textlayer_fix.TSV_HEADER) + '\n')
+                for row in textlayer_fix.tsv_rows(raw, fixes):
+                    f.write('\t'.join(map(str, row)) + '\n')
+            pairs = Counter((f.old, f.new) for f in fixes)
+            self.stdout.write(f'doc {doc_id} ({doc.sha256[:12]}): {len(fixes)} words on {len(pages)} pages '
+                              f'{dict(stats)}')
+            self.stdout.write('  ' + ', '.join(f'{o}→{n} {k}' for (o, n), k in pairs.most_common(12)))
+            self.stdout.write(f'  list: {out}')
+            if not execute or not fixes:
+                continue
+
+            fixed = textlayer_fix.apply_raw(raw, fixes)
+            shutil.copy2(json_path, json_path.with_name(f'{json_path.name}.pre-textlayer-{stamp}'))
+            write_json(doc, fixed)
+            rows = [Passage(document=doc, page=page, text=text)
+                    for page, page_text in ocr_text.pages_from_raw(fixed)
+                    for text in ocr_text.split_into_passages(page_text)]
+            for attempt in range(10):
+                try:
+                    with transaction.atomic():
+                        Passage.objects.filter(document=doc).delete()
+                        Passage.objects.bulk_create(rows, batch_size=1000)
+                    break
+                except OperationalError:
+                    if attempt == 9:
+                        raise
+                    time.sleep(3)
+            self.stdout.write(f'  written: {len(rows)} passages; pages changed: {pages}')
+        if not execute:
+            self.stdout.write('dry run (--execute to write)')
