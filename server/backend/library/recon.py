@@ -282,7 +282,7 @@ def model_for_panel(models: dict, fig: Figure, label: str, panel_bbox: str) -> R
 
 _SCLERITE = re.compile(r'\b(crani\w*|cephal\w*|pygidi\w*|librigen\w*|hypostom\w*|thora\w*|shields?|'
                        r'exoskeleton\w*|protaspi\w*|carapace\w*|valves?)\b')
-_BASE_VIEW = r'(?:dorsal|lateral|anterior|posterior|ventral|frontal)'
+_BASE_VIEW = r'(?:dorsal|lateral|anterior|posterior|ventral|frontal|side|profile|front|end)'
 #: One view as captions write it: 'dorsal', 'right lateral', 'oblique frontal', 'oblique'.
 _VIEW = rf'(?:(?:right|left)\s+)?(?:oblique\s+)?{_BASE_VIEW}|oblique'
 _SEP = r'\s*(?:,\s*(?:and\s+)?|\band\s+|&\s*|/\s*)'

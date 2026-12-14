@@ -85,6 +85,8 @@ def test_saved_model_reads_back_in_i2ms_shape(recon_dir, users, api):
 # ── which panels ────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('text, dorsal, views', [
+    ('Leiocoryphe halei Winston & Nicholls, n. sp. Holotype cranidium, dorsal and side views, ×4, UT 12572',
+     True, ['dorsal', 'side']),
     ('Cranidium, holotype, SUI 99234, dorsal, anterior, ventral, right lateral, and oblique views, x5',
      True, ['dorsal', 'anterior', 'ventral', 'right lateral', 'oblique']),
     ('Cranidium, dorsal and oblique frontal views', True, ['dorsal', 'oblique frontal']),
