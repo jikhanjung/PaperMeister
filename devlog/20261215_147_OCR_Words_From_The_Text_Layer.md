@@ -1,7 +1,7 @@
-# 147 — OCR 단어를 PDF 글자층으로 바로잡기 (Treatise Part O, dry run까지)
+# 147 — OCR 단어를 PDF 글자층으로 바로잡기 (Treatise Part O)
 
 2026-12-15. PalaeoAngelo가 Treatise 1997 Part O에서 OCR 오류를 보고했고(12-14 HANDOFF 대기 항목),
-그 선택지 ①(쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체)을 만들었다. **아직 어느 쪽 데이터에도 쓰지 않았다.**
+그 선택지 ①(쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체)을 만들어 **서버에 반영했다**(12-15 00:32, 0.29.2). 데스크톱·Zotero는 남았다.
 
 ## 확인한 것
 
@@ -61,9 +61,19 @@
 - `figs→fig`(16)는 맞다. Treatise는 실제로 `fig. 8–9`로 찍혀 있다.
 - 목록은 `~/pm-ocr-fix/treatise_O/textlayer_{8766,10809}_20261215_002641.tsv`(paleoserver)에 있다.
 
+## 서버 반영 (12-15 00:32)
+
+- 0.29.2로 배포했다. 배포 전 백업은 `pmserver_20261214_153112_before-0-29-2.sqlite3`이다.
+- `fix_ocr_textlayer --docs 8766,10809 --execute`를 실행했다. 결과는 dry run과 같다.
+  - 8766: 2,651단어, 433쪽, passage 551개.
+  - 10809: 3,072단어, 449쪽, passage 554개.
+- 옛 JSON은 `<sha>.json.pre-textlayer-20261215_003209`로 남겼다. 목록은 `<data>/textlayer_{8766,10809}_20261215_003209.tsv`이고, `~/pm-ocr-fix/treatise_O/`에 사본이 있다.
+- 확인한 것은 이렇다.
+  - p.453은 두 문서 모두 `REDLICHIINA`다.
+  - `doublure`가 든 passage는 100개(8766)와 96개(10809)다. `doubleure`는 8개와 9개 남았다. 그 쪽 글자층에 다른 형태로 있거나 기준에서 거부된 곳이다.
+  - FTS `cranidium` 검색은 두 문서에서 202개 passage가 맞는다.
+
 ## 남은 것
 
-1. 사용자가 TSV를 검토한다.
-2. 서버에 반영한다. 순서는 DB 백업, 이 명령이 들어간 버전 배포, `--execute`다.
-3. kopridesktop에서 `git pull` 뒤 데스크톱 스크립트를 돌린다. dry run 먼저, 그다음 `--execute`(Zotero 반영 포함)다. 데스크톱 OCR은 서버 것과 다를 수 있으니 목록을 따로 확인한다.
-4. 바뀐 문서·쪽을 "PalaeoAngelo - ocrserver" 세션에 알린다.
+1. kopridesktop에서 `git pull` 뒤 데스크톱 스크립트를 돌린다. dry run 먼저, 그다음 `--execute`(Zotero 사이블링 JSON 포함)다. 데스크톱 OCR은 서버 것과 다를 수 있으니 목록을 따로 확인한다.
+2. 바뀐 문서·쪽을 "PalaeoAngelo - ocrserver" 세션에 알린다.
