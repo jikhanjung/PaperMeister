@@ -55,6 +55,17 @@
   @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
   @media (max-width: 1000px) { .chat { grid-template-columns: 1fr; height: auto; } .convs { max-height: 12rem; }
     .talk { height: 85vh; } .detail { height: 80vh; } }
+  /* The wiki's side panel (embed=1): the talk alone. */
+  body.embed .chat { grid-template-columns: 1fr; height: 100vh; }
+  body.embed .convs, body.embed .detail { display: none; }
+  body.embed .talk { height: 100vh; border-right: 0; }
+  body.embed .turns { padding: .8rem .8rem 1.5rem; }
+  body.embed .q { margin-left: 1rem; }
+  body.embed .compose { padding: .5rem .6rem; }
+  .bar { display: flex; gap: .4rem; align-items: center; padding: .4rem .6rem; border-bottom: 1px solid var(--line);
+         background: var(--panel); font-size: .85rem; }
+  .bar select { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg);
+                border: 1px solid var(--line); border-radius: .3rem; padding: .2rem .3rem; }
 {% endblock %}
 {% block main %}
 <div class="chat">
@@ -68,6 +79,15 @@
   </aside>
 
   <section class="talk">
+    {% if embed %}
+    <div class="bar">
+      <select id="convs" aria-label="{% translate "Conversations" %}">
+        <option value="">+ {% translate "New conversation" %}</option>
+        {% for c in conversations %}<option value="{{ c.pk }}"{% if current and current.pk == c.pk %} selected{% endif %}>{{ c.updated_at|date:"m-d" }} · {{ c.title|truncatechars:60 }}</option>{% endfor %}
+      </select>
+      <a href="{{ home }}{% if current %}?c={{ current.pk }}{% endif %}" target="_blank" rel="noopener" title="{% translate "Open the wiki chat in its own page" %}">⤢</a>
+    </div>
+    {% endif %}
     <div class="turns" id="turns">
       {% for t in turns %}
         <div class="turn" data-turn="{{ t.turn.pk }}" data-state="{{ t.state }}">
@@ -111,7 +131,7 @@
         <button class="primary" type="submit">{% translate "Send" %}</button>
       </div>
     </form>
-    {% if current %}<form id="del" method="post" action="{% url 'ask-delete' current.pk %}" data-confirm="{% translate "Delete this conversation?" %}">{% csrf_token %}</form>{% endif %}
+    {% if current %}<form id="del" method="post" action="{% url 'ask-delete' current.pk %}{% if embed %}?embed=1{% endif %}" data-confirm="{% translate "Delete this conversation?" %}">{% csrf_token %}</form>{% endif %}
   </section>
 
   <section class="detail">
@@ -130,6 +150,24 @@
   var TURN = '{% url "ask-turn" 0 %}', CANCEL = '{% url "ask-cancel" 0 %}', SEND = '{% url "ask-send" %}';
   var csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
   var waiting = false;
+  var EMBED = document.body.classList.contains('embed'), HOME = '{{ home|escapejs }}';
+
+  // In the wiki's side panel: wiki pages open in the wiki beside it, documents in a new tab,
+  // and the wiki learns which conversation is open so it comes back after the next page.
+  function aim(root) {
+    if (!EMBED) return;
+    root.querySelectorAll('a[href]').forEach(function (a) {
+      var h = a.getAttribute('href');
+      if (a.target === 'detail') { a.target = '_blank'; a.rel = 'noopener'; a.href = h.replace(/([?&])embed=1&?/, '$1').replace(/[?&]$/, ''); }
+      else if (h.indexOf('/wiki/') >= 0 && h.indexOf('/wiki/chat') < 0) a.target = '_parent';
+    });
+  }
+  if (EMBED) {
+    try { parent.postMessage({pmWikiChat: form.conversation.value}, location.origin); } catch (e) { /* not framed */ }
+    document.getElementById('convs').addEventListener('change', function () {
+      location.href = HOME + '?embed=1' + (this.value ? '&c=' + this.value : '');
+    });
+  }
 
   // Links aimed at the right-hand pane show it.
   document.addEventListener('click', function (ev) {
@@ -172,6 +210,7 @@
         a.replaceChildren(el('div', 'err', st.error || TXT.failed));
       }
       changes(turnEl, st);
+      aim(turnEl);
     }
     return live;
   }
@@ -218,7 +257,13 @@
         var live = render(turnEl, st);
         if (nearBottom) turnsEl.scrollTop = turnsEl.scrollHeight;
         if (live) setTimeout(function () { poll(turnEl); }, 1500);
-        else { waiting = false; statusEl.textContent = ''; }
+        else {
+          waiting = false; statusEl.textContent = '';
+          if (EMBED && st.changes) {   // the wiki beside it shows the new text of a page this turn changed
+            var pages = []; st.changes.forEach(function (c) { c.pages.forEach(function (p) { pages.push(p.url); }); });
+            try { parent.postMessage({pmWikiChanged: pages}, location.origin); } catch (e) { /* not framed */ }
+          }
+        }
       }, function () { setTimeout(function () { poll(turnEl); }, 5000); });
   }
 
@@ -249,7 +294,7 @@
       .then(function (r) { return r.json().then(function (j) { return r.ok ? j : Promise.reject(j.error || r.status); }); })
       .then(function (j) {
         if (form.conversation.value !== String(j.conversation)) {   // a new conversation: its own page, then poll there
-          location.href = j.url; return;
+          location.href = j.url + (EMBED ? '&embed=1' : ''); return;
         }
         var empty = turnsEl.querySelector('.empty'); if (empty) empty.remove();
         var t = el('div', 'turn'); t.dataset.turn = j.turn.id;

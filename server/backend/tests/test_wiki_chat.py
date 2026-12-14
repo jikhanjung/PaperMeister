@@ -126,3 +126,18 @@ def test_the_wiki_chat_page_and_its_instructions(client, wiki, settings):
     sign_in(client, 'carol')
     assert client.get('/wiki/chat').status_code == 404
     assert client.post('/ask/send', {'question': 'q', 'backend': 'claude', 'kind': 'wiki'}).status_code == 403
+
+
+def test_the_wiki_chat_docks_beside_the_wiki(client, wiki):
+    sign_in(client)
+    page = client.get('/wiki/').content.decode()
+    assert 'id="chatpane"' in page and 'id="chat-toggle"' in page                 # the panel, closed until asked
+    turn, j = _turn(client)
+    framed = client.get(f"/wiki/chat?embed=1&c={j['conversation']}")
+    assert framed['X-Frame-Options'] == 'SAMEORIGIN'                              # the wiki frames it
+    html = framed.content.decode()
+    assert 'class="embed"' in html and 'id="convs"' in html and '<header>' not in html
+    assert '<header>' in client.get('/wiki/chat').content.decode()                 # its own page as before
+    assert client.get('/ask?embed=1').status_code == 200 and 'class="embed"' not in client.get('/ask?embed=1').content.decode()
+    gone = client.post(f"/ask/c/{j['conversation']}/delete?embed=1")
+    assert gone.status_code == 302 and gone['Location'] == '/wiki/chat?embed=1'

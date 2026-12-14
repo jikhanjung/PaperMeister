@@ -973,3 +973,18 @@ msgstr "패널 %(label)s"
 
 msgid "Image2Model reconstruction %(key)s (version %(version)s)."
 msgstr "Image2Model 복원 %(key)s (버전 %(version)s)."
+
+msgid "Conversations"
+msgstr "대화"
+
+msgid "Open the wiki chat in its own page"
+msgstr "위키 대화를 따로 한 페이지로 열기"
+
+msgid "Open the wiki chat beside the page"
+msgstr "위키 대화를 페이지 옆에 열기"
+
+msgid "Drag to resize"
+msgstr "끌어서 너비 조절"
+
+msgid "Close the chat panel"
+msgstr "대화 패널 닫기"

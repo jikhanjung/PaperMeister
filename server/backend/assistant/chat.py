@@ -14,6 +14,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, gettext_noop
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import Backend, Conversation, Turn, TurnEvent
@@ -140,6 +141,7 @@ def page(request):
     return _page(request, Conversation.ASK)
 
 
+@xframe_options_sameorigin      # the wiki's side panel frames it (embed=1)
 @login_required
 @require_GET
 def wiki_page(request):
@@ -166,8 +168,12 @@ def _page(request, kind: str):
         for t in current.turns.all():
             turns.append({'turn': t, 'state': json.dumps(turn_json(t))})
     last = current.turns.order_by('-created_at').values_list('backend', flat=True).first() if current else None
+    # `embed=1`: the wiki's right-hand chat panel shows this page in an <iframe> — the talk
+    # alone, the conversations as a menu, no header and no document pane.
+    embed = kind == Conversation.WIKI and request.GET.get('embed') == '1'
     return render(request, 'assistant/chat.html', {
         'section': 'wiki' if kind == Conversation.WIKI else 'ask', 'kind': kind, 'home': _home(kind),
+        'embed': embed, 'eq': 'embed=1&' if embed else '',
         'conversations': conversations, 'current': current, 'turns': turns,
         'backends': backends(), 'backend': last or (backends()[0][0] if backends() else ''),
         'js_text': {k: str(v) for k, v in JS_TEXT.items()}})
@@ -242,5 +248,8 @@ def cancel(request, pk: int):
 def delete(request, pk: int):
     conv = _mine(request, Conversation, pk)
     conv.turns.filter(status__in=(Turn.QUEUED, Turn.RUNNING)).update(status=Turn.CANCELLED, error=gettext_noop('Conversation deleted.'))
+    kind = conv.kind
     conv.delete()
-    return redirect('ask')
+    if request.GET.get('embed') == '1' and kind == Conversation.WIKI:   # the wiki's side panel
+        return redirect(_home(kind) + '?embed=1')
+    return redirect(_home(kind))

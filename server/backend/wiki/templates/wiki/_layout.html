@@ -22,6 +22,20 @@
   .rows .s { color: var(--muted); font-size: .85rem; display: block; }
   pre.diff { font-size: .8rem; line-height: 1.35; white-space: pre-wrap; background: #0b1628; padding: .6rem; border-radius: .4rem; }
   pre.diff .add { color: #86efac; } pre.diff .del { color: #fca5a5; } pre.diff .hunk { color: #93c5fd; }
+  /* The wiki chat as a right-hand panel beside the page, as an IDE docks its chat. */
+  .wiki.chatting { grid-template-columns: 15rem minmax(0, 1fr) var(--chat-w, 30rem); }
+  .chatpane { display: none; position: relative; border-left: 1px solid var(--line); overflow: hidden; }
+  .wiki.chatting .chatpane { display: flex; flex-direction: column; }
+  .chatpane .head { display: flex; align-items: center; gap: .5rem; padding: .35rem .6rem; background: var(--panel);
+                    border-bottom: 1px solid var(--line); font-size: .85rem; }
+  .chatpane .head b { flex: 1; } .chatpane .head button { padding: 0 .45rem; }
+  .chatpane iframe { flex: 1; border: 0; width: 100%; background: var(--bg); }
+  .chatpane .grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; }
+  .chatpane .grip:hover, .chatpane.drag .grip { background: #2a4a6e; }
+  .chatpane.drag iframe { pointer-events: none; }
+  .side a.on { background: #12304f; }
+  @media (max-width: 1000px) { .wiki.chatting { grid-template-columns: 15rem minmax(0, 1fr); }
+    .wiki.chatting .chatpane { position: fixed; inset: 3.4rem 0 0 auto; width: min(100vw, 30rem); background: var(--bg); z-index: 5; } }
   {% block wiki_style %}{% endblock %}
 {% endblock %}
 {% block main %}
@@ -31,10 +45,55 @@
     <h4>{% translate "Wiki" %}</h4>
     <a href="{% url 'wiki-index' %}">{% translate "Index" %}</a>
     <a href="{% url 'wiki-page' 'log' %}">{% translate "Log" %}</a>
-    <a href="{% url 'wiki-chat' %}">💬 {% translate "Wiki chat" %}</a>
+    <a href="{% url 'wiki-chat' %}" id="chat-toggle" title="{% translate "Open the wiki chat beside the page" %}">💬 {% translate "Wiki chat" %}</a>
     <h4>{% translate "Wiki pages" %}</h4>
     {% for d, label, n in kinds %}<a href="{% url 'wiki-kind' d %}">{% translate label %}<span class="n">{{ n }}</span></a>{% endfor %}
   </nav>
   <div class="content">{% block content %}{% endblock %}</div>
+  <aside class="chatpane" id="chatpane">
+    <div class="grip" title="{% translate "Drag to resize" %}"></div>
+    <div class="head"><b>💬 {% translate "Wiki chat" %}</b>
+      <button type="button" id="chat-close" title="{% translate "Close the chat panel" %}">×</button></div>
+  </aside>
 </div>
+<script>
+(function () {
+  // The panel stays open, at its width and on its conversation, from page to page
+  // (localStorage); the chat itself is the wiki chat page in a frame (embed=1).
+  var KEY = 'pm-wiki-chat', CHAT = '{% url "wiki-chat" %}';
+  var wiki = document.querySelector('.wiki'), pane = document.getElementById('chatpane');
+  var toggle = document.getElementById('chat-toggle'), frame = null;
+  var st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } }
+  function width(w) { w = Math.max(320, Math.min(w, window.innerWidth - 480)); wiki.style.setProperty('--chat-w', w + 'px'); return w; }
+  function open(on) {
+    st.open = on; save();
+    wiki.classList.toggle('chatting', on); toggle.classList.toggle('on', on);
+    if (on && !frame) {
+      frame = document.createElement('iframe');
+      frame.title = toggle.textContent.trim();
+      frame.src = CHAT + '?embed=1' + (st.c ? '&c=' + encodeURIComponent(st.c) : '');
+      pane.append(frame);
+    }
+  }
+  if (st.w) width(st.w);
+  open(!!st.open);
+  toggle.addEventListener('click', function (e) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // a new tab: the full page
+    e.preventDefault(); open(!wiki.classList.contains('chatting'));
+  });
+  document.getElementById('chat-close').addEventListener('click', function () { open(false); });
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data) return;
+    if ('pmWikiChat' in e.data) { st.c = e.data.pmWikiChat || ''; save(); }
+    if (e.data.pmWikiChanged && e.data.pmWikiChanged.some(function (u) { return decodeURI(u) === decodeURI(location.pathname); })) location.reload();
+  });
+  pane.querySelector('.grip').addEventListener('pointerdown', function (e) {
+    e.preventDefault(); pane.classList.add('drag');
+    function move(ev) { st.w = width(window.innerWidth - ev.clientX); }
+    function up() { pane.classList.remove('drag'); save(); removeEventListener('pointermove', move); removeEventListener('pointerup', up); }
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+})();
+</script>
 {% endblock %}
