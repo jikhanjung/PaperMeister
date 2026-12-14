@@ -233,8 +233,8 @@
   - 12-14 운영: `import_recon --execute`로 4,109개 가져오는 중(dry run대로 exact 4,088 + IoU 21, 분당 ~30개, 모델당 ~0.38 MB, 로그 `/data/pmserver/data/import_recon.log`, 끊겨도 다시 돌리면 이어감).
     `recon_queue --server-figures --docs 9830,469,7647 --execute`로 1,770편을 3D 단계에 넣었다.
     PDF가 바뀐 6편의 111개 중 106개는 같은 논문의 다른 사본(이미 받는 문서)에 같은 모델이 있다. 빠진 5개가 있는 9830·469·7647만 넣었다
-  - 0.25.2·0.25.3(배포 안 함): 서버가 만든 모델의 표본·설명을 항목에서 채우고(마이그레이션 `library 0013`), 'side' 등 방향 낱말을 더했다. side 뷰를 잘못 만든 모델 `pm167858_31` 하나가 남아 있다(지울지 사용자 확인).
-- **위키 대화 옆 패널**(0.26.0, [141](./devlog/20261214_141_Wiki_Chat_Side_Panel.md)): 위키 왼쪽 "💬 위키 대화"가 오른쪽 패널(iframe `/wiki/chat?embed=1`)을 열고 닫는다. 너비·대화는 localStorage에 둔다. 배포 대기, 배포 뒤 브라우저 확인
+  - 0.25.2·0.25.3(배포 안 함): 서버가 만든 모델의 표본·설명을 항목에서 채우고(마이그레이션 `library 0013`), 'side' 등 방향 낱말을 더했다. side 뷰를 잘못 만든 모델 `pm167858_31`은 12-14 사용자 확인 뒤 지웠다(행 + 캐시).
+- **위키 대화 옆 패널**(0.26.0, [141](./devlog/20261214_141_Wiki_Chat_Side_Panel.md)): 위키 왼쪽 "💬 위키 대화"가 오른쪽 패널(iframe `/wiki/chat?embed=1`)을 열고 닫는다. 너비·대화는 localStorage에 둔다. 12-14 배포. 브라우저 확인은 아직
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
