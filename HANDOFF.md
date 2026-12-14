@@ -122,6 +122,13 @@
   → **12-13 사용자가 넣었다.** 새 첨부는 `6YL2H25K`다. 옛 `732NKRFK`·`472HNXXQ`는 Zotero 휴지통에 있다. 서버에는 새 PDF가 올라갔다(138).
   데스크톱 DB는 아직 옛 상태다(8388·14885 processed). 앱의 Zotero 동기화 뒤 새 파일 OCR이 남았다
 - **6988 Barraclough & Nee 2001은 PDF가 없다** — 붙어 있던 건 다른 논문(Zimkus 2010)이라 10-22에 뺐다. 진짜 PDF는 라이브러리에 없다
+- **Treatise 1997 Part O(서버 doc 8766, 중복 doc 10809) OCR 오류를 PDF 글자층으로 고칠지**(12-14, PalaeoAngelo 요청).
+  PDF(`6da83e8d…0615aae`, 554쪽)는 PageMaker 6.5 → Distiller 5.0.5 출판사 원본이라 글자층이 조판 그대로다.
+  PalaeoAngelo가 인용한 쪽(pdf 453~502)에서만 오류 25가지를 확인했다(REDLICHINA→REDLICHIINA, CENTROLEURIDAE→CENTROPLEURIDAE, intergolden→intergenal 등).
+  쪽별 표는 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md`(ocrserver, PalaeoAngelo `d04af1a`)에 있다.
+  선택지: ① 두 문서만 쪽마다 OCR 단어를 글자층과 맞춰 다른 단어만 교체(레이아웃 HTML·bbox 유지, 권장) ② 보고된 25가지만 손으로 ③ 출판사 PDF는 글자층을 본문으로 — 판별(creator/producer, 쪽별 글자 유무)·단 순서(pdf 490 "Terriwith")·레이아웃 손실 때문에 P 문서부터.
+  PalaeoAngelo는 인용 규칙("OCR 본문 글자 그대로")을 유지하고, 고쳐지면 바뀐 문서·쪽을 받아 인용 27건을 다시 맞춘다 — **반영하면 "PalaeoAngelo - ocrserver" 세션에 문서·쪽을 알릴 것**.
+  고치는 곳은 paleoserver 라이브 데이터이므로 사전 백업
 - **RunPod Reserved Pod 이미지 재빌드·push**(10-22 요청, 멈춤) — `deploy/chandra2-vllm-pod`의 PyMuPDF → pypdfium2 반영분. 이미지 이름·레지스트리가 저장소에 없고(README는 자리표시자) Docker Desktop이 꺼져 있었다
 
 ## 결정된 것 (2026-11-12, 사용자)
