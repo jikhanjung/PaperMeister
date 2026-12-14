@@ -43,6 +43,19 @@
   .fig .box a.r3d { position: absolute; right: 0; bottom: 0; font: 700 .72rem/1.2 system-ui, sans-serif; color: #0b1a2e;
                     background: #5eead4; padding: 0 .3rem; border-radius: 2px 0 0 0; }
   .fig .box a.r3d:hover { background: #99f6e4; text-decoration: none; }
+  .fig .box img.seg { position: absolute; display: block; max-width: none; opacity: .92; pointer-events: none; }
+  .fig .box img.seg.fitted { object-fit: contain; }
+  .fig .box a.r3d { z-index: 1; }
+  .segctl { font-size: .8rem; font-weight: 400; margin-left: .6rem; white-space: nowrap; }
+  .segctl button { font-size: .78rem; padding: .05rem .45rem; }
+  .segctl button.on { background: #0f766e; border-color: #14b8a6; color: #ecfeff; }
+  dialog.r3d { width: min(96vw, 1100px); height: min(90vh, 820px); padding: 0; border: 1px solid var(--line);
+               border-radius: .5rem; background: var(--bg); color: var(--text); overflow: hidden; }
+  dialog.r3d::backdrop { background: rgba(2, 8, 20, .7); }
+  dialog.r3d .head { display: flex; gap: .6rem; align-items: center; padding: .35rem .7rem; background: var(--panel);
+                     border-bottom: 1px solid var(--line); font-size: .9rem; }
+  dialog.r3d .head b { flex: 1; }
+  dialog.r3d iframe { border: 0; width: 100%; height: calc(100% - 2.3rem); display: block; }
   .fig .box.hl i { background: #a16207; }
   .fig .cap p { margin: 0 0 .6rem; line-height: 1.5; }
   .fig ol.entries { list-style: none; padding: 0; margin: 0; }
@@ -87,10 +100,13 @@
   {% for f in figures %}
   <div class="card">
     <h3>{% if f.name %}{{ f.name }}{% else %}{% translate "(no name)" %}{% endif %} <span class="small">· {% blocktranslate trimmed with page=f.page|add:1 %}p. {{ page }}{% endblocktranslate %}{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · {% blocktranslate trimmed with n=f.panels|length %}{{ n }} panels{% endblocktranslate %}{% endif %}</span>
-      {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}</h3>
+      {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}
+      {% if f.models %}<span class="segctl" title="{% translate "Segmentation of the panels with a 3-D model (Image2Model)" %}">{% translate "Segmentation" %}
+        <button type="button" data-seg="">{% translate "Off" %}</button><button type="button" data-seg="mask">{% translate "Outline" %}</button><button type="button" data-seg="parts">{% translate "Parts" %}</button>
+        · {% blocktranslate trimmed with n=f.models %}3-D models: {{ n }}{% endblocktranslate %}</span>{% endif %}</h3>
     <div class="fig">
       <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
-        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}{% if p.recon %}<a class="r3d" href="{{ p.recon }}" target="_blank" rel="noopener" title="{% translate "3-D model of this panel" %}">3D</a>{% endif %}</span>{% endfor %}</div>
+        {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}{% if p.recon %}<img class="seg{% if p.seg_fitted %} fitted{% endif %}" style="{{ p.seg_style }}" data-mask="{{ p.seg_mask }}" data-parts="{{ p.seg_parts }}" alt="" hidden><a class="r3d" href="{{ p.recon }}" target="_blank" rel="noopener" data-name="{{ f.name }} {{ p.label }}" title="{% translate "3-D model of this panel" %}">3D</a>{% endif %}</span>{% endfor %}</div>
       <div class="cap">
         {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">{% translate "No caption found yet." %}</p>{% endif %}
         {% if f.entries %}<ol class="entries">{% for e in f.entries %}
@@ -102,7 +118,47 @@
   {% empty %}
   <p class="muted">{% if doc.figs_state == 'done' %}{% translate "No figures." %}{% elif doc.figs_state == 'skipped' %}{% translate "This document's OCR has no layout to find figures in." %}{% else %}{% blocktranslate trimmed with state=doc.figs_state %}Figures not looked for yet (Figures {{ state }}).{% endblocktranslate %}{% endif %}</p>
   {% endfor %}
+  {% if figures_have_models %}<dialog class="r3d" id="r3d"><div class="head"><b></b>
+    <a target="_blank" rel="noopener" title="{% translate "Open in a new tab" %}">⤢</a>
+    <button type="button" title="{% translate "Close" %}">×</button></div><iframe title="{% translate "3-D model" %}"></iframe></dialog>{% endif %}
   <script>
+  // Segmentation over the panels with a 3-D model: off, the outline or the parts, for every
+  // figure on the page (remembered; `seg=` in the address sets it). Pictures load when shown.
+  (function () {
+    var ctls = document.querySelectorAll('.segctl');
+    if (!ctls.length) return;
+    var asked = new URLSearchParams(location.search).get('seg'), mode = '';
+    try { mode = asked !== null ? asked : (localStorage.getItem('pm-seg') || ''); } catch (e) { mode = asked || ''; }
+    function show(m) {
+      mode = (m === 'mask' || m === 'parts') ? m : '';
+      document.querySelectorAll('.fig .box img.seg').forEach(function (img) {
+        img.hidden = !mode;
+        if (mode && img.getAttribute('src') !== img.dataset[mode]) img.src = img.dataset[mode];
+      });
+      document.querySelectorAll('.segctl button').forEach(function (b) { b.classList.toggle('on', b.dataset.seg === mode); });
+    }
+    ctls.forEach(function (c) { c.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      show(b.dataset.seg); try { localStorage.setItem('pm-seg', mode); } catch (err) { /* private mode */ }
+    }); });
+    show(mode);
+  })();
+  // The 3-D viewer over the page; a new tab with Ctrl/⌘/Shift or the middle button.
+  (function () {
+    var dlg = document.getElementById('r3d'); if (!dlg) return;
+    var frame = dlg.querySelector('iframe'), out = dlg.querySelector('.head a');
+    dlg.querySelector('.head button').addEventListener('click', function () { dlg.close(); });
+    dlg.addEventListener('close', function () { frame.src = 'about:blank'; });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
+    document.querySelectorAll('.fig .box a.r3d').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+        e.preventDefault();
+        dlg.querySelector('.head b').textContent = a.dataset.name;
+        out.href = a.href; frame.src = a.href; dlg.showModal();
+      });
+    });
+  })();
   // A box and the entries it shows light up together, whichever the pointer is on.
   document.querySelectorAll('.fig').forEach(function (fig) {
     var boxes = fig.querySelectorAll('.box'), items = fig.querySelectorAll('ol.entries li');

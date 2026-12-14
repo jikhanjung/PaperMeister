@@ -428,7 +428,8 @@ def figures_page(doc, at: str, fig_id: str = '') -> dict:
         v = figure_rows.view(one)
         v['img'] = reverse('web-figure', args=[doc.sha256, one.page, *v['bbox_page_1000']])
         recon_views.panel_links([one], [v])
-        return {'figures': [v], 'figure_count': len(rows), 'one_figure': True}
+        return {'figures': [v], 'figure_count': len(rows), 'one_figure': True,
+                'figures_have_models': bool(v.get('models'))}
     first = (int(at) - 1) if at.isdigit() and int(at) > 0 else 0
     first = min(first, max(0, len(rows) - 1))
     first -= first % FIGURES_PER_VIEW
@@ -438,7 +439,8 @@ def figures_page(doc, at: str, fig_id: str = '') -> dict:
         v['img'] = reverse('web-figure', args=[doc.sha256, fig.page, *v['bbox_page_1000']])
         out.append(v)
     recon_views.panel_links(rows[first:first + FIGURES_PER_VIEW], out)
-    ctx: dict = {'figures': out, 'figure_count': len(rows)}
+    ctx: dict = {'figures': out, 'figure_count': len(rows),
+                 'figures_have_models': any(v.get('models') for v in out)}
     if len(rows) > FIGURES_PER_VIEW:
         ctx['figure_windows'] = [{'first': w + 1, 'last': min(w + FIGURES_PER_VIEW, len(rows)), 'on': w == first}
                                  for w in range(0, len(rows), FIGURES_PER_VIEW)]

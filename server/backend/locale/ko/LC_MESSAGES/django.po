@@ -988,3 +988,24 @@ msgstr "끌어서 너비 조절"
 
 msgid "Close the chat panel"
 msgstr "대화 패널 닫기"
+
+msgid "Segmentation of the panels with a 3-D model (Image2Model)"
+msgstr "3D 모델이 있는 패널의 분할(Image2Model)"
+
+msgid "Segmentation"
+msgstr "분할"
+
+msgid "Off"
+msgstr "끄기"
+
+msgid "Open in a new tab"
+msgstr "새 탭에서 열기"
+
+msgid "Close"
+msgstr "닫기"
+
+msgid "3-D models: %(n)s"
+msgstr "3D 모델 %(n)s개"
+
+msgid "Panels with a 3-D model and segmentation: %(n)d"
+msgstr "3D 모델과 분할이 있는 패널 %(n)d개"

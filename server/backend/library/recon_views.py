@@ -11,6 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET
 
 from . import recon
@@ -27,6 +28,7 @@ def _model(request, sha256: str, key: str) -> ReconModel:
     return model
 
 
+@xframe_options_sameorigin      # the figures tab shows it over the page
 @login_required
 @require_GET
 def viewer(request, sha256: str, key: str):
@@ -94,5 +96,14 @@ def panel_links(figures, views: list[dict]) -> None:
         for p in v['panels']:
             m = recon.model_for_panel(models, fig, p['label'], json.dumps(p['bbox_figure_1000']))
             if m is not None:
-                p['recon'] = reverse('web-recon', args=[fig.document.sha256, m.key])
+                sha = fig.document.sha256
+                p['recon'] = reverse('web-recon', args=[sha, m.key])
                 p['relief'] = m.relief_e
+                p['seg_mask'] = reverse('web-recon-picture', args=[sha, m.key, 'mask'])
+                p['seg_parts'] = reverse('web-recon-picture', args=[sha, m.key, 'parts'])
+                # The pictures' place in the panel box; not found yet → fitted into the box.
+                x0, y0, x1, y1 = json.loads(m.seg_box) if m.seg_box else (0, 0, 1000, 1000)
+                p['seg_style'] = (f'left:{x0 / 10:.2f}%;top:{y0 / 10:.2f}%;'
+                                  f'width:{(x1 - x0) / 10:.2f}%;height:{(y1 - y0) / 10:.2f}%')
+                p['seg_fitted'] = not m.seg_box
+                v['models'] = v.get('models', 0) + 1

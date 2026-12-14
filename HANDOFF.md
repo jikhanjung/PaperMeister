@@ -235,6 +235,7 @@
     PDF가 바뀐 6편의 111개 중 106개는 같은 논문의 다른 사본(이미 받는 문서)에 같은 모델이 있다. 빠진 5개가 있는 9830·469·7647만 넣었다
   - 0.25.2·0.25.3(배포 안 함): 서버가 만든 모델의 표본·설명을 항목에서 채우고(마이그레이션 `library 0013`), 'side' 등 방향 낱말을 더했다. side 뷰를 잘못 만든 모델 `pm167858_31`은 12-14 사용자 확인 뒤 지웠다(행 + 캐시).
 - **위키 대화 옆 패널**(0.26.0, [141](./devlog/20261214_141_Wiki_Chat_Side_Panel.md)): 위키 왼쪽 "💬 위키 대화"가 오른쪽 패널(iframe `/wiki/chat?embed=1`)을 열고 닫는다. 너비·대화는 localStorage에 둔다. 12-14 배포. 브라우저 확인은 아직
+- **분할·3D 겹쳐 보기**(0.27.0, [142](./devlog/20261214_142_Segmentation_And_3D_Overlays.md)): i2m 분할 그림은 표본 둘레만 잘라 위치를 알려 주지 않는다. 그래서 `recon.locate_seg`가 패널 위에서 자리를 찾아 `seg_box`에 둔다. 도판 탭에 분할 [끄기|윤곽|부위] 겹치기와 3D 보기 대화 상자, 조수·위키 대화 답의 `[fig N]` 옆과 썸네일에 "3D" 표시. 배포 뒤 `recon_place --execute`(사용자 확인)
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다

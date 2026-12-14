@@ -436,6 +436,11 @@ class ReconModel(models.Model):
     version = models.CharField(max_length=32, blank=True, default='')   # i2m's recon/version digest
     made_at = models.DateTimeField(null=True, blank=True)          # when i2m made it
     fetched_at = models.DateTimeField(auto_now=True)
+    # Where the segmentation pictures sit in the panel ([x0, y0, x1, y1] 0..1000; i2m cuts them
+    # around the specimen without saying where), and how well they fit there (mean grey
+    # difference; -1: could not be placed). Null until looked for (`recon.locate_seg`).
+    seg_box = models.TextField(blank=True, default='')
+    seg_fit = models.FloatField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['key'], condition=~Q(key=''), name='one_recon_per_key')]

@@ -22,6 +22,7 @@ import markdown
 import nh3
 from django.conf import settings
 from django.urls import reverse
+from django.utils.translation import gettext
 
 from library.models import Document, Figure
 
@@ -140,7 +141,9 @@ def figure_url(fig: Figure) -> str:
     return reverse('web-figure', args=[fig.document.sha256, fig.page, *json.loads(fig.bbox_page_1000)])
 
 
-def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
+def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure],
+           models: dict[int, int] | None = None) -> str:
+    models = models or {}
     base = reverse('web-document', args=['SHA'])
 
     def one_doc(p: re.Match) -> str:
@@ -180,7 +183,8 @@ def _chips(markup: str, docs: dict[int, str], figs: dict[int, Figure]) -> str:
             return m.group(0)
         return ' '.join(
             f'<a class="cite fig" href="{html.escape(figure_view(figs[i]), quote=True)}" target="detail" '
-            f'title="fig {i}" data-fig="{i}">{html.escape(fig_cite(figs[i]))}</a>' if i in figs else f'[fig {i}]'
+            f'title="fig {i}" data-fig="{i}">{html.escape(fig_cite(figs[i]))}</a>'
+            + (_model_chip(figs[i], models[i]) if models.get(i) else '') if i in figs else f'[fig {i}]'
             for i in ids)
 
     return _in_text(markup, lambda part: FIG_CITE.sub(fig_chip, DOC_CITE.sub(doc_chip, part)))
@@ -242,7 +246,24 @@ def _mentions(markup: str, docs: dict[int, Document], pages: dict[int, int]) -> 
     return _in_text(markup, change)
 
 
-def _strip(figs: dict[int, Figure], order: list[int]) -> str:
+def _model_counts(fig_ids) -> dict[int, int]:
+    """How many of each figure's panels have a 3-D model (and so a segmentation)."""
+    from django.db.models import Count
+
+    from library.models import ReconModel
+    if not fig_ids:
+        return {}
+    return dict(ReconModel.objects.filter(figure_id__in=list(fig_ids), accepted=True).exclude(key='')
+                .values_list('figure_id').annotate(n=Count('id')).order_by())
+
+
+def _model_chip(fig: Figure, n: int) -> str:
+    title = html.escape(gettext('Panels with a 3-D model and segmentation: %(n)d') % {'n': n}, quote=True)
+    href = html.escape(figure_view(fig) + '&seg=parts', quote=True)
+    return f'<a class="r3d" href="{href}" target="detail" title="{title}">3D</a>'
+
+
+def _strip(figs: dict[int, Figure], order: list[int], models: dict[int, int]) -> str:
     shown = [figs[i] for i in order if i in figs][:MAX_FIGURE_STRIP]
     if not shown:
         return ''
@@ -252,7 +273,8 @@ def _strip(figs: dict[int, Figure], order: list[int]) -> str:
         view = html.escape(figure_view(fig), quote=True)
         who = html.escape(f'{fig_cite(fig)} · {(fig.document.title or "")[:80]} p.{fig.page + 1} · fig {fig.pk}')
         cells.append(f'<a class="thumb" href="{view}" target="detail" title="{who}" data-fig="{fig.pk}">'
-                     f'<img loading="lazy" src="{img}" alt="{who}"><span>{html.escape(fig_cite(fig))}</span></a>')
+                     f'<img loading="lazy" src="{img}" alt="{who}"><span>{html.escape(fig_cite(fig))}</span>'
+                     + ('<b class="r3d">3D</b>' if models.get(fig.pk) else '') + '</a>')
     return '<div class="figstrip">' + ''.join(cells) + '</div>'
 
 
@@ -263,5 +285,6 @@ def answer_html(answer: str) -> str:
     markup = _rewrite_links(markup)
     docs, figs = _cited(answer or '')
     order = list(dict.fromkeys(int(n) for m in FIG_CITE.finditer(answer or '') for n in NUMBER.findall(m.group(1))))
-    markup = _chips(markup, docs, figs)
-    return _mentions(markup, docs, _first_pages(answer or '')) + _strip(figs, order)
+    models = _model_counts(figs)
+    markup = _chips(markup, docs, figs, models)
+    return _mentions(markup, docs, _first_pages(answer or '')) + _strip(figs, order, models)

@@ -38,7 +38,7 @@
   <h1>{% if figure_name %}{{ figure_name }}, {% endif %}{% blocktranslate trimmed with label=model.label %}panel {{ label }}{% endblocktranslate %}</h1>
   <div class="muted">{{ doc.title|truncatechars:160 }}{% if doc.year %} ({{ doc.year }}){% endif %}</div>
   {% if model.description %}<p>{{ model.description }}</p>{% endif %}
-  {% if figure_url %}<p><a href="{{ figure_url }}">{% translate "The figure" %}</a></p>{% endif %}
+  {% if figure_url %}<p><a href="{{ figure_url }}" target="_top">{% translate "The figure" %}</a></p>{% endif %}
   <div class="bar" id="colmode"><span class="muted">{% translate "Colour" %}</span>
     <button data-c="parts" class="on">{% translate "Parts" %}</button><button data-c="photo">{% translate "Photo" %}</button><button data-c="plain">{% translate "Plain" %}</button></div>
   <div class="bar"><span class="muted">{% translate "Relief" %} ×<span id="exv">1.0</span></span>

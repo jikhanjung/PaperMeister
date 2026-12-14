@@ -229,7 +229,10 @@ def test_figure_page_viewer_json_and_mcp(recon_dir, users, api, client, monkeypa
                      origin=ReconModel.INDEX)
     client.force_login(alice)
     page = client.get(f'/d/{doc.sha256}?tab=figs').content.decode()
-    assert page.count('class="r3d"') == 1 and f'/d/{doc.sha256}/recon/552_3a' in page
+    assert page.count('<a class="r3d"') == 1 and f'/d/{doc.sha256}/recon/552_3a' in page
+    assert 'class="segctl"' in page and '<dialog class="r3d"' in page                 # overlay and 3-D viewer
+    assert f'data-parts="/d/{doc.sha256}/recon/552_3a/parts.webp"' in page and 'class="seg fitted"' in page
+    assert client.get(f'/d/{doc.sha256}/recon/552_3a')['X-Frame-Options'] == 'SAMEORIGIN'
     viewer = client.get(f'/d/{doc.sha256}/recon/552_3a')
     assert viewer.status_code == 200 and f'/d/{doc.sha256}/recon/552_3a.json' in viewer.content.decode()
     data = client.get(f'/d/{doc.sha256}/recon/552_3a.json').json()
@@ -273,3 +276,52 @@ def test_mcp_marks_models_and_hands_them_out(recon_dir, users, api, client):
     assert len(body) == 3 * 15 + 1 * 13 and body[12:15] == bytes([229, 229, 229])    # photo colour .9 (float32)
     assert client.get(f'/d/{doc.sha256}/recon/552_3a/mask.webp')['Content-Type'] == 'image/webp'
     assert client.get(f'/d/{doc.sha256}/recon/552_3a/other.webp').status_code == 404
+
+
+def test_segmentation_is_placed_where_i2m_cut_it(recon_dir, users, api, client):
+    from PIL import Image, ImageDraw
+    alice, _ = users
+    doc = add_doc(api, 'alice', 'p', [PAGE_1])
+    fig = plate(doc, [('3a', 'cranidium, dorsal')], [('3a', 0, (8, 240, 346, 448))])
+    model = recon.save_model(doc, fig, 0, [67, 67, 961, 938], '3a', [8, 240, 346, 448], model_data(), key='552_3a',
+                             origin=ReconModel.INDEX)
+    # A panel with some texture, as i2m works on it (stats size); its pictures are cut around
+    # the specimen — here at (37, 21), 50×40 — with an outline drawn over the photograph.
+    panel = Image.new('L', (120, 90), 30)
+    draw = ImageDraw.Draw(panel)
+    for i in range(0, 120, 7):
+        draw.line([(i, 0), ((i * 3) % 120, 89)], fill=80 + i)
+    draw.ellipse((45, 28, 80, 55), fill=220)
+    cut = panel.crop((37, 21, 87, 61)).convert('RGB')
+    ImageDraw.Draw(cut).ellipse((8, 7, 43, 34), outline=(255, 0, 0))
+    cut.save(recon.picture_path(model, 'mask'), format='WEBP')
+    ReconModel.objects.filter(pk=model.pk).update(stats_json=json.dumps({'width_px': 120, 'height_px': 90}))
+    model.refresh_from_db()
+    box, fit = recon.locate_seg(model, panel)
+    assert box == [round(37 * 1000 / 120, 1), round(21 * 1000 / 90, 1), round(87 * 1000 / 120, 1), round(61 * 1000 / 90, 1)]
+    assert fit < recon.SEG_FIT_MAX
+    assert recon.seg_unplaced().count() == 1
+    from unittest import mock
+    with mock.patch.object(recon, 'render_panel', return_value=panel):
+        assert recon.place_seg(model)
+    assert not recon.seg_unplaced().exists() and json.loads(ReconModel.objects.get(pk=model.pk).seg_box) == box
+    client.force_login(alice)
+    page = client.get(f'/d/{doc.sha256}?tab=figs').content.decode()
+    assert 'class="seg"' in page and f'left:{box[0] / 10:.2f}%' in page
+    # Nothing to match against: noted, not tried again.
+    with mock.patch.object(recon, 'render_panel', side_effect=RuntimeError('no page')):
+        ReconModel.objects.filter(pk=model.pk).update(seg_fit=None, seg_box='')
+        assert not recon.place_seg(ReconModel.objects.get(pk=model.pk))
+    assert ReconModel.objects.get(pk=model.pk).seg_fit == -1 and not recon.seg_unplaced().exists()
+
+
+def test_answers_mark_figures_with_a_model(recon_dir, users, api):
+    from assistant.render import answer_html
+    doc = add_doc(api, 'alice', 'q', [PAGE_1])
+    fig = plate(doc, [('3a', 'cranidium, dorsal')], [('3a', 0, (8, 240, 346, 448))])
+    plain = Figure.objects.create(document=doc, file_hash=doc.sha256, page=0, name='Fig. 9', bbox_page_1000='[0, 0, 50, 50]')
+    recon.save_model(doc, fig, 0, [67, 67, 961, 938], '3a', [8, 240, 346, 448], model_data(), key='552_3a',
+                     origin=ReconModel.INDEX)
+    out = answer_html(f'Two figures [fig {fig.pk}] and [fig {plain.pk}].')
+    assert out.count('<a class="r3d"') == 1 and f'fig={fig.pk}&amp;seg=parts' in out
+    assert out.count('<b class="r3d">3D</b>') == 1                                     # the strip, too

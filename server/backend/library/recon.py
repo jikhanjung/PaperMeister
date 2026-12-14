@@ -164,6 +164,24 @@ def ply(model: ReconModel, colours: str = 'parts') -> bytes:
     return bytes(out)
 
 
+def place_seg(model: ReconModel, panel=None) -> bool:
+    """Find and keep where the model's segmentation pictures sit (`locate_seg`)."""
+    try:
+        found = locate_seg(model, panel)
+    except Exception:  # noqa: BLE001 — a page PDFium refuses, a missing picture: note it
+        found = None
+    if found is None or found[1] > SEG_FIT_MAX:
+        model.seg_box, model.seg_fit = '', -1.0
+    else:
+        model.seg_box, model.seg_fit = json.dumps(found[0]), found[1]
+    ReconModel.objects.filter(pk=model.pk).update(seg_box=model.seg_box, seg_fit=model.seg_fit)
+    return bool(model.seg_box)
+
+
+def seg_unplaced():
+    return ReconModel.objects.filter(accepted=True, seg_fit__isnull=True).exclude(key='')
+
+
 def picture_path(model: ReconModel, which: str) -> Path:
     """One of the two segmentation pictures (WebP): `mask` (the outline over the
     photograph) or `parts` (the parts, coloured as the legend)."""
@@ -345,16 +363,16 @@ def panel_entry(fig: Figure, panel: FigurePanel) -> FigureEntry | None:
     return next((e for e in fig.entries.all() if e.order == orders[0]), None)
 
 
-def panel_image(fig: Figure, panel: FigurePanel, long_side: int = 1024) -> bytes:
-    """The panel cut from the PDF as PNG, rendered so its long side is at least
+def render_panel(sha256: str, page_no: int, figure_bbox, panel_bbox, long_side: int = 1024):
+    """A panel cut from the PDF (PIL image), rendered so its long side is at least
     `long_side` pixels (i2m scales to 1024; its batch cut figures at 600 dpi)."""
     from papermeister import pdfdoc
 
     from . import blobs
-    path = str(blobs.blob_path(fig.document.sha256))
-    fx0, fy0, fx1, fy1 = json.loads(fig.bbox_page_1000)
-    px0, py0, px1, py1 = json.loads(panel.bbox_figure_1000)
-    width_pt, height_pt = pdfdoc.page_sizes(path, [fig.page])[0]
+    path = str(blobs.blob_path(sha256))
+    fx0, fy0, fx1, fy1 = figure_bbox
+    px0, py0, px1, py1 = panel_bbox
+    width_pt, height_pt = pdfdoc.page_sizes(path, [page_no])[0]
     # The panel's box on the page, 0..1 of the page.
     left = (fx0 + (fx1 - fx0) * px0 / 1000) / 1000
     right = (fx0 + (fx1 - fx0) * px1 / 1000) / 1000
@@ -362,9 +380,64 @@ def panel_image(fig: Figure, panel: FigurePanel, long_side: int = 1024) -> bytes
     bottom = (fy0 + (fy1 - fy0) * py1 / 1000) / 1000
     longest_pt = max((right - left) * width_pt, (bottom - top) * height_pt, 1.0)
     dpi = min(1200, max(300, int(long_side * 72 / longest_pt) + 1))
-    page = pdfdoc.render_page(path, fig.page, dpi=dpi)
+    page = pdfdoc.render_page(path, page_no, dpi=dpi)
     w, h = page.size
-    crop = page.crop((round(left * w), round(top * h), round(right * w), round(bottom * h)))
+    return page.crop((round(left * w), round(top * h), round(right * w), round(bottom * h)))
+
+
+def panel_image(fig: Figure, panel: FigurePanel, long_side: int = 1024) -> bytes:
+    """The panel cut from the PDF as PNG (what `recon/make` is sent)."""
+    crop = render_panel(fig.document.sha256, fig.page, json.loads(fig.bbox_page_1000),
+                        json.loads(panel.bbox_figure_1000), long_side)
     out = io.BytesIO()
     crop.save(out, format='PNG')
     return out.getvalue()
+
+
+#: How unlike the panel the segmentation picture may be where it is placed (mean
+#: absolute grey difference, 0..255) — its outline and tint change some pixels.
+SEG_FIT_MAX = 40.0
+
+
+def locate_seg(model: ReconModel, panel=None) -> tuple[list[float], float] | None:
+    """Where the segmentation pictures sit in the panel: i2m works on the panel scaled
+    to `stats` width×height and cuts its pictures around the specimen, without saying
+    where. Found by sliding the outline picture over the panel (coarse, then to the
+    pixel). Returns ([x0, y0, x1, y1] 0..1000 of the panel, mean difference), or None."""
+    from PIL import Image, ImageChops, ImageStat
+    stats = json.loads(model.stats_json or '{}')
+    big_w, big_h = int(stats.get('width_px') or 0), int(stats.get('height_px') or 0)
+    seg = Image.open(picture_path(model, 'mask')).convert('L')
+    w, h = seg.size
+    if not big_w or not big_h or w > big_w or h > big_h:
+        return None
+    if model.panel_bbox == '':
+        return None
+    if panel is None:
+        panel = render_panel(model.document.sha256, model.page, json.loads(model.figure_bbox),
+                             json.loads(model.panel_bbox), max(big_w, big_h))
+    big = panel.convert('L').resize((big_w, big_h), Image.Resampling.LANCZOS)
+
+    def diff(a, b) -> float:
+        return ImageStat.Stat(ImageChops.difference(a, b)).mean[0]
+
+    step = 4
+    small = big.resize((max(1, big_w // step), max(1, big_h // step)), Image.Resampling.BOX)
+    seg_small = seg.resize((max(1, w // step), max(1, h // step)), Image.Resampling.BOX)
+    sw, sh = seg_small.size
+    best = (float('inf'), 0, 0)
+    for y in range(small.height - sh + 1):
+        for x in range(small.width - sw + 1):
+            d = diff(small.crop((x, y, x + sw, y + sh)), seg_small)
+            if d < best[0]:
+                best = (d, x, y)
+    cx, cy = best[1] * step, best[2] * step
+    best = (float('inf'), 0, 0)
+    for y in range(max(0, cy - step), min(big_h - h, cy + step) + 1):
+        for x in range(max(0, cx - step), min(big_w - w, cx + step) + 1):
+            d = diff(big.crop((x, y, x + w, y + h)), seg)
+            if d < best[0]:
+                best = (d, x, y)
+    score, x, y = best
+    return [round(x * 1000 / big_w, 1), round(y * 1000 / big_h, 1),
+            round((x + w) * 1000 / big_w, 1), round((y + h) * 1000 / big_h, 1)], round(score, 2)

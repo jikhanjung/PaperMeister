@@ -37,6 +37,7 @@ log = logging.getLogger('pmserver.recon')
 
 #: Seconds of sending per pass: the worker's heartbeat goes stale at 120.
 BUDGET = 45.0
+PLACE_BUDGET = 10.0   # of each pass, for placing imported models' segmentation pictures
 DOWN_WAIT = timedelta(minutes=10)
 TIMEOUT = 120
 
@@ -117,10 +118,11 @@ def send(doc: Document, fig, panel) -> str:
                            version=(reply.get('source') or {}).get('version', ''))
         return 'refused'
     entry = recon.panel_entry(fig, panel)   # i2m's reply names no specimen: the entry does
-    recon.save_model(doc, fig, fig.page, box, panel.label, json.loads(panel.bbox_figure_1000), reply,
+    model = recon.save_model(doc, fig, fig.page, box, panel.label, json.loads(panel.bbox_figure_1000), reply,
                      key=key_for(fig, panel), origin=ReconModel.GENERATED,
                      specimen=entry.specimen_number if entry else '',
                      description=entry.description if entry else '')
+    recon.place_seg(model)
     return 'made'
 
 
@@ -166,4 +168,11 @@ def run_pass(now: datetime | None = None, budget: float = BUDGET) -> dict:
         if outcome == 'down':
             totals['down'] += 1
             break
+    # Imported models: where their segmentation pictures sit, a few each pass (~1 s each).
+    placing = time.monotonic() + PLACE_BUDGET
+    for model in recon.seg_unplaced().select_related('document')[:50]:
+        if time.monotonic() >= placing:
+            break
+        recon.place_seg(model)
+        totals['placed'] = totals.get('placed', 0) + 1
     return totals
