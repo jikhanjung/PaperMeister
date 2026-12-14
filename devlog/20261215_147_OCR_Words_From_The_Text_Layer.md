@@ -73,6 +73,16 @@
   - `doublure`가 든 passage는 100개(8766)와 96개(10809)다. `doubleure`는 8개와 9개 남았다. 그 쪽 글자층에 다른 형태로 있거나 기준에서 거부된 곳이다.
   - FTS `cranidium` 검색은 두 문서에서 202개 passage가 맞는다.
 
+### 사고: 반영 직후 MCP 500 (00:37:27~00:37:50, 21건)
+
+- 원인은 명령을 `docker exec`의 기본값인 root로 돌린 것이다.
+  - 새 JSON은 `mkstemp`이 만든 0600 파일을 root가 썼다.
+  - 백업은 `shutil.copy2`로 만들어져 root 소유가 됐다.
+  - 앱(uid 1000)은 이 두 문서의 OCR JSON을 읽지 못했고, 그 문서를 읽는 `/mcp` 요청이 `PermissionError`로 500을 냈다. 다른 경로와 worker에는 오류가 없었다.
+- 00:38에 JSON 4개와 TSV 2개를 `chown 1000:1000` 했다. 0600은 worker가 쓰는 OCR JSON과 같은 모드라 그대로 두었다.
+- 고친 뒤 MCP `read_pages`로 두 문서 p.453이 고친 글자(`REDLICHIINA`)로 나오는 것을 확인했다.
+- 재발 방지로 명령이 `--execute`를 root로 돌리면 거부하게 했다. 다음 서버 버전부터 적용된다. 실행은 `docker exec -u app pmserver-web-1 python manage.py fix_ocr_textlayer …`로 한다.
+
 ### PalaeoAngelo가 인용한 범위(pdf 453~502)에서 바뀐 것
 
 쪽(바뀐 단어 수). 단어별 내용은 위 TSV(page·ocr·text_layer·context 열)에 있다.

@@ -10,8 +10,13 @@ re-run: figures, info and references keep what they have. The search index follo
 the passages by trigger.
 
 The desktop does the same with `scripts/fix_ocr_textlayer.py` (and pushes the JSON to
-Zotero); the two use one planner, so they make the same changes to the same OCR."""
+Zotero); the two use one planner, so they make the same changes to the same OCR.
+
+Run it as the app user (`docker exec -u app …`). Run as root on 12-15, it left the
+two JSON files root-owned 0600 and every MCP read of those documents failed with 500
+until they were chowned back."""
 import json
+import os
 import shutil
 import time
 from collections import Counter
@@ -35,6 +40,9 @@ class Command(BaseCommand):
         parser.add_argument('--execute', action='store_true')
 
     def handle(self, *args, docs='', execute=False, **opts):
+        if execute and hasattr(os, 'geteuid') and os.geteuid() == 0:
+            raise CommandError('run as the app user (docker exec -u app …): '
+                               'files written as root are unreadable to the server')
         stamp = f'{datetime.now():%Y%m%d_%H%M%S}'
         for doc_id in [int(d) for d in docs.split(',') if d.strip()]:
             doc = Document.objects.filter(pk=doc_id).first()
