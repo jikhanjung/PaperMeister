@@ -41,7 +41,22 @@ Image2Model(i2m)이 문헌의 삼엽충 cranidium 패널로 만든 3D 모델과 
   - `legend`: 부위 10개의 이름과 색. 예: anterior border, glabella, occipital ring.
   - `stats`: `width_px, height_px, half_width_px, relief_E, symmetry, seconds(약 1.1), vertices, faces`
   - `source`: index 한 줄과 같은 필드.
-- 크기: 4,220개를 그대로 두면 약 14 GB, gzip이면 약 7 GB다. paleolab 데이터 볼륨에 자리는 충분하다(사용자, 12-14).
+- 크기: 4,220개를 그대로 두면 약 14 GB, gzip이면 약 7 GB다. 대부분은 두 그림이다. 캐시는 아래 "캐시에 두는 것"처럼 줄여 약 2 GB로 둔다.
+
+### 모델 파일의 크기 (12-14, 무작위 20개)
+
+| 무엇 | 중앙값(범위) |
+|---|---|
+| 모델 파일 전체(JSON) | 3.2 MB (1.5–4.8 MB) |
+| `mask_png`(PNG) | 약 900 KB (186 KB–1.5 MB) |
+| `parts_png`(PNG) | 약 800 KB (175 KB–1.4 MB) |
+| 메시 `V`·`F`와 꼭짓점 색 `Cp`·`Cr`(이진, gzip) | 약 200–300 KB. 꼭짓점 9천–1만 8천 개 |
+| `mask_png`를 WebP(q85)로 | 약 100 KB (23–269 KB) |
+| 원래 패널 사진(긴 변 ≤ 1024 px) JPEG q90 / WebP q85 | 약 150 KB / 약 85 KB |
+
+- 600 dpi에서 패널의 긴 변은 중앙값 1,080 px(523–2,633)이다. i2m은 1024 px로 줄이므로 두 그림도 그 크기다.
+- 파일이 큰 까닭은 사진 같은 그림을 무손실 PNG로 두고, 모든 이진 자료를 base64 글자로 JSON에 넣은 것이다(⅓ 더 커진다).
+- 3D 모델 자체는 원래 사진(JPEG)과 크기가 비슷하다.
 
 ## 서버와 맞춰 본 결과 (12-14, 읽기만)
 
@@ -120,7 +135,13 @@ i2m의 기준이다(i2m 037 `mseg_candidates.py`, 039 `recon_batch.py`). i2m은 
   - 키: document, page, figure bbox, 패널 label, 패널 bbox. i2m `key`. 붙은 서버 figure(FK).
   - 패널 행에 FK를 걸지 않는다. `replace_panels`가 패널을 지우고 다시 만들 수 있다. 보여 줄 때 label(겹치면 bbox)로 찾는다.
   - 메타데이터: specimen, desc, relief_E, symmetry, legend, i2m `version`(digest), `updated`, 가져온 시각, 출처(`index` | `generated`), 관문 결과(`gate`).
-- **캐시 파일**: `PMSERVER_DATA_DIR/recon/<sha256[:2]>/<key>.json.gz`. 받은 그대로 gzip한다. 서버가 이 파일을 내주면 보기 페이지가 i2m 없이도 돈다(나중 일).
+- **캐시에 두는 것**(사용자 결정, 12-14): **3D 모델 + 분할 그림 둘을 WebP로.** 모델당 약 0.45 MB, 4,220개에 약 2 GB다.
+  - 3D 모델: `V`·`F`·`Cp`·`Cr`를 base64에서 풀어 이진으로, gzip해서 둔다. `legend`·`stats`·`source`·`gate`는 행에 둔다.
+  - `mask_png`·`parts_png`: WebP(q85 근처)로 다시 저장한다. i2m에 기대지 않고 분할을 보여 줄 수 있다.
+  - 원래 패널 사진은 두지 않아도 된다. 서버가 PDF에서 언제든 다시 자른다.
+  - 위치 예: `PMSERVER_DATA_DIR/recon/<sha256[:2]>/<key>/` 아래 `mesh.bin.gz`, `mask.webp`, `parts.webp`.
+  - 원본 JSON이 다시 필요하면 i2m에서 키로 다시 받는다. 단 `/recon/make`로 새로 만든 것은 i2m에 없으므로, 그때 받은 JSON에서 위처럼 바꿔 둔 것이 유일한 사본이다(같은 패널로 다시 만들 수는 있다).
+  - 서버가 이 파일들을 내주면 보기 페이지가 i2m 없이도 돈다(나중 일).
 - **처음 가져오기**: 관리 명령. 예: `manage.py import_recon`.
   - `index.jsonl`을 받아 위 방식으로 서버 figure에 맞추고, `recon/<key>.json`을 받아 캐시한다.
   - 몇 개씩만 동시에 받는다. 멈췄다 다시 돌리면 이어서 한다(있는 파일은 건너뛴다).

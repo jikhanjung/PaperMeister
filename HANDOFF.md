@@ -226,7 +226,7 @@
   - i2m 결과는 ocrserver에 그대로 두고, PM 서버가 자기 키 (sha256, page, figure bbox, 패널 label)로 조회해 paleolab에 캐시한다. ID는 서버·데스크톱·i2m이 서로 달라 쓰지 않는다.
   - 새 cranidium dorsal 패널은 서버가 잘라 i2m `POST /i2m/recon/make`(동기, 하나씩, 2–5초)로 만들게 하고 캐시한다. 패널 판정(항목 설명·캡션 방향)은 PM 쪽 몫이다.
   - 12-14 맞춰 본 결과: i2m 4,220개 중 4,109개가 서버 figure에 붙는다. 111개(PDF 6개가 10-22 뒤에 바뀜)는 새 PDF로 다시 만든다.
-  - **구현은 paleolab에서 pull해 이어서 한다**(사용자). 캐시 약 7 GB(gzip)를 둘 자리는 충분하다(사용자). 열린 것: dismissed 도판, 같은 표본 ±30% 검사, 캐시 백업.
+  - **구현은 paleolab에서 pull해 이어서 한다**(사용자). 캐시는 3D 모델(이진 gzip) + 분할 그림 둘(WebP)로 약 2 GB다(사용자, 원본 그대로면 7 GB). 열린 것: dismissed 도판, 같은 표본 ±30% 검사, 캐시 백업.
 
 ### 라이브러리 미러 (P01)
 - i2m과 figsplit에 연구소 사본 경로를 알리고 `exchange/`(`Z:\PaperMeister\exchange` = `/nfs/temp-share/PaperMeister/exchange`)를 쓰기 시작한다. dolfinid 경유를 대신한다
