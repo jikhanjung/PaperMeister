@@ -182,6 +182,7 @@ def assemble(pf, pages) -> int:
     from papermeister.models import Figure
     assembled = figure_store.with_placeholders(figures.assemble_document(pages))
     figure_store.apply_plan(figure_store.plan_store(pf, assembled))
+    figure_lane.fold_logos(pf)
     return Figure.select().where(Figure.paper_file == pf.id).count()
 
 

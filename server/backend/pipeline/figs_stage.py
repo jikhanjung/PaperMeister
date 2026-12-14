@@ -48,6 +48,8 @@ from papermeister import (
     figure_prompts,
     figure_store,
     figures,
+    logos,
+    pdfdoc,
 )
 from papermeister.figure_client import TERMINAL, FigureClient, FigureServerError
 
@@ -160,6 +162,7 @@ def step(run: StageRun, now: datetime) -> str:
         assemble(doc, pages)
         run.data = {'digest': digest, 'asked': {}}
         run.save(update_fields=['data', 'updated_at'])
+    fold_logos(doc, run)
     if len(pages) > MAX_PAGES:
         return _finish(run, Stage.DONE, f'long: {len(pages)} pages, assembled only')
     try:
@@ -191,6 +194,39 @@ def assemble(doc: Document, pages: list[str]) -> figure_store.StorePlan:
     log.info('figs doc %s: assembled %d (new %d, folded %d)', doc.pk, len(assembled), len(plan.create),
              len(plan.dismiss))
     return plan
+
+
+def fold_logos(doc: Document, run: StageRun | None = None) -> int:
+    """Fold the shown rows whose picture is in the logo library (devlog 145).
+
+    With a run, only rows it has not checked yet are rendered — assembly and detect
+    add rows, and each is looked at once. Never fails the stage: a PDF that will not
+    render just leaves its rows as they are."""
+    path = str(blobs.blob_path(doc.sha256))
+    checked = set(run.data.get('logos', [])) if run is not None else set()
+    rows = [r for r in Figure.objects.filter(document=doc, dismissed=False) if r.pk not in checked]
+    if not rows:
+        return 0
+
+    def render(page_no):
+        try:
+            return pdfdoc.render_page(path, page_no, dpi=logos.RENDER_DPI)
+        except Exception:                                   # noqa: BLE001 — a page that will not render
+            return None
+    try:
+        found = logos.find_logos(rows, render)
+    except Exception:                                       # noqa: BLE001 — never block the stage on this
+        log.exception('figs doc %s: logo check failed', doc.pk)
+        return 0
+    if found:
+        Figure.objects.filter(pk__in=[r.pk for r, _ in found], dismissed=False).update(
+            dismissed=True, dismissed_by=logos.LOGO)
+        log.info('figs doc %s: folded %d logo(s): %s', doc.pk, len(found),
+                 ', '.join(sorted({m.label for _, m in found}))[:200])
+    if run is not None:
+        run.data['logos'] = sorted(checked | {r.pk for r in rows})
+        run.save(update_fields=['data', 'updated_at'])
+    return len(found)
 
 
 def request_for(kind: str, doc: Document, pages: list[str], digest: str) -> dict | None:

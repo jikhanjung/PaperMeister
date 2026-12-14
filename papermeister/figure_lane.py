@@ -87,3 +87,26 @@ def run_job(client: FigureClient, kind: str, body: dict, log: Callable[[str], No
 
 def results_by_key(job: dict) -> dict[str, dict]:
     return {it['key']: it for it in job.get('items', []) if 'key' in it}
+
+
+def fold_logos(pf: PaperFile, log: Callable[[str], None] = logger.info) -> int:
+    """Fold this file's shown rows whose picture is in the logo library (devlog 145)
+    — the server's Figures stage does the same. No PDF here: nothing is checked."""
+    from . import logos, pdfdoc
+    from .models import Figure
+    path = local_pdf(pf)
+    if not path:
+        return 0
+    rows = list(Figure.select().where((Figure.paper_file == pf.id) & (Figure.dismissed == False)))  # noqa: E712
+
+    def render(page_no):
+        try:
+            return pdfdoc.render_page(path, page_no, dpi=logos.RENDER_DPI)
+        except Exception:                                   # noqa: BLE001 — a page that will not render
+            return None
+    found = logos.find_logos(rows, render)
+    if found:
+        Figure.update(dismissed=True, dismissed_by=logos.LOGO).where(
+            Figure.id.in_([r.id for r, _ in found]) & (Figure.dismissed == False)).execute()  # noqa: E712
+        log(f'folded {len(found)} logo(s): ' + ', '.join(sorted({m.label for _, m in found}))[:200])
+    return len(found)

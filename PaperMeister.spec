@@ -31,6 +31,7 @@ block_cipher = None
 datas = [
     ('desktop/theme/icons', 'desktop/theme/icons'),
     ('papermeister/figure_prompts', 'papermeister/figure_prompts'),
+    ('papermeister/logo_library.json', 'papermeister'),
 ]
 
 hiddenimports = [

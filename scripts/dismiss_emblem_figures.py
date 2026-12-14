@@ -17,6 +17,13 @@ devlog 144): a row they judged a logo folds even when the rule would keep it (bi
 watermarks, blank pages, screenshots), and a row they judged a real figure is never
 folded — and a logo fold of it is undone. Rows are matched by file hash, page and a
 box overlapping by IoU >= 0.8, since figure ids differ between the two databases.
+
+`--library` instead renders each file's small unnamed rows and folds those whose
+picture is in the logo library (`papermeister/logo_library.json`, devlog 145) — the
+check assembly now makes on new rows, over rows stored before it. Only files whose
+PDF is on this machine are checked; rows people judged real figures are kept.
+
+    python scripts/dismiss_emblem_figures.py --library [--execute]
 """
 from __future__ import annotations
 
@@ -110,10 +117,39 @@ def fold(rows: list, data_dir: str) -> str:
     return out
 
 
+def library_matches(decisions: list[dict]) -> list:
+    """(row, Match) for shown rows whose picture is in the logo library."""
+    from papermeister import logos, pdfdoc
+    from papermeister.figure_lane import local_pdf
+    from papermeister.models import PaperFile
+    by_file: dict[int, list] = {}
+    for row in Figure.select().where((Figure.dismissed == False) & (Figure.name == '')):  # noqa: E712
+        by_file.setdefault(row.paper_file_id, []).append(row)
+    found, skipped = [], 0
+    for n, (pf_id, rows) in enumerate(sorted(by_file.items()), 1):
+        path = local_pdf(PaperFile.get_by_id(pf_id))
+        if not path:
+            skipped += 1
+            continue
+
+        def render(page_no, path=path):
+            try:
+                return pdfdoc.render_page(path, page_no, dpi=logos.RENDER_DPI)
+            except Exception:                               # noqa: BLE001 — a page that will not render
+                return None
+        found += [(r, m) for r, m in logos.find_logos(rows, render) if decision(r, decisions) != 'figure']
+        if n % 500 == 0:
+            print(f'  {n}/{len(by_file)} files, {len(found)} logos', flush=True)
+    if skipped:
+        print(f'{skipped} files skipped: no PDF on this machine')
+    return found
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--execute', action='store_true')
     ap.add_argument('--undo', metavar='IDS_FILE', help='unfold the rows listed (one id a line)')
+    ap.add_argument('--library', action='store_true', help='fold rows whose picture is in the logo library')
     args = ap.parse_args()
     init_db()
 
@@ -129,6 +165,21 @@ def main() -> None:
         return
 
     decisions = load_decisions()
+    if args.library:
+        matched = library_matches(decisions)
+        labels: dict[str, int] = {}
+        for _, m in matched:
+            labels[m.label] = labels.get(m.label, 0) + 1
+        print(f'logo library matches: {len(matched)} in {len({r.paper_id for r, _ in matched})} papers')
+        for label, k in sorted(labels.items(), key=lambda kv: -kv[1])[:15]:
+            print(f'  {k:5d}  {label}')
+        if not args.execute:
+            print('dry run (--execute to fold them)')
+        elif matched:
+            out = fold([r for r, _ in matched], DATA_DIR)
+            print(f'folded {len(matched)}; ids in {out} (undo: --undo {out} --execute)')
+        return
+
     found = list(candidates(decisions))
     back = revivals(decisions)
     papers = len({r.paper_id for r in found})

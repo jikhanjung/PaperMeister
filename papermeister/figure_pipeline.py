@@ -139,6 +139,7 @@ def _assemble(pf, pages, digest, client, prompts, notify, r: StageReport, check)
     r.due = len(assembled)
     r.written = len(plan.create) + len(plan.refresh) + len(plan.move) + len(plan.restore)
     notify('info', f'assembled {len(assembled)} figures (new {len(plan.create)}, folded {len(plan.dismiss)})')
+    figure_lane.fold_logos(pf, lambda m: notify('info', m))
 
 
 def _detect(pf, pages, digest, client, prompts, notify, r: StageReport, check) -> None:

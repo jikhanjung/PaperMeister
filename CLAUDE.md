@@ -165,6 +165,8 @@ Source (directory|zotero) → Folder (계층구조, zotero_key) → Paper → Pa
 작업 폴더(workspace)로 단계를 잇는 방식과 읽기 범위(reading set), 키를 커서로 쓰는 재개, 제출/수거 분리,
 검증에서 거부 vs 검토의 기준, 무인 운영에서 겪은 사고까지 한 문서에 있다. 서버 계약은 [`docs/figure_server_spec_v2.md`](./docs/figure_server_spec_v2.md).
 
+**로고 라이브러리**(`papermeister/logos.py` + `logo_library.json`, [145](./devlog/20261214_145_Logo_Library_Filter.md)): 조립 직후 작고 이름 없고 사람 손 안 탄 행을 72dpi로 잘라 라이브러리(서버 로고 검토에서 사람이 정리한 921묶음)의 해시와 비교해 맞으면 `dismissed_by='logo'`로 접는다 — 데스크톱 `figure_pipeline`·`figure_queue`, 서버 `figs_stage.fold_logos`가 같은 함수(`find_logos`)를 쓴다. 회전된 도장은 원형 마스크 10° 회전으로 찾는다. 임계값(해시 거리 30)·세부도(1.5)·바코드 줄무늬(4)는 서버 표본 평가로 정했다 — 올리면 그래프·사진이 걸리기 시작한다. 라이브러리 재생성은 `~/pm-figure-survey/logo_library/build_lib.py`(서버 컨테이너에서)
+
 ## 서버 버전 (`server/`, P01 2026-12-07~)
 
 계획은 [`devlog/20261207_P01_Server_Version_Plan.md`](./devlog/20261207_P01_Server_Version_Plan.md), 진행은 HANDOFF.
@@ -212,7 +214,7 @@ Django 5.2 + SQLite 서버(web + `pipeline_worker` 두 컨테이너, 같은 이�
 | `panel_sheet.py` | (P16 ③) 패널 결과 시각 검수 시트 — 도판 crop에 패널 상자·라벨, 옆에 매칭된 항목. `--paper-ids`, read-only |
 | `mirror_library.py` | (운영) 라이브러리 사본(DB+`pdf_cache`+`ocr_json`)을 공유 폴더에 두고 **MANIFEST.tsv 대조로 바뀐 파일만** 갱신 — DB는 online backup 스냅샷(journal_mode=DELETE)째로, 파일은 `.part` + rename(제자리 쓰기 없음 → 하드링크된 옛 사본 보존), 순서는 파일 → DB → 삭제(`.trash/`) → MANIFEST·SNAPSHOT. 도는 동안 `figure_queue.lock`을 잡는다. `--check [--full]`, `--source <사본> --target <로컬>`(받기), `--adopt <폴더>`(있는 파일로 기준 목록), `--execute`. 표준 라이브러리만(리눅스에서도 돈다). 사본 위치 `Z:\PaperMeister\library` = ocrserver `/nfs/temp-share/PaperMeister/library`. **사본의 DB는 직접 열지 말고 로컬로 복사해 `mode=ro&immutable=1`** ([P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md)) |
 | `mirror_relay.py` | (운영) 연구소 사본 → 집 사본을 **dolfinid 중계**로 — `send`(연구소: 사본 MANIFEST와 중계의 `home/MANIFEST.tsv`를 sha256 대조, 묶음 ≤12 GB·조각 ≤2 GB tar를 ssh로 흘려 올림, **DB(gzip)와 삭제는 마지막 묶음에만**, 묶음은 한 번에 하나) / `receive`(집: 자기 ACK가 기준인 묶음만, rsync `--partial`로 받고 sha256 확인, `.incoming/`에 풀어 rename — 제자리 쓰기 없음, MANIFEST·ACK를 중계에 올리고 묶음 삭제) / `status`. 중계 `~/pm-relay/`(700) ([P01](./devlog/20261129_P01_Library_Mirror_On_NAS.md)) |
-| `dismiss_emblem_figures.py` | (P16, R07) 조립 규칙 이전에 만들어진 로고·인장·도장·아이콘 도판 행을 `dismissed_by='logo'`로 접음(판정은 `figures.emblem_figure` — 서버 `manage.py dismiss_emblems`와 같은 규칙). 사람 손 탄 행·이름 있는 행·큰 상자는 그대로. 접은 id는 데이터 폴더 `logo_folded_*.txt`, `--undo <파일> --execute`로 되돌림, `--execute`. **서버에서 사람이 내린 판정**(`scripts/figure_decisions/*.json` — 파일 해시·쪽·상자 IoU≥0.8로 맞춤)도 적용: `logo`는 규칙과 무관하게 접고, `figure`는 접지 않으며 이미 접힌 것은 되살림(144) |
+| `dismiss_emblem_figures.py` | (P16, R07) 조립 규칙 이전에 만들어진 로고·인장·도장·아이콘 도판 행을 `dismissed_by='logo'`로 접음(판정은 `figures.emblem_figure` — 서버 `manage.py dismiss_emblems`와 같은 규칙). 사람 손 탄 행·이름 있는 행·큰 상자는 그대로. 접은 id는 데이터 폴더 `logo_folded_*.txt`, `--undo <파일> --execute`로 되돌림, `--execute`. **서버에서 사람이 내린 판정**(`scripts/figure_decisions/*.json` — 파일 해시·쪽·상자 IoU≥0.8로 맞춤)도 적용: `logo`는 규칙과 무관하게 접고, `figure`는 접지 않으며 이미 접힌 것은 되살림(144). **`--library`**: 로고 라이브러리(`papermeister/logo_library.json`)와 그림이 같은 행을 접음 — 이 PC에 PDF가 있는 파일만(145) |
 | `rehash_file.py` | PDF PaperFile의 해시를 실제 파일 해시로 교체(도판 서버가 "다른 판본"으로 업로드를 거부할 때). OCR이 지금 파일을 읽은 것인지 텍스트층으로 확인한 뒤에만 — 해시·도판 행/키·OCR 캐시 이름·사이블링 JSON(로컬 경로 + Zotero 파일명/제목). `--paper-file-ids`, `--execute` |
 | `verify_image.py` | OCR 이미지 경로(Pillow) 1-커맨드 검증 |
 | `migrate_data_dir.py` | 데이터 디렉터리 `~/.papermeister` → `~/PaleoBytes/PaperMeister` 이동 (`--execute`, `--copy`). **앱을 닫고 실행** |
