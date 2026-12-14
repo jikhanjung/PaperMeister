@@ -46,6 +46,9 @@
   .fig .box img.seg { position: absolute; display: block; max-width: none; opacity: .92; pointer-events: none; }
   .fig .box img.seg.fitted { object-fit: contain; }
   .fig .box a.r3d { z-index: 1; }
+  .chip3d { font: 700 .68rem/1.2 system-ui, sans-serif; color: #0b1a2e; background: #5eead4; padding: 0 .3rem;
+            border-radius: 2px; margin-left: .3rem; vertical-align: middle; text-decoration: none; }
+  a.chip3d:hover { background: #99f6e4; text-decoration: none; }
   .segctl { font-size: .8rem; font-weight: 400; margin-left: .6rem; white-space: nowrap; }
   .segctl button { font-size: .78rem; padding: .05rem .45rem; }
   .segctl button.on { background: #0f766e; border-color: #14b8a6; color: #ecfeff; }
@@ -82,7 +85,7 @@
   <a href="?{{ eq }}tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
   <a href="?{{ eq }}tab=text" class="{% if tab == 'text' %}on{% endif %}">Text</a>
   <a href="?{{ eq }}tab=refs" class="{% if tab == 'refs' %}on{% endif %}">References</a>
-  <a href="?{{ eq }}tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures</a>
+  <a href="?{{ eq }}tab=figs" class="{% if tab == 'figs' %}on{% endif %}">Figures{% if model_figures %} <span class="chip3d" title="{% blocktranslate trimmed with n=model_figures %}Figures with a 3-D model and segmentation: {{ n }}{% endblocktranslate %}">3D</span>{% endif %}</a>
 </div>
 </div>
 {% if embed %}<script>
@@ -96,10 +99,10 @@
 {% if tab == 'figs' %}
   {% if one_figure %}<div class="windows muted"><a href="?{{ eq }}tab=figs">{% blocktranslate trimmed with n=figure_count %}All {{ n }} figures of this document{% endblocktranslate %}</a></div>{% endif %}
   {% if figure_windows %}<div class="windows muted">{% blocktranslate trimmed with n=figure_count %}{{ n }} figures{% endblocktranslate %} ·
-    {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+    {% for w in figure_windows %}{% if w.on %}<b>{{ w.first }}–{{ w.last }}</b>{% else %}<a href="?{{ eq }}tab=figs&at={{ w.first }}">{{ w.first }}–{{ w.last }}</a>{% endif %}{% if w.models %}<span class="chip3d" title="{% blocktranslate trimmed with n=w.models %}Figures with a 3-D model and segmentation: {{ n }}{% endblocktranslate %}">3D {{ w.models }}</span>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   {% for f in figures %}
   <div class="card">
-    <h3>{% if f.name %}{{ f.name }}{% else %}{% translate "(no name)" %}{% endif %} <span class="small">· {% blocktranslate trimmed with page=f.page|add:1 %}p. {{ page }}{% endblocktranslate %}{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · {% blocktranslate trimmed with n=f.panels|length %}{{ n }} panels{% endblocktranslate %}{% endif %}</span>
+    <h3>{% if f.name %}{{ f.name }}{% else %}{% translate "(no name)" %}{% endif %}{% if f.models %}<span class="chip3d" title="{% blocktranslate trimmed with n=f.models %}Panels with a 3-D model and segmentation: {{ n }}{% endblocktranslate %}">3D</span>{% endif %} <span class="small">· {% blocktranslate trimmed with page=f.page|add:1 %}p. {{ page }}{% endblocktranslate %}{% if f.kind %} · {{ f.kind }}{% endif %}{% if f.panels %} · {% blocktranslate trimmed with n=f.panels|length %}{{ n }} panels{% endblocktranslate %}{% endif %}</span>
       {% for r in f.reasons %}<span class="badge why" title="{% translate "Why it needs review" %}">{{ r }}</span>{% endfor %}
       {% if f.models %}<span class="segctl" title="{% translate "Segmentation of the panels with a 3-D model (Image2Model)" %}">{% translate "Segmentation" %}
         <button type="button" data-seg="">{% translate "Off" %}</button><button type="button" data-seg="mask">{% translate "Outline" %}</button><button type="button" data-seg="parts">{% translate "Parts" %}</button>

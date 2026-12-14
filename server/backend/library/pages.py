@@ -380,7 +380,8 @@ def document(request, sha256: str):
     tab = request.GET.get('tab', 'metadata')
     tab = tab if tab in TABS else 'metadata'
     embed = request.GET.get('embed') == '1'
-    ctx = {'doc': doc, 'tab': tab, 'embed': embed, 'eq': 'embed=1&' if embed else ''}
+    ctx = {'doc': doc, 'tab': tab, 'embed': embed, 'eq': 'embed=1&' if embed else '',
+           'model_figures': len(model_figure_ids(doc))}
     if tab == 'metadata':
         mine = list(my_item_files(request.user, doc).prefetch_related('item__collections'))
         ctx['infos'] = list(doc.info_extractions.order_by('-extracted_at', '-id')[:5])
@@ -417,6 +418,15 @@ def document(request, sha256: str):
     return render(request, 'library/document.html', ctx)
 
 
+def model_figure_ids(doc) -> set[int]:
+    """The document's figures with a 3-D model (and so a segmentation) on a panel —
+    for the 3D chips on the Figures tab, its windows and its card headings, as the
+    assistant marks them."""
+    from .models import ReconModel
+    return set(ReconModel.objects.filter(figure__document=doc, figure__dismissed=False, accepted=True)
+               .exclude(key='').values_list('figure_id', flat=True))
+
+
 def figures_page(doc, at: str, fig_id: str = '') -> dict:
     """The Figures tab: each figure cut from the PDF, its panel boxes over it, its
     caption and entries beside; a window of FIGURES_PER_VIEW at a time — or, with
@@ -442,7 +452,9 @@ def figures_page(doc, at: str, fig_id: str = '') -> dict:
     ctx: dict = {'figures': out, 'figure_count': len(rows),
                  'figures_have_models': any(v.get('models') for v in out)}
     if len(rows) > FIGURES_PER_VIEW:
-        ctx['figure_windows'] = [{'first': w + 1, 'last': min(w + FIGURES_PER_VIEW, len(rows)), 'on': w == first}
+        modelled = model_figure_ids(doc)
+        ctx['figure_windows'] = [{'first': w + 1, 'last': min(w + FIGURES_PER_VIEW, len(rows)), 'on': w == first,
+                                  'models': sum(f.pk in modelled for f in rows[w:w + FIGURES_PER_VIEW])}
                                  for w in range(0, len(rows), FIGURES_PER_VIEW)]
     return ctx
 

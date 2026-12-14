@@ -231,6 +231,8 @@ def test_figure_page_viewer_json_and_mcp(recon_dir, users, api, client, monkeypa
     page = client.get(f'/d/{doc.sha256}?tab=figs').content.decode()
     assert page.count('<a class="r3d"') == 1 and f'/d/{doc.sha256}/recon/552_3a' in page
     assert 'class="segctl"' in page and '<dialog class="r3d"' in page                 # overlay and 3-D viewer
+    assert page.count('class="chip3d"') == 2                  # the Figures tab and the figure's heading
+    assert client.get(f'/d/{doc.sha256}').content.decode().count('class="chip3d"') == 1   # any tab: on Figures
     assert f'data-parts="/d/{doc.sha256}/recon/552_3a/parts.webp"' in page and 'class="seg fitted"' in page
     assert client.get(f'/d/{doc.sha256}/recon/552_3a')['X-Frame-Options'] == 'SAMEORIGIN'
     viewer = client.get(f'/d/{doc.sha256}/recon/552_3a')
@@ -334,3 +336,17 @@ def test_answers_mark_figures_with_a_model(recon_dir, users, api):
     out = answer_html(f'Two figures [fig {fig.pk}] and [fig {plain.pk}].')
     assert out.count('<a class="r3d"') == 1 and f'fig={fig.pk}&amp;seg=parts' in out
     assert out.count('<b class="r3d">3D</b>') == 1                                     # the strip, too
+
+
+def test_figure_windows_say_where_the_models_are(recon_dir, users, api, client, monkeypatch):
+    from library import pages
+    alice, _ = users
+    monkeypatch.setattr(pages, 'FIGURES_PER_VIEW', 1)
+    doc = add_doc(api, 'alice', 'w', [PAGE_1])
+    plate(doc, [('1', 'cranidium')], [('1', 0, (0, 0, 400, 400))], box=(67, 67, 961, 500))
+    fig = plate(doc, [('2', 'pygidium')], [('2', 0, (0, 0, 400, 400))], box=(67, 600, 961, 938))
+    recon.save_model(doc, fig, 0, [0, 0, 1000, 1000], '2', [0, 0, 400, 400], model_data(), key='w_2',
+                     origin=ReconModel.INDEX)
+    client.force_login(alice)
+    page = client.get(f'/d/{doc.sha256}?tab=figs').content.decode()      # the first window: no model on it
+    assert '<a class="r3d"' not in page and '>3D 1</span>' in page        # but the next window says it has one

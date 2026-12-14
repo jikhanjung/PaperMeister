@@ -53,3 +53,10 @@
 - 서버 백필(`fold_logos`)과 조립 단계 거르기는 다음 서버 릴리스에서 들어간다. 0.28.0 이미지에는 없다. 백필은 배포 뒤 dry run으로 개수와 상위 묶음을 확인하고 실행한다.
 - 데스크톱: pull한 뒤 `python scripts/dismiss_emblem_figures.py --library`를 dry run으로 돌리고, 괜찮으면 `--execute`.
 - 라이브러리는 정적이다. 새 로고 묶음이 생기면 `build_lib.py`로 다시 만든다.
+
+## 서버 적용 (12-14)
+
+- 0.29.0 배포 뒤 dry run을 돌렸다: 3,433문서에서 **494개**(307문서)가 맞았다. 표본에서 추정한 ~500과 같다.
+  - 묶음별: 원형 도장 224, Back/Next/Contents 아이콘 41, "University" 35, Decorative 27, Theoretical Biology 23, 펜촉 20, ScienceDirect 19, IAS 로고 18, 산 띠 15, 까마귀 13, Wanfang 6, 산호 문장 5, 삼엽충 로고 4, Palaeo 4, 바코드 3.
+- 사용자 승인 뒤 `fold_logos --execute`로 494개를 접었다(약 25분). id·거리·묶음은 `/app/data/logo_library_folded_20261214_182459.tsv`에 있다.
+- 서버의 logo 접힘은 4,481 + 494 = 4,975개가 됐다.

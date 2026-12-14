@@ -1009,3 +1009,13 @@ msgstr "3D 모델 %(n)s개"
 
 msgid "Panels with a 3-D model and segmentation: %(n)d"
 msgstr "3D 모델과 분할이 있는 패널 %(n)d개"
+
+#: library/templates/library/document.html
+#, python-format
+msgid "Figures with a 3-D model and segmentation: %(n)s"
+msgstr "3D 모델과 분할이 있는 도판 %(n)s개"
+
+#: library/templates/library/document.html
+#, python-format
+msgid "Panels with a 3-D model and segmentation: %(n)s"
+msgstr "3D 모델과 분할이 있는 패널 %(n)s개"
