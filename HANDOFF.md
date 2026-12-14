@@ -133,9 +133,8 @@
     - 목록은 `~/pm-ocr-fix/treatise_O/textlayer_*_005538.tsv`(paleoserver)에 있다.
     - 명령은 **반드시 `docker exec -u app`으로 돌린다.** root로 돌리면 0.29.3부터 거부한다. 0.29.2 직후에 root 소유 JSON 때문에 MCP 500이 났다.
   - **남은 일**
-    1. **PalaeoAngelo 재확인** — 12-15 4곳까지 고친 뒤 쪽 목록을 보냈다(pm - ocrserver).
-       - PalaeoAngelo는 첫 실행 본문에 맞춰 인용 16건을 다시 맞췄다(`04ce83c`). 그 뒤 인용 범위(pdf 453~502)에서 다시 바뀐 쪽이 8766 27쪽, 10809 28쪽이다. 쪽 목록은 147 끝 절에 있다.
-       - 원본 오류 목록은 `~/projects/PalaeoAngelo/docs/papermeister_ocr_errors.md`(ocrserver)에 있다.
+    1. ~~PalaeoAngelo 재확인~~ — **완료**(12-15). 최종본(0.29.4 + 손 수정 4곳)으로 8766의 20쪽(428, 442, 453~502)을 다시 읽어 인용 8건을 고쳤고, check-quotes 299건 불일치 0(PalaeoAngelo `16aa3a3`). 보고된 9곳 모두 풀림.
+       - 글자층과 남은 차이 4건은 OCR 오독이 아니다(고치지 않음): 대시 앞뒤 간격 2건(p.454 "Cambrian–lower", p.495 "Cambrian—Middle"), p.490 글자층 쪽 단 경계 섞임 2건("Terriwith").
     2. **손으로 고친 4곳 — 서버 반영 완료**(12-15 01:02, 8766만 해당).
        - p.470 `[Yinittedae Hupé, 1953a` → `[Yinitidae HUPÉ, 1953a`, p.475 `librigenae with genal spine` → `librigena …`, p.490 `Family REDLICINIDAE` → `REDLICHINIDAE`, `[RedlichinidaeZHANG` → `[Redlichinidae ZHANG`.
        - 목록은 `papermeister/textlayer_manual.json`(0.29.5, `apply_manual`)이다. 서버에는 0.29.5 배포 전이라 같은 편집을 앱 사용자로 일회성 적용했다(JSON 백업 `.pre-edit-20261215_010232`, passage 551개 재생성).
