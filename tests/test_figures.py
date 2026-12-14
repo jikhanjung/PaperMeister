@@ -71,6 +71,58 @@ def test_a_header_logo_does_not_stretch_the_plate_into_the_page_chrome():
     assert result.dropped == {figures.CHROME: 1}
 
 
+def img(alt):
+    return f'<img alt="{alt}"/>'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('alt, emblem', [
+    ('JSTOR logo', True),
+    ('Circular seal of Kongju National University. The outer ring', True),
+    ('U.S. Department of the Interior seal featuring a bison', True),
+    ('Circular library stamp for British Museum Natural History', True),
+    ('Navigation icons: Back, Next, Contents', True),
+    ('A small decorative floral ornament centered between two lines', True),
+    # The words further on, or in a description of a photograph or drawing: real figures (R07).
+    ('Black and white photograph of two seals on a snow-covered ice surface', False),
+    ('Dorsal view of a shaded skull of Psittacosaurus, showing the large orbits and crest.', False),
+    ('Lateral skull view of Altirhinus kurzanovi showing an arched crest', False),
+    ('A line drawing of various ammonites and a large gastropod shell. To the right is a stamp', False),
+    ('Engraving of Sir Martin Frobisher, framed by a decorative oval border', False),
+    ('Cranidium of Redlichia nobilis, dorsal view', False),
+    ('', False),
+])
+def test_emblems_are_told_by_the_start_of_their_description(alt, emblem):
+    assert figures.emblem_description(alt) is emblem
+
+
+@pytest.mark.unit
+def test_logos_and_seals_are_not_figures_wherever_they_sit():
+    title_page = page(
+        div('Title', (100, 100, 900, 160), '<h1>Trilobites of the Wheeler Formation</h1>'),
+        div('Image', (400, 600, 600, 760), img('Field Museum of Natural History seal')),   # mid-page, not chrome
+        div('Image', (100, 300, 900, 560), img('Map of the Wheeler Formation outcrops')),
+        div('Caption', (100, 565, 900, 590), '<p>Fig. 1. Locality map.</p>'),
+    )
+    result = figures.assemble_page(0, title_page)
+    assert [f.bbox for f in result.figures] == [(100, 300, 900, 560)]
+    assert result.dropped == {figures.EMBLEM: 1}
+    # A box that big is a page that carries a seal, not a seal.
+    big = page(div('Image', (50, 50, 950, 950), img('University seal over a scanned page')))
+    assert len(figures.assemble_page(0, big).figures) == 1
+
+
+@pytest.mark.unit
+def test_stored_rows_are_judged_by_the_same_rule():
+    text = page(
+        div('Image', (400, 600, 600, 760), img('Elsevier logo')),
+        div('Image', (100, 100, 900, 500), img('Photograph of a seal colony')),
+    )
+    assert figures.emblem_figure(text, (400, 600, 600, 760))
+    assert not figures.emblem_figure(text, (100, 100, 900, 500))
+    assert not figures.emblem_figure('plain markdown, no layout', (400, 600, 600, 760))
+
+
 @pytest.mark.unit
 def test_a_body_figure_page_is_not_merged_even_if_it_mentions_a_plate():
     """ref 3265 p.6 in fsis: Fig. 3 and Fig. 4 on a page whose caption also

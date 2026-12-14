@@ -53,3 +53,8 @@ OCR 라벨만으로는 표처럼 생긴 차트와 진짜 표를 가를 수 없�
 - 상자가 큰 93개는 진짜 도판에 도장이 찍힌 것일 수 있어 남겼다. 캡션 항목이 붙은 2개도 이 안에 있다. 목록은 `~/pm-figure-survey/logo_big_ids_review.txt`, 검토 대기다.
 - 되살아나지 않는다. 재조립은 자기가 접은(`reassembly`) 것만 되살리고(`figure_store` 255행), 데스크톱 결과는 도판이 없는 문서에만 들어간다(`results._figs`).
 - 되돌리기: 숨긴 id 목록 `~/pm-figure-survey/logo_dismissed_20261214.txt`(운영 사본 `/data/pmserver/data/logo_dismissed_20261214.txt`). `dismissed_by='logo'`인 행을 `dismissed=False, dismissed_by=''`로 바꾸면 된다.
+
+## 조치 2: 잘못 숨긴 62개 되살림, 규칙을 조립에 (12-14)
+
+- 판정식이 설명 어디에서든 낱말을 찾아서 진짜 도판 62개를 숨겼다. 머리뼈 crest, 바다표범 사진, 습곡 도해 같은 것이다. 바로 되살렸다(`~/pm-figure-survey/logo_restored_20261214.txt`). 지금 `logo`로 숨긴 것은 4,347개다.
+- 설명의 앞머리만 보는 규칙을 조립 코드에 넣었다. 데스크톱 스크립트와 서버 명령도 같은 규칙을 쓴다([143](./20261214_143_Emblems_Are_Not_Figures.md)).

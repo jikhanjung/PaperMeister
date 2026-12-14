@@ -286,6 +286,11 @@ def _alt_text(inner_html: str) -> str:
     return html_mod.unescape(m.group(1)) if m else ''
 
 
+def alt_text(inner_html: str) -> str:
+    """The OCR's description of a picture block (its `<img alt>`), or ''."""
+    return _alt_text(inner_html)
+
+
 def page_anchor(index: int) -> str:
     """Anchor name of a page in `document_html`, for jumping to it (0-based)."""
     return f'pm-page-{index}'

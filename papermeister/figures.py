@@ -80,6 +80,7 @@ DUP_NUMBER = 'dup_number'          # a one-photo page whose plate number another
 # Why a picture block was left out.
 TINY = 'tiny'
 CHROME = 'chrome'
+EMBLEM = 'emblem'                  # a logo, seal, stamp, icon or ornament: the OCR's description says so
 
 # Why the rule doubts a figure (or a page). These name the cases the pilot
 # review found that no rule can settle from the OCR blocks alone — the
@@ -114,6 +115,25 @@ SMALL_FIGURE_MIN_AREA = 1_000
 #: header logo into the union would stretch the plate up into the page chrome.
 CHROME_BAND = 80
 CHROME_AREA = 30_000
+#: A picture the OCR describes as a logo, seal, stamp, icon or ornament is page furniture,
+#: wherever it sits — a publisher's tree, a university seal on a title page, a library stamp,
+#: a repository's banner, a row of navigation icons. Its description is how to tell:
+#: 4,502 such boxes were figures on the server (devlog R07), ~15 in 16 really furniture.
+#: Only the description's first words count, and not when they say it is a photograph or a
+#: drawing — "crest", "seal" and "stamp" further on are a skull's crest, the animal, a stamp
+#: in a corner of a real plate (62 real figures were caught that way, R07). Up to this
+#: share of the page (permille², 15%): a bigger box is a page that happens to carry one.
+EMBLEM_MAX_AREA = 150_000
+EMBLEM_HEAD_WORDS = 8
+_EMBLEM = re.compile(
+    r"\b(?:logos?|logotypes?|seals?|stamps?|emblems?|crests?|coats? of arms|barcodes?|qr codes?|"
+    r"watermarks?|insignias?|monograms?|colophons?|bookplates?|ex libris|icons?|"
+    r"publisher'?s? (?:marks?|devices?)|ornaments?|vignettes?|separators?|decorative)\b", re.I)
+_DEPICTION = re.compile(
+    r"^\W*(?:(?:an?|the|two|three|four|several|small|large|detailed)\s+)?(?:[\w'-]+\s+){0,3}?"
+    r"(?:photo(?:graph)?s?|drawings?|illustrations?|diagrams?|maps?|graphs?|charts?|figures?|plates?|"
+    r"engravings?|woodcuts?|lithographs?|portraits?|screenshots?|sketch(?:es)?|reconstructions?|"
+    r"views?|skulls?|specimens?|images? of|close-ups?|cross-sections?|sections?)\b", re.I)
 
 #: How far below a figure its caption may begin, in permille of page height.
 CAPTION_GAP = 150
@@ -243,6 +263,7 @@ class Region:
     box: Box
     text: str
     has_image: bool = True              # a picture block with no <img> is text the OCR mislabelled
+    alt: str = ''                       # the OCR's description of a picture
 
     @property
     def is_picture(self) -> bool:
@@ -330,7 +351,7 @@ def block_text(block: ocr_layout.Block | None) -> str:
 
 def regions(blocks: list[ocr_layout.Block]) -> list[Region]:
     """The blocks that can be placed on the page; a block without a box cannot."""
-    return [Region(b.label, b.bbox, block_text(b), '<img' in b.html.lower())
+    return [Region(b.label, b.bbox, block_text(b), '<img' in b.html.lower(), ocr_layout.alt_text(b.html))
             for b in blocks if b.bbox is not None]
 
 
@@ -452,6 +473,17 @@ def decoration(box: Box, small_ok: bool) -> str | None:
     if not small_ok and area < TINY_AREA:
         return TINY
     return None
+
+
+def emblem_description(alt: str) -> bool:
+    """Does the OCR describe this picture as a logo, seal, stamp, icon or ornament?"""
+    head = ' '.join((alt or '').split()[:EMBLEM_HEAD_WORDS])
+    return bool(_EMBLEM.search(head)) and not _DEPICTION.search(head)
+
+
+def is_emblem(picture: Region) -> bool:
+    """Page furniture by its description, small enough not to be a page that carries some."""
+    return _area(picture.box) <= EMBLEM_MAX_AREA and emblem_description(picture.alt)
 
 
 def _overlap(a: Box, b: Box) -> int:
@@ -789,7 +821,7 @@ def _build(facts: PageFacts) -> PageAssembly:
     if facts.verdict == PLATE and facts.mark is not None:
         kept = []
         for picture in facts.pictures:
-            why = decoration(picture.box, small_ok=len(facts.pictures) > 1)
+            why = EMBLEM if is_emblem(picture) else decoration(picture.box, small_ok=len(facts.pictures) > 1)
             if why:
                 _drop(result, why)
             else:
@@ -809,6 +841,8 @@ def _build(facts: PageFacts) -> PageAssembly:
     for picture in facts.pictures:
         if decoration(picture.box, small_ok=True) == CHROME:
             _drop(result, CHROME)
+        elif is_emblem(picture) and not _own_numbered_caption(picture.box, facts.regs, facts.pictures):
+            _drop(result, EMBLEM)
         else:
             candidates.append(picture)
 
@@ -916,3 +950,22 @@ def assemble_document(pages: list[str]) -> list[PageAssembly]:
     assemblies = [_build(f) for f in facts]
     suspect(facts, assemblies)
     return assemblies
+
+
+def emblem_figure(page_text: str, bbox: Box) -> bool:
+    """Is a stored figure page furniture by today's rule (`is_emblem`)? Its picture
+    blocks are the ones inside its box; all of them must be emblems, and no numbered
+    caption of its own. For rows assembled before the rule (devlog R07)."""
+    if not ocr_layout.is_structured(page_text):
+        return False
+    regs = regions(ocr_layout.parse_blocks(page_text))
+    pictures = [r for r in regs if r.is_picture]
+    inside = [p for p in pictures if _area(p.box) and _inside_share(p.box, bbox) >= 0.8]
+    return (bool(inside) and all(is_emblem(p) for p in inside)
+            and _area(bbox) <= EMBLEM_MAX_AREA and not _own_numbered_caption(bbox, regs, pictures))
+
+
+def _inside_share(inner: Box, outer: Box) -> float:
+    w = min(inner[2], outer[2]) - max(inner[0], outer[0])
+    h = min(inner[3], outer[3]) - max(inner[1], outer[1])
+    return max(0, w) * max(0, h) / max(1, _area(inner))
