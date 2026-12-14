@@ -1,0 +1,9 @@
+{
+  "_doc": "Hand corrections the text-layer planner (textlayer_fix.py) cannot make, applied after it on the server (manage.py fix_ocr_textlayer) and the desktop (scripts/fix_ocr_textlayer.py). Key: PDF sha256. Each edit: 1-based page, the OCR text exactly once on that page outside tags, its replacement, and why. Checked against the PDF's printed text (devlog 147).",
+  "6da83e8d1c92802f80c236a40d0ae4d93adc34ba1c71fff67bd5a1f610615aae": [
+    {"page": 470, "old": "Yinittedae", "new": "Yinitidae", "why": "short bracketed block, no anchor"},
+    {"page": 475, "old": "librigenae with genal spine", "new": "librigena with genal spine", "why": "librigenae is printed elsewhere on the page"},
+    {"page": 490, "old": "REDLICINIDAE", "new": "REDLICHINIDAE", "why": "short heading block, no anchor"},
+    {"page": 490, "old": "RedlichinidaeZHANG", "new": "Redlichinidae ZHANG", "why": "short bracketed block, no anchor"}
+  ]
+}

@@ -86,6 +86,8 @@ def fix_file(pf: PaperFile, execute: bool, stamp: str, from_original: bool = Fal
         raw = json.load(f)
     stats: Counter = Counter()
     fixed, fixes, tsv = textlayer_fix.fix_raw(raw, textlayer_fix.layer_pages(pdf), stats)
+    fixed, manual, rows = textlayer_fix.apply_manual(fixed, textlayer_fix.manual_edits(pf.hash), stats)
+    fixes, tsv = fixes + manual, tsv + rows
     pages = sorted({p['page'] + 1 for p, q in zip(current['pages'], fixed['pages'], strict=True) if p != q})
     os.makedirs(LOG_DIR, exist_ok=True)
     out = os.path.join(LOG_DIR, f'textlayer_{pf.hash[:8]}_{stamp}.tsv')

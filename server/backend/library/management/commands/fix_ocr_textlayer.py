@@ -12,6 +12,9 @@ document's passages from it, split the same way the OCR stage does. No stage is
 re-run: figures, info and references keep what they have. The search index follows
 the passages by trigger.
 
+Hand corrections in `papermeister/textlayer_manual.json` (per PDF hash) are made after
+the planner, on both sides.
+
 The desktop does the same with `scripts/fix_ocr_textlayer.py` (and pushes the JSON to
 Zotero); the two use one planner, so they make the same changes to the same OCR.
 
@@ -69,6 +72,8 @@ class Command(BaseCommand):
             stats: Counter = Counter()
             layer = textlayer_fix.layer_pages(str(blobs.blob_path(doc.sha256)))
             fixed, fixes, tsv = textlayer_fix.fix_raw(raw, layer, stats)
+            fixed, manual, rows = textlayer_fix.apply_manual(fixed, textlayer_fix.manual_edits(doc.sha256), stats)
+            fixes, tsv = fixes + manual, tsv + rows
             pages = sorted({p['page'] + 1 for p, q in zip(current['pages'], fixed['pages'], strict=True) if p != q})
 
             out = settings.PMSERVER_DATA_DIR / f'textlayer_{doc_id}_{stamp}.tsv'

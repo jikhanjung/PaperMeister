@@ -134,3 +134,26 @@ def test_fix_raw_and_original_backup(tmp_path):
     for ts in ('20261215_2', '20261215_1'):
         (tmp_path / f'a.json.pre-textlayer-{ts}').write_text('{}')
     assert tf.original_backup(str(path)).endswith('pre-textlayer-20261215_1')
+
+
+def test_manual_edits(tmp_path):
+    html = page(('Section-Header', '<h2>Family REDLICINIDAE</h2>'), ('Text', '<p>[RedlichinidaeZHANG &amp; LIN]</p>'))
+    raw = {'pages': [{'page': 489, 'markdown': html}]}
+    edits = [{'page': 490, 'old': 'REDLICINIDAE', 'new': 'REDLICHINIDAE'},
+             {'page': 490, 'old': 'RedlichinidaeZHANG', 'new': 'Redlichinidae ZHANG'},
+             {'page': 490, 'old': 'data-label', 'new': 'zzz'},  # only in tags: never
+             {'page': 12, 'old': 'gone', 'new': 'here'}]
+    stats = Counter()
+    out, fixes, rows = tf.apply_manual(raw, edits, stats)
+    assert [f.category for f in fixes] == ['manual', 'manual'] and len(rows) == 2
+    assert 'Family REDLICHINIDAE' in out['pages'][0]['markdown']
+    assert '[Redlichinidae ZHANG &amp; LIN]' in out['pages'][0]['markdown']
+    assert stats['manual'] == 2 and len([k for k in stats if 'matches' in k]) == 2
+    again = Counter()
+    tf.apply_manual(out, edits[:2], again)
+    assert again['manual: already made'] == 2
+
+
+def test_shipped_manual_edits_load():
+    sha = '6da83e8d1c92802f80c236a40d0ae4d93adc34ba1c71fff67bd5a1f610615aae'
+    assert len(tf.manual_edits(sha)) == 4 and tf.manual_edits('0' * 64) == []

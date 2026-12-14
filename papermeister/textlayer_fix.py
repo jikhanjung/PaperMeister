@@ -21,7 +21,10 @@ The layer drops accents Mac Roman cannot hold (the caron is drawn as a separate
 glyph, so `ŠNAJDR` comes out as `SNAJDR`). Where the layer has the bare letter, the
 OCR's letter is kept.
 
-Pure functions apart from `layer_pages` (pdfdoc). The desktop script
+What the rules cannot reach is corrected by hand: `textlayer_manual.json` (per PDF
+hash) is applied after the planner by `apply_manual`.
+
+Pure functions apart from `layer_pages` (pdfdoc) and the manual file. The desktop script
 (`scripts/fix_ocr_textlayer.py`) and the server command (`fix_ocr_textlayer`) both
 use them, so the two sides make the same changes.
 """
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -52,7 +56,7 @@ class Fix:
     offset: int  # into the page's OCR text
     old: str
     new: str
-    category: str  # 'spelling' | 'accent' | 'spacing'
+    category: str  # 'spelling' | 'accent' | 'spacing' | 'manual'
     ratio: float
     block: str
 
@@ -321,3 +325,51 @@ def original_backup(json_path: str) -> str | None:
     import glob
     found = sorted(glob.glob(glob.escape(json_path) + '.pre-textlayer-*'))
     return found[0] if found else None
+
+
+MANUAL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'textlayer_manual.json')
+
+
+def manual_edits(sha256: str, path: str = MANUAL_PATH) -> list[dict]:
+    """Hand corrections recorded for the PDF with this hash."""
+    import json
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f).get(sha256, [])
+    except FileNotFoundError:
+        return []
+
+
+def apply_manual(raw: dict, edits: list[dict], stats: Counter | None = None) -> tuple[dict, list[Fix], list[tuple]]:
+    """`raw` with the hand corrections made. An edit applies only where its old text
+    occurs exactly once on the page, outside tags; one already made (old gone, new
+    there) is skipped, anything else is reported in `stats` and left alone."""
+    stats = Counter() if stats is None else stats
+    fixes = []
+    pages = {p.get('page', 0) + 1: p for p in raw.get('pages', [])}
+    for e in edits:
+        page_data = pages.get(e['page'])
+        key = _field(page_data) if page_data else None
+        html = page_data[key] if key else ''
+        hits = [i for i in _find_all(html, e['old']) if not _in_tag(html, i)]
+        if len(hits) == 1:
+            fixes.append(Fix(e['page'], hits[0], e['old'], e['new'], 'manual', 1.0, ''))
+            stats['manual'] += 1
+        elif not hits and e['new'] in html:
+            stats['manual: already made'] += 1
+        else:
+            stats[f"manual: {len(hits)} matches p{e['page']} {e['old']!r}"] += 1
+    rows = list(tsv_rows(raw, fixes))
+    return (apply_raw(raw, fixes) if fixes else raw), fixes, rows
+
+
+def _find_all(text: str, sub: str) -> list[int]:
+    out, i = [], text.find(sub)
+    while i >= 0:
+        out.append(i)
+        i = text.find(sub, i + 1)
+    return out
+
+
+def _in_tag(html: str, i: int) -> bool:
+    return html.rfind('<', 0, i) > html.rfind('>', 0, i)
