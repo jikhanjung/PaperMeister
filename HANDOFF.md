@@ -125,8 +125,8 @@
 - **OCR 검토 단계 계획**(12-15, [P02](./devlog/20261215_P02_OCR_Review_Stage.md)) — 글자층에 기대지 않고 후보를 찾고(문서 안 일관성, 학명 사전, 쪽 이상 징후) 쪽 그림을 잘라 Claude vision이 판정한다.
   - 판정 파일럿 200건(사용자 승인, `claude -p`): Haiku·Sonnet 197/200 일치, 눈으로 본 57건 중 판정 오류 1(잘라낸 그림에 단어 없음). 실제 OCR 오류 ~16%. Haiku로 충분($0.11/200).
   - 2차(새 150편, 사용자 제안 구성 **규칙 → Haiku 거르기 → Opus 최종 + 쪽 전체 다시 읽기**): 거르개 뒤 후보의 32%가 실제 오류, Haiku·Opus가 갈린 7건 모두 Opus가 맞음(Haiku는 원문 오식 `plerual`까지 고치려 함), Haiku 거르기 재현율 ~92%, Opus 다시 읽기로 안 보임 0.
-  - 결정(12-15): 학명·대문자 단어는 Haiku가 "OCR 맞음"이라 해도 Opus로(재현율 ~97%, Opus 몫 ~49%). **검토는 OCR 쪽에 둔다**(사용자). 설계 [P03](./devlog/20261215_P03_OCR_Review_Design.md): wrapper `POST /review`(PDF + OCR JSON → 고친 JSON + 판정 항목, 비동기·멱등·한도·deferred), 판정 규칙은 이 저장소 공용 모듈 `papermeister/ocr_review.py`(표준 라이브러리만, wrapper가 고정 태그로 import), 서버는 OCR 결과 뒤 `/review`를 이어 불러 끝나면 OCR done(6시간 넘거나 deferred면 검토 없이 진행 → 백필), 기록 `OcrReviewItem` + JSON 최상위 `review`, 데스크톱은 wrapper 경로에서 같이 부름.
-  - 다음: P03 열린 것(하루 한도, 백필 후 References 재추출, ocrserver Claude 로그인) → 순서 1(공용 모듈 + 테스트), 순서 2는 pm - ocrserver 세션(사용자가 전달). 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
+  - 결정(12-15): 학명·대문자 단어는 Haiku가 "OCR 맞음"이라 해도 Opus로(재현율 ~97%, Opus 몫 ~49%). **검토는 OCR 쪽에 둔다**(사용자). 설계 [P03](./devlog/20261215_P03_OCR_Review_Design.md): wrapper `POST /review`(PDF + OCR JSON → 고친 JSON + 판정 항목, 비동기·멱등·한도·deferred), 판정 규칙은 **wrapper가 전부 가진다**(공용 모듈 없음 — 사용자 12-15, 두 프로젝트가 나누는 것은 API 계약과 `review_version`뿐; 이 저장소는 부르기·돌려받은 JSON 검사·백업·되돌리기만), 서버는 OCR 결과 뒤 `/review`를 이어 불러 끝나면 OCR done(6시간 넘거나 deferred면 검토 없이 진행 → 백필), 기록 `OcrReviewItem` + JSON 최상위 `review`, 데스크톱은 wrapper 경로에서 같이 부름.
+  - 다음: P03 열린 것(하루 한도, 백필 후 References 재추출, ocrserver Claude 로그인) → 순서 1(wrapper `/review`, P03 "판정 규칙" 절이 명세)은 pm - ocrserver 세션(사용자가 전달), 그 뒤 이 저장소 쪽. 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
 - **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
   - **지금 상태**
     - 서버 doc 8766(`6da83e8d…`, 2004판)과 doc 10809(`75bf277f…`, 1998판)는 같은 권의 다른 PDF다. 각자 자기 글자층과 대조했다.
