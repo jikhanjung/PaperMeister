@@ -226,7 +226,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 ocrserver 제안 순서(12-15)를 앞에 둔다.
 
 - ~~Qwen4로 2차 파일럿 200건 재판정~~ — 끝(12-15). 1차 거르기 Qwen4(온도 0) 확정. 비용 경로도 정했다(백필은 `claude -p` + 속도 조절).
-1. (ocrserver) `/tasks`로 경로 이름 바꾸기(`/figures` 별칭 유지) + `review` kind + 워커 Claude 엔진(`claude -p`, 간격 조절) + `/tasks/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
+1. (ocrserver — **ocrserver - ocrserver 세션이 구현**, 사용자 12-15) `/tasks`로 경로 이름 바꾸기(`/figures` 별칭 유지) + `review` kind + 워커 Claude 엔진(`claude -p`, 간격 조절) + `/tasks/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
 2. (이 저장소) `review_ocr`로 서버 20편 미리보기(`apply=false`) → 사람이 TSV 확인 → 파일럿 판정과 비교.
 3. (서버) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령 → 배포(사용자 승인), 새 문서에 켜기.
 4. (서버) 백필 — 한도 안에서.
