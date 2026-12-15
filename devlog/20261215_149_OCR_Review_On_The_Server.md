@@ -45,3 +45,10 @@ paleoserver `~/pm-ocr-fix/review_preview/`: `preview.py`, `result.json`, `correc
 - 첫 새 문서 12829(23쪽)·12830(11쪽)이 OCR → 검토(약 1분, 약 40초) → Info·References·도판으로 넘어갔다.
 - 백필은 시작하지 않았다.
 - 볼 것: Opus 사용량(ocrserver 계정, 하루 상한 없음), 6시간을 넘겨 풀리는 문서 수, `review` 단계의 `failed`(검사 불통과).
+
+## wrapper 0.3.25 (`taxon_dict`) 응답 확인 (12-15)
+
+- ocrserver가 0.3.25를 배포했다(학명 사전 신호, 계약 사본은 `de635d4`). 서버 코드는 고치지 않아도 된다 — 자리마다 붙는 항목을 검사·되돌리기가 그대로 적용한다. 그 모양을 `tests/test_review_client.py`에 테스트로 넣었다(14개 통과).
+- 라이브 문서 12857–12860(버전 `j1/f2/…/scoda-20261215`) 4편이 검사를 통과하고, 되돌리기 계산도 오류 없이 된다(저장하지 않고 계산만). 12860(23쪽): 판정 41, 고침 8, **퍼뜨린 교정 4**(`Glorotalia`→`Globorotalia`, `Guembeltitra`→`Guembelitria`), `same_as`가 모두 판정한 항목을 가리킨다. 검토 시간 213초(12859는 20쪽 91초).
+- `same_as`는 `OcrReviewItem`에 담지 않는다(원본은 OCR JSON의 `review`). 그래서 이 표의 행 수와 로그의 candidates는 판정한 후보 + 퍼뜨린 자리다. 판정 수는 `review.counts`로 센다.
+- 열린 것(사용자 결정): 0.3.24(`f1`)로 끝난 28편을 백필에 넣을지. 넣으면 `taxon_dict` 후보만 새로 판정한다. wrapper 0.3.26은 바뀌지 않은 쪽·후보의 답을 다시 쓰므로 비용은 새 후보 몫뿐이다(ocrserver가 세는 49편에는 이 서버에 저장하지 않은 잡, 곧 미리보기 20편 등이 들어 있는 것으로 보인다).

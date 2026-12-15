@@ -38,6 +38,18 @@ def test_corrections_are_made_and_can_be_undone():
     assert rc.text_digest(rc.reverted(fixed)) == rc.text_digest(SENT) != rc.text_digest(fixed)
 
 
+def test_a_correction_spread_to_the_words_other_places_is_made_and_undone_at_each():
+    """wrapper 0.3.25, signal taxon_dict: judged once, one item per place; `same_as` points at the judged one."""
+    text = '<p>Liostrocus, then <i>Liostrocus</i>; Liostrocus.</p>'
+    sent = {'pages': [{'page': 0, 'markdown': text}]}
+    places = [i for i in range(len(text)) if text.startswith('Liostrocus', i)]
+    judged = item('Liostrocus', 'Liostracina', text=text, signal='taxon_dict', bbox=[1, 2, 3, 4], same_as=None)
+    items = [judged] + [{**judged, 'offset': at, 'bbox': None, 'same_as': 0} for at in places[1:]]
+    fixed = rc.corrected(sent, job(items, text=text, sent=sent))
+    assert fixed['pages'][0]['markdown'] == text.replace('Liostrocus', 'Liostracina')
+    assert rc.reverted(fixed) == sent
+
+
 def break_ocr(j):
     j['ocr']['pages'][1]['markdown'] = 'something else'
 
