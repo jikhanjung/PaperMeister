@@ -52,3 +52,12 @@ paleoserver `~/pm-ocr-fix/review_preview/`: `preview.py`, `result.json`, `correc
 - 라이브 문서 12857–12860(버전 `j1/f2/…/scoda-20261215`) 4편이 검사를 통과하고, 되돌리기 계산도 오류 없이 된다(저장하지 않고 계산만). 12860(23쪽): 판정 41, 고침 8, **퍼뜨린 교정 4**(`Glorotalia`→`Globorotalia`, `Guembeltitra`→`Guembelitria`), `same_as`가 모두 판정한 항목을 가리킨다. 검토 시간 213초(12859는 20쪽 91초).
 - `same_as`는 `OcrReviewItem`에 담지 않는다(원본은 OCR JSON의 `review`). 그래서 이 표의 행 수와 로그의 candidates는 판정한 후보 + 퍼뜨린 자리다. 판정 수는 `review.counts`로 센다.
 - 열린 것(사용자 결정): 0.3.24(`f1`)로 끝난 28편을 백필에 넣을지. 넣으면 `taxon_dict` 후보만 새로 판정한다. wrapper 0.3.26은 바뀌지 않은 쪽·후보의 답을 다시 쓰므로 비용은 새 후보 몫뿐이다(ocrserver가 세는 49편에는 이 서버에 저장하지 않은 잡, 곧 미리보기 20편 등이 들어 있는 것으로 보인다).
+
+## 백필 시작 (12-15 14:20, 사용자 승인)
+
+- **0.3.24로 끝난 28편도 다시 검토한다**(사용자). 배포된 코드는 검토가 있는 문서를 다시 보내지 않으므로 `review_revert` → `review_ocr --priority normal --execute`로 한 편씩 한다. 판정은 캐시에서 온다(첫 편 12831: 42개 중 35개 캐시, 고침 6, 도판은 붙든 본문 그대로).
+- **한 편씩 보낸다**(사용자 제안): 워커가 4편씩 미리 보내는 대신 호스트 스크립트 `server/deploy/host/review_backfill.sh`(설치 `/srv/pmserver/bin/`)가 한 편을 보내고 반영된 뒤 다음 편을 보낸다. 새 PDF의 검토는 전처럼 워커가 따로 보내고, wrapper는 새 문서를 먼저 처리한다. 1차 거르기 자리는 하나라서 새 PDF는 거르기 중인 한 편만 기다린다.
+  - 시작 `setsid nohup /srv/pmserver/bin/review_backfill.sh >> /data/pmserver/logs/review_backfill.log 2>&1 &`, **멈춤 `touch /srv/pmserver/review_backfill.stop`**(하던 편까지 마침), 재부팅하면 다시 시작해야 한다. 진행 위치는 DB(`review` StageRun)라 언제든 멈췄다 이어도 된다. 배포 중(`maintenance-deploy.flag`)에는 쉰다.
+  - 짧은 문서부터: 12,856편 427,001쪽 중 30쪽 이하 10,578편이 124,112쪽(29%), 100쪽 초과 722편이 220,235쪽(52%)이다. `MAX_PAGES`로 긴 문서를 뺄 수 있다.
+  - 세 번 실패한 문서는 `/srv/pmserver/review_backfill.skip`에 적고 넘어간다. wrapper가 꺼진 것은 실패로 세지 않는다.
+- 시작 전 DB 사본: 정시 백업 13:51, 배포 전 백업 12:36.
