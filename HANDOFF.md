@@ -145,6 +145,10 @@
        - OCR 캐시, passage, Zotero 사이블링 JSON을 고친다. Zotero 쪽은 `zotero_upload_ocr_json` 설정이 켜져 있어야 한다. 꺼져 있으면 "not pushed"로 끝난다.
        - 처음 돌리는 것이라 `--from-original`은 필요 없다.
        - 데스크톱 OCR은 서버 것과 다를 수 있으니 결과 수를 서버(3,408 / 3,953)와 비교한다. 많이 다르면 원인부터 본다.
+       - 데스크톱 DB를 읽기 전용으로 확인했다(12-15).
+         - 데스크톱에는 `6da83e8d`(2004판, paper 115, passage 551)만 있다. `75bf277f`(1998판)는 데스크톱 라이브러리에 없으므로 "no processed PDF with this hash"가 정상이다. 비교할 수는 3,408에 손 수정 4다.
+         - paper 115에는 processed 파일이 하나 더 있다(16963). OCR 사이블링 JSON이고 스크립트가 `.pdf`만 세므로 건너뛰지 않는다.
+         - `zotero_upload_ocr_json`은 켜져 있다.
     4. (나중, 선택) **다른 출판사 PDF로 넓힐지.**
        - 판별 기준을 정해야 한다: creator/producer, 쪽별 글자층 유무, 표본 대조로 본 글자층 품질.
        - 이 권에서 본 함정을 다른 PDF에서도 확인해야 한다: Mac Roman에 없는 악센트, U+FFFE가 하이픈 겸용인 것, 단 순서.
