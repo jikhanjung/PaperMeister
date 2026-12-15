@@ -36,3 +36,12 @@ paleoserver `~/pm-ocr-fix/review_preview/`: `preview.py`, `result.json`, `correc
 - 배포하고 새 문서에 켜기(사용자 승인). 켜면 OCR 대기분도 `normal`로 나가며 백필 간격을 받지 않는다.
 - 배포 뒤 148의 Treatise 두 편 도판 붙들기.
 - 백필(P03 순서 4), 데스크톱(순서 5).
+
+## 배포와 켜기 (12-15 12:38, 0.29.6)
+
+- 사용자 승인으로 0.29.6을 배포했다. 마이그레이션 뒤 검색 트리거 12개 그대로, `/healthz` ok.
+- Treatise 두 편(8766, 10809): dry run에서 바뀌는 쪽 0을 확인하고 `--execute` → 두 편 모두 도판이 교정 전 본문(`.pre-textlayer-20261215_003209`)에 묶였다.
+- `/srv/pmserver/.env.django`에 `PMSERVER_REVIEW=on`(앞의 것 `.env.django.bak-20261215-review`). **끄려면** 그 줄을 `off`로 바꾸고 `docker compose up -d` — 기다리던 문서는 OCR 그대로 바로 진행한다.
+- 첫 새 문서 12829(23쪽)·12830(11쪽)이 OCR → 검토(약 1분, 약 40초) → Info·References·도판으로 넘어갔다.
+- 백필은 시작하지 않았다.
+- 볼 것: Opus 사용량(ocrserver 계정, 하루 상한 없음), 6시간을 넘겨 풀리는 문서 수, `review` 단계의 `failed`(검사 불통과).
