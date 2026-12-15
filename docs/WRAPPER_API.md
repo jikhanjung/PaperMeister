@@ -319,7 +319,7 @@ for page in job["pages"]:
 
 ## OCR 검토 API (wrapper 0.3.24+, PaperMeister P03)
 
-> **사본 주의**: 이 절은 ocrserver 저장소 `docs/WRAPPER_API.md`의 같은 절을 옮긴 것이다(ocrserver `ff97afa`, wrapper 0.3.25 — 12-15 배포). 원본이 기준이며, ocrserver에서 바뀌면 다시 맞춘다. 이 저장소의 다른 절(0.2.x 시절 사본)은 낡았을 수 있다.
+> **사본 주의**: 이 절은 ocrserver 저장소 `docs/WRAPPER_API.md`의 같은 절을 옮긴 것이다(ocrserver `144e9dc`, wrapper 0.3.26 — 12-15 배포). 원본이 기준이며, ocrserver에서 바뀌면 다시 맞춘다. 이 저장소의 다른 절(0.2.x 시절 사본)은 낡았을 수 있다.
 
 OCR 결과에서 **같은 문서 안 다른 곳과 어긋나는 단어**(오인식 후보)를 찾아, PDF 이미지를 보고 판정해 고친다.
 판정 규칙은 전부 wrapper(`wrapper/review_rules.py`)에 있고, 호출자는 PDF 와 OCR JSON 을 보내고 결과 JSON 을 받는다.
@@ -459,6 +459,8 @@ OCR 결과에서 **같은 문서 안 다른 곳과 어긋나는 단어**(오인�
   **워커 수와 관계없이 전체에서** N초에 한 번만 시작한다. claim UPDATE 안에서 원자적으로 검사. `high`·`normal` 과
   Qwen 1차 거르기는 간격을 받지 않는다. 바꾸기: `POST /tasks/worker/limit {"backfill_interval_s": N}`.
 - 1차 거르기(screen)는 전체에서 한 번에 하나 — `/llm` 슬롯 2개 중 하나는 다른 클라이언트 몫.
+  `priority=backfill` 이면 학명 추출·1차 거르기 요청마다 뒤에 `backfill_screen_pause_s`(기본 1초)를 쉬어 남은 슬롯도
+  늘 차 있지 않게 한다(0.3.26). 백필 screen 이 도는 동안 들어온 `high`·`normal` 의 screen 은 그것이 끝날 때까지 기다린다.
 - Claude 사용량 한도·로그인 오류: 그 항목은 시도로 세지 않고 큐로 돌아가며 **Claude 만** 멈춘다(`claude_paused_reason`;
   도판 작업(codex)은 계속). 해제는 호스트에서 원인을 고친 뒤 `POST /tasks/worker/resume`.
 - 하루 상한: 아직 없음(P03 열린 것).
@@ -476,6 +478,8 @@ OCR 결과에서 **같은 문서 안 다른 곳과 어긋나는 단어**(오인�
 - 작업 파일: wrapper `REVIEW_DIR`(`/review` = 호스트 `/mnt/disk1/ocrserver/review`, 워커는 `/srv/ocrserver/review`)
   `/<job_id>/` 에 `input.json`·`screen.json`·`final-*.json`·`reread-*.json`·`review.json`·`output.json`. 라이브 DB 에는
   잡·항목 행과 판정 캐시(`review_verdicts`)만. 크롭·프롬프트는 워커 작업 폴더 `figure_ws/<file_hash>/review/<job_id>/`.
+- 학명 추출 답(0.3.26)은 워커 작업 폴더 `figure_ws/<file_hash>/review_taxa/<쪽 텍스트·프롬프트·TAXA_VERSION 해시>.json` 에
+  남겨 다시 쓴다 — 같은 문서를 다시 검토하면 텍스트가 바뀐 쪽만 Qwen 에 묻는다. 지우는 TTL 은 없다(쪽당 1 KB 안팎).
 
 ### 환경변수 (0.3.24 추가)
 
@@ -483,6 +487,7 @@ OCR 결과에서 **같은 문서 안 다른 곳과 어긋나는 단어**(오인�
 |---|---|---|
 | `REVIEW_DIR` | `/review` | 잡별 작업 파일 |
 | `REVIEW_TTL_DAYS` | `7` | 끝난 잡의 작업 파일 보관 (하루 한 번 정리). 판정 캐시는 지우지 않는다 |
+| `REVIEW_BACKFILL_SCREEN_PAUSE` | `1.0` | 백필 1차 거르기의 `/llm` 요청 사이 쉼(초, 0.3.26). `/tasks/worker/limit` 값이 우선 |
 | `REVIEW_BACKFILL_INTERVAL` | `60` | `backfill_interval_s` 의 기본값 (`/tasks/worker/limit` 로 바꾼 값이 우선, DB 에 남음) |
 | `REVIEW_MAX_UPLOAD_MB` | `512` | multipart 필드 하나의 상한 |
 

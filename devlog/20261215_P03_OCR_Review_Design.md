@@ -33,6 +33,13 @@ ocrserver가 구현·시험을 마쳤다(임시 wrapper + 수동 워커, 9쪽 �
 - `offset`은 `pages[].markdown` 안의 코드포인트 위치(Python `str` 인덱스).
 - **이 저장소 쪽에 미치는 것**: 서버 OCR 단계 이어 붙이기에서 `expired`·`cancelled`도 `failed`처럼 "검토 없이 진행"으로 다룬다(아래 서버 절). `deferred`는 `HOLD_HOURS` 규칙 그대로.
 
+## ocrserver 0.3.26: 백필 쉼, 학명 추출 재사용 (12-15, ocrserver `144e9dc`, devlog 071 — 배포됨)
+
+계약 모양과 `review_version`은 그대로다. 사본은 `docs/WRAPPER_API.md`(`144e9dc`과 같음).
+
+- **백필 1차 거르기의 쉼**: `priority=backfill` 문서는 학명 추출·1차 거르기의 Qwen 요청마다 뒤에 1초를 쉰다(`backfill_screen_pause_s`) — `/llm` 슬롯을 계속 붙잡지 않게. 백필 문서의 screen이 길어진다(8쪽 ~55초). screen은 전체에서 한 번에 1건이라 **큰 백필 문서를 screen하는 동안 들어온 새 문서(high)는 수 분 기다릴 수 있다** — 새 문서를 6시간 붙드는 한도 안이지만 백필을 돌릴 때 볼 것.
+- **학명 추출 답 재사용**: 쪽 텍스트 해시로 저장한다. 같은 문서를 다시 검토하면 텍스트가 바뀐 쪽만 Qwen에 묻고, 판정 캐시와 함께 바뀌지 않은 후보는 Opus도 부르지 않는다(8쪽 중 한 쪽만 바꿔 재제출: screen 1.7초, Opus 0회). 0.3.24로 끝난 49편을 다시 보낼 때도 이 덕을 본다.
+
 ## ocrserver 0.3.25: `taxon_dict` 신호 (12-15, ocrserver `ff97afa`, devlog 070 — 배포됨)
 
 후보 신호 넓히기(열린 것)의 첫 단계. 사본은 `docs/WRAPPER_API.md`(`ff97afa`과 같음).
