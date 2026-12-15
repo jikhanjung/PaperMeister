@@ -130,7 +130,7 @@
     - 판정 캐시는 **후보 단위** — 키 (pdf_sha256, page, old, cand, n, judge_version). OCR JSON 바이트와 무관하게 같은 후보는 한 번만 판정. 판정 버전과 거르개 버전을 나눔(ocrserver와 사용자).
     - 작업 시스템은 wrapper의 기존 `/figures` 작업 시스템에 `review` kind로 얹되, 경로 이름을 둘 다 포괄하는 **`/tasks/{kind}`**로(사용자 요청, 이름은 pm - ocrserver 제안·ocrserver 동의). 옛 `/figures/…`는 별칭으로 유지. 계약은 `POST /tasks/review`. 판정은 호스트 워커의 `claude -p`(컨테이너에 Claude 로그인 불필요).
     - 백필은 `claude -p` + **속도 조절**(사용자: 1분 또는 5분에 한 쪽). ocrserver가 백필 전용 전역 간격 `backfill_interval_s`를 둔다(워커별 `min_interval_s`는 kind 공통이라 못 씀). 단위는 ocrserver가 "호출 한 번(후보 ≤20)"으로 읽음 — 1분이면 ~한 달, **단위는 사용자 확인 전**.
-    - **1차 거르기는 Qwen4(`/llm` 비전), 온도 0 — 확정**(사용자, 테스트 뒤). 2차 파일럿 200건(정답 = Opus): 재현율 97%(Haiku 92%), `needs_opus` 포함 98%(Haiku 97%), Opus로 넘기는 몫 48%(Haiku 44%). 놓침은 `insectes` 하나. 온도 0.7은 91%/94%로 낮아 버림. 항목당 ~1.2초, Claude 비용 0. 결과 `r2/qwen_judged_t0.json`.
+    - **1차 거르기는 Qwen4(`/llm` 비전), 온도 0 — 확정**(사용자, 테스트 뒤). 2차 파일럿 200건(정답 = Opus): 재현율 97%(Haiku 92%), `needs_opus` 포함 98%(Haiku 97%), Opus로 넘기는 몫 48%(Haiku 44%). 놓침은 `insectes` 하나. 온도 0.7은 91%/94%로 낮아 버림. 판정 규칙에 **받아 적기 정리**(줄 끝 하이픈·공백·앞뒤 문장부호 제거, 보기와 같으면 받아 적은 쪽을 따름)를 넣어 Opus 몫 44.5%·재현율 97%로 Haiku와 같게(사용자 12-15). 항목당 ~1.2초, Claude 비용 0. 결과 `r2/qwen_judged_t0.json`.
   - 다음: 남은 열린 것(백필 문서의 도판 digest, `paleo` profile, References 재추출, 백필 속도 단위) → ocrserver 구현(`/tasks` 이름 바꾸기 + review kind + 워커 Claude 엔진 + `/tasks/review`) → 이 저장소 쪽. 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
 - **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
   - **지금 상태**
