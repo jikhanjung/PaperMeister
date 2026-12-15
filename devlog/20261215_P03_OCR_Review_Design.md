@@ -20,7 +20,7 @@
 
 ## ocrserver 계약 (12-15, wrapper 0.3.24 — ocrserver `95deff3`, 배포됨)
 
-- **12-15 배포**: wrapper·llmwrapper 0.3.24, `/tasks/*` 경로가 열렸다. 단 **호스트 워커 교체(sudo)가 아직**이라, 워커가 0.3.24로 바뀌기 전에 제출한 review 잡은 실패한다. 교체되면 ocrserver가 알린다. 이 저장소 사본(`docs/WRAPPER_API.md`)은 `95deff3`과 같다.
+- **12-15 배포**: wrapper·llmwrapper 0.3.24, `/tasks/*` 경로가 열렸다. 호스트 워커 10개도 0.3.24로 교체했고 **라이브에서 동작한다**(라이브 스모크: 9쪽 논문 `paleo`·`high`, 후보 4 → applied 2·kept 2, Opus $0.056, 1차 거르기부터 done까지 ~15초). 이 저장소 쪽 연결(순서 2~)을 시작할 수 있다. 이 저장소 사본(`docs/WRAPPER_API.md`)은 `95deff3`과 같다.
 
 ocrserver가 구현·시험을 마쳤다(임시 wrapper + 수동 워커, 9쪽 논문 `paleo`·`high`: 후보 4 → Qwen 5초 → Opus 한 묶음 7초 $0.057 → applied 2·kept 2, 공백만 바꾼 JSON 재제출은 4개 모두 캐시·$0). **계약은 이 저장소 `docs/WRAPPER_API.md`의 "OCR 검토 API" 절**(원본은 ocrserver 같은 파일)이고, 아래 본문과 다르면 계약이 이긴다. 본문과 달라지거나 늘어난 것:
 
