@@ -142,14 +142,21 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 ## 정한 것 (사용자, 12-15 오후)
 
 - **작업 시스템은 wrapper의 기존 `/figures` 작업 시스템을 쓰되, 경로 이름을 도판과 OCR 검토를 모두 포괄하는 것으로 바꾼다.**
-  - 제안(pm - ocrserver): **`/tasks/{kind}`**. kind는 `detect`·`link`·`panels`·`review`다.
+  - 이름: **`/tasks/{kind}`**(pm - ocrserver 제안, ocrserver 동의 — wrapper·nginx에 겹치는 경로 없음). kind는 `detect`·`link`·`panels`·`review`다.
+    - DB 표 이름(`figure_*`)과 워커 스크립트 이름은 내부라 바꾸지 않는다(마이그레이션 위험만 는다). 응답 모양도 같다.
     - 따라서 `/tasks/{kind}/{job_id}`, `…/cancel`·`…/resume`, `/tasks/worker/limit`·`/tasks/worker/resume`, `/tasks/workspace`, `/internal/tasks/…`(claim·heartbeat·release·result·worker/status·workspace), `/api/tasks`.
     - `/api/jobs`는 OCR 쪽이 이미 쓰고 있어 피했다. 모두 같은 틀(PDF 쪽 + OCR을 LLM이 보고 판정하는 항목 단위 작업)이라 `figures`·`review` 대신 일반 이름을 쓴다.
   - 옛 `/figures/…`는 **별칭으로 남긴다**. PaperMeister 서버·데스크톱(`figure_lane`, `figure_queue`, 서버 figs_stage)이 지금 그 경로를 부르기 때문이다. 이 저장소 쪽 호출을 옮긴 뒤에 걷을지 정한다.
   - 위 `POST /review`·`GET /review/{job_id}` 계약은 `POST /tasks/review`·`GET /tasks/review/{job_id}`가 된다(필드는 같다).
 - **비용 경로: 백필은 `claude -p`로 하고 속도를 조절한다**(1분 또는 5분에 한 쪽 같은 식). API Batches 비교는 하지 않는다.
-  - 속도는 워커 설정(`/tasks/worker/limit`의 간격)으로 둔다. 연구실 계정 사용량을 위키·조수 채팅과 나눠 쓰므로, 백필(`priority=backfill`)은 이 간격을 지키고, 새 문서(`high`·`normal`)는 앞선다.
-  - 규모 감(확인 전): 후보가 있는 쪽이 편당 ~10쪽이라면 백필은 ~12.5만 쪽이다. 1분에 한 쪽이면 ~87일, 5분에 한 쪽이면 ~1.2년이다. 처음엔 1분으로 시작해 계정 한도와 위키·채팅 사용을 보며 조절한다.
+  - **속도는 백필 전용 전역 간격으로 둔다**(ocrserver, 12-15). 워커 간격 설정만으로는 안 된다.
+    - 지금 `min_interval_s`는 **워커마다**의 호출 간격이다. 워커가 @1–@10 여러 개라 실제 속도는 워커 수 / 간격이다.
+    - 또 그 값은 **모든 kind 공통**이라, review 백필 때문에 60초로 바꾸면 도판 작업도 같이 느려진다.
+    - 그래서 ocrserver에 **`backfill_interval_s`**를 따로 둔다: 워커 수와 관계없이 전체에서 N초에 한 번만 backfill 항목을 claim한다. `max_workers`처럼 claim UPDATE 안에서 원자적으로 검사하고, `/tasks/worker/limit`로 바꾼다. `high`·`normal`은 이 간격을 받지 않고 앞선다.
+  - **단위는 쪽이 아니라 `claude -p` 호출 한 번(후보 최대 20건 묶음)**이다. 판정이 묶음 단위이기 때문이다. "1분에 한 쪽"은 "백필은 1분에 `claude -p` 호출 한 번"으로 읽는다(ocrserver). 쪽 단위로 묶음을 나누면 호출 수가 늘어 비용이 오른다.
+    - 편당 후보 ~25면 Haiku 2번 + Opus 1–2번 ≈ 편당 3–4분 → 하루 ~400편 → 12,576편 ≈ **한 달**(1분 간격). 5분 간격이면 ~5개월.
+    - Qwen4로 1차 거르기를 하게 되면 그 호출은 로컬이라 간격에서 빼고 Claude 호출만 센다.
+  - 처음엔 1분으로 시작해 계정 한도와 위키·채팅 사용을 보며 조절한다.
 
 ## ocrserver 쪽 검토 의견 (12-15, ocrserver - ocrserver 세션)
 
