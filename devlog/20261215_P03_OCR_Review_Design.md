@@ -130,36 +130,42 @@ wrapper 저장소가 가진다. 아래는 파일럿(paleoserver `~/pm-ocr-fix/re
 서버와 데스크톱은 판정 규칙을 모른다. 하는 일은 넷이다.
 
 1. **부르기**: `/tasks/review` 제출·확인(OCR과 같은 제출/수거), `profile=paleo`.
-2. **검사**: 돌려받은 `ocr`가 보낸 것과 쪽 수·`page` 번호가 같고, 바뀐 곳이 `review.items`의 `applied` 수와 맞는지(쪽마다 원문과 비교해 바뀐 단어 수 ≤ 그 쪽 `applied` 수 + 여유) 본다. 어긋나면 받지 않고 검토 없이 진행한다 — 계약이 어긋나도 본문이 망가지지 않게.
+2. **검사**(`papermeister/review_client.py`, 구현함): 보낸 본문에 `applied` 항목을 이쪽에서 직접 적용해 보고, 돌려받은 `ocr`의 모든 쪽이 그것과 **글자까지 같은지** 본다. 어긋나면 받지 않고 검토 없이 진행한다 — 계약이 어긋나도 본문이 망가지지 않게.
 3. **저장**: 옛 JSON을 `.pre-review-<ts>`로 백업하고 고친 JSON을 쓴다. 판정 기록은 JSON 최상위 `review`가 원본이다.
-4. **되돌리기**: 백업 JSON으로 되돌린다(1순위). 백업이 없으면 `review.items`의 `new_offset`·`new`·`old`로 바꿔 쓴다.
+4. **되돌리기**(구현함): `review.items`의 `new_offset`·`new`·`old`로 되돌린다 — 그 뒤의 다른 교정을 잃지 않는다. 검토 뒤 본문이 바뀌어 자리가 안 맞으면 거부하며, 그때는 백업 JSON이 있다.
 - 계약 쪽은 **모르는 필드를 무시**하고, 필요한 필드(`ocr.pages`, `review.review_version`, `review.items[].{page,old,new,status}`)가 없으면 검토 없이 진행한다.
 
 ## 서버 (pm - paleoserver 구현)
 
-### OCR 단계에 이어 붙이기
+### OCR과 Info 사이의 검토 단계 (구현함 — `pipeline/review_stage.py`, 배포 전·기본 꺼짐)
 
-- `ocr_stage.check()`가 OCR 결과를 받으면:
-  1. OCR JSON을 쓴다(잃지 않게). passage는 아직 만들지 않는다.
-  2. `/tasks/review`를 제출(`priority`: UPLOAD → `high`, 그 밖 `normal`; `profile=paleo`). `StageRun(OCR)`은 `submitted`로 두고 `data.phase='review'`, `external_id` = review job id.
-- 다음 패스에 review job을 확인:
-  - `done` → 위 "검사"를 통과하면 옛 JSON을 `<json>.pre-review-<ts>`로 백업, 고친 JSON 쓰기, `save_passages`(지금처럼 하류 단계를 넣는다), `OcrReviewItem` 저장. OCR `done`.
-  - `deferred` / wrapper 검토 불가 / `PMSERVER_REVIEW_HOLD_HOURS`(기본 6시간) 넘음 → **검토 없이** `save_passages`로 OCR `done`, `data.review='pending'`(나중 백필 대상). 파이프라인은 멈추지 않는다.
-  - `failed`·`cancelled`·`expired` → 검토 없이 진행, 오류는 `data.review_error`에(`expired`는 백필로 다시 제출하면 판정 캐시로 빨리 끝난다).
-- `PMSERVER_REVIEW=off`면 지금과 똑같다.
+처음엔 `StageRun(OCR)`을 `submitted`로 둔 채 그 안에서 검토를 기다리게 하려 했다. 구현하며 **검토를 `StageRun` 한 줄(`stage='review'`)로 나눴다**(사용자 동의 12-15). 판정이 ocrserver 몫인 것은 그대로고, 이 줄에는 진행 상태만 적는다. 이유:
+
+- 검토를 기다리는 문서가 OCR 자리(`PMSERVER_OCR_MAX_JOBS` 2)를 차지하지 않는다.
+- 백필 문서는 OCR이 이미 `done`이라 어차피 따로 적을 곳이 필요하다. 새 문서와 백필을 한 길로 다룬다.
+- OCR 실패와 검토 실패가 나뉘어 보인다.
+
+흐름:
+
+- OCR 결과가 오면 JSON을 쓰고 OCR 줄은 `done`, 문서의 `ocr_state`는 `running`으로 둔다. passage와 하류 단계는 아직 없다. 검토 줄을 `data.held_since`와 함께 넣는다.
+- 검토를 제출한다(UPLOAD → `high`, 그 밖 `normal`, 백필 → `backfill`; `profile=paleo`). 새 문서와 백필이 각각 `PMSERVER_REVIEW_MAX_JOBS`(4)건까지 나간다.
+- `done` → "검사"를 통과하면 백업(바뀐 곳이 있을 때)·고친 JSON·`save_passages`(하류 넣기)·`OcrReviewItem`.
+- `PMSERVER_REVIEW_HOLD_HOURS`(6시간)를 넘기거나 검토가 없이 끝나면 **OCR 그대로 진행**하고, 검토 줄은 백필 우선순위로 바뀌어 이어 간다. 나가 있던 job의 답도 그대로 쓴다. `failed`·`expired`는 1시간 뒤 다시(3번까지), `cancelled`·4xx·검사 불통과는 `failed`로 끝난다.
+- wrapper가 없으면 기다린다(시도로 세지 않음). 보낸 뒤 본문이 바뀌었으면 답을 버리고 다시 보낸다.
+- `PMSERVER_REVIEW=off`(기본)면 지금과 똑같다. 도중에 끄면 기다리던 문서는 바로 진행한다.
 
 ### 기록과 백필
 
 - `OcrReviewItem`(마이그레이션 1개): `document`, `review_version`, 그리고 API 항목의 필드들(`page`, `offset`, `bbox`, `old`, `cand`, `signal`, `italic`, `needs_opus`, `screen`, `screen_read`, `final`, `final_read`, `reread`, `new`, `status`), `created_at`. 목록·웹 표시·되돌리기용. JSON의 `review` 키가 원본이고 이 표는 그 거울이다.
-- `Document.ocr_review`(요약: 빈 값 / `pending` / 판 문자열).
+- 문서의 검토 상태는 검토 `StageRun`이 말한다: 없음 = 묻지 않음, `data.version` = 검토함, `data.reverted` = 되돌림. 처음 설계의 `Document.ocr_review` 열은 두지 않는다 — 겹치는 정보이고, SQLite에서 그 열을 더하면 Django가 표를 다시 만들어 제목·저자 검색 트리거가 사라진다(테스트가 잡음).
 - passage 재생성을 하류 넣기와 분리한 `rebuild_passages(doc, raw)` — 백필과 147 `fix_ocr_textlayer`가 같이 쓴다. **구현함**(148): 백업·도판 붙들기·쓰기까지 묶은 `ocr_stage.correct_text`를 부르면 된다.
-- `manage.py review_backfill --limit N [--execute]` — OCR이 끝났는데 검토 안 된 문서(`ocr_review` 빈 값·`pending`)를 `priority=backfill`로 제출하고, 받으면 백업·쓰기·`rebuild_passages`. 하류는:
-  - **References는 다시 뽑는다** — 검토로 바뀐 곳(`applied` ≥ 1)이 있을 때, References 단계에 `backfill` 우선순위로(Qwen을 쓰므로 천천히). 사람이 고친 참고문헌 연결은 지우지 않는다(지금 재추출 규칙 그대로).
+- `manage.py review_backfill --limit N [--execute]` — OCR이 끝났는데 검토 줄이 없는 문서를 `priority=backfill`로 제출하고, 받으면 백업·쓰기·`rebuild_passages`. 하류는:
+  - **References는 다시 뽑는다** — 검토로 바뀐 곳(`applied` ≥ 1)이 있을 때, References 단계에 `backfill` 우선순위로(Qwen을 쓰므로 천천히). 다시 뽑은 것이 비었거나 일부뿐이면 있던 목록을 그대로 둔다.
   - Info는 그대로.
   - **도판은 재검출·재분할 없이 캡션 글자만** 같은 교정(`applied`의 `old`→`new`, 정확히 한 번 나오는 곳만, LLM 재호출 없음)을 반영한다. 캡션에서 온 항목(엔트리)의 학명도 같은 규칙. 대상 필드는 구현 때 정한다.
   - **도판 재조립 막기**: `figs_stage`는 OCR 본문이 바뀐 문서가 다시 열리면 재조립한다(`enqueue(…, reopen=True)`). 백필 때 reopen하지 않는 것에 더해, 나중에 다른 이유로 열려도 재검출을 요청하지 않게 한다. **구현함**([148](./20261215_148_Corrected_Text_Keeps_The_Figures.md)): 도판 단계가 교정 전 본문(백업 JSON)을 계속 읽는다(`figs_stage.hold_text`). 가져온 문서 9,559편은 digest 기록이 없어 digest 유지만으로는 안 됐다. 백업을 지우면 안 된다. wrapper에 요청할 것은 없다.
 - `manage.py review_ocr --docs N,… [--execute]` — 한 문서를 동기로. 기본은 `apply=false`로 미리보기 TSV(`<data>/review_<doc>_<ts>.tsv`).
-- `manage.py review_revert --docs …` — 백업 JSON(없으면 `review.items`)으로 되돌리고 passage 재생성.
+- `manage.py review_revert --docs … [--execute]` — `review.items`로 되돌리고 passage 재생성, 캡션도 되돌리고 References는 다시 뽑는다.
 - 웹(나중): Metadata 탭 "OCR 교정 N" — 전/후, 판정, 항목 되돌리기.
 - 파일은 app 사용자로 쓴다(147의 500 사고).
 - wrapper가 부르는 옛 `/figures/…` 경로(`figure_lane`, `figure_queue`, `figs_stage`)는 별칭으로 계속 되므로 당장 옮길 필요는 없다. 옮기면 별칭을 걷을 수 있다.
