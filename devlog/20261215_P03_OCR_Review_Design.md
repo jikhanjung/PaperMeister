@@ -190,6 +190,8 @@ wrapper 저장소가 가진다. 아래는 파일럿(paleoserver `~/pm-ocr-fix/re
 
 ## 데스크톱 (pm - paleoserver 구현)
 
+**구현함(12-15, [150](./20261215_150_OCR_Review_On_The_Desktop.md), 이 세션 — 사용자 요청)** — 이름은 "OCR review"로 바꿨다(`papermeister/ocr_review.py`, `scripts/ocr_review.py`, 백업 `.pre-ocr-review-<ts>`). 아래 본문과 다른 점: 도판은 백업 본문에 붙들지 않고 **키를 새 본문으로 옮긴다**(캐시 JSON이 Zotero로 다른 기계에 가고 백업은 안 가서), 캡션은 **교정된 자리의 앞뒤 글자가 캡션에 있을 때만** 바꾸고 되돌리기는 바꾼 것을 기록(`ocr_review_figures`)해서 한다, References는 자동으로 다시 뽑지 않고 목록만 남긴다.
+
 - `ocr.py`의 wrapper 경로: OCR이 끝나면 `/tasks/review`를 부른다(`profile=paleo`, pref `ocr_review`, wrapper 백엔드에서 기본 켬). 고친 JSON(최상위 `review` 포함)을 캐시에 쓰고 passage를 만든다. 검토가 안 되면(꺼짐, deferred, 시간 초과) 지금처럼 OCR만으로 진행하고 나중 백필 대상.
 - 백필: `scripts/review_ocr.py --hashes … | --all [--execute]` — 캐시 JSON + PDF를 `/tasks/review`로, 받으면 백업(`.pre-review-<ts>`)·캐시·passage·Zotero 사이블링 JSON(147의 데스크톱 스크립트와 같은 길). 데스크톱은 따로 표를 두지 않고 JSON의 `review`를 읽는다. 도판·References 처리는 서버와 같은 원칙(도판 그대로·캡션만, References 재추출).
 - 서버와 데스크톱이 같은 PDF를 보내면 wrapper의 **후보 단위 판정 캐시**로 같은 후보는 **한 번만 판정**된다(비용도 한 번). OCR JSON의 바이트가 달라도 된다.
@@ -306,7 +308,7 @@ wrapper 저장소가 가진다. 아래는 파일럿(paleoserver `~/pm-ocr-fix/re
 3. (서버 — pm - paleoserver) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령, 백필 문서의 도판 재조립 막기·캡션 반영·References 재추출 → 배포(사용자 승인), 새 문서에 켜기.
    - 계약과 무관해 미리 할 수 있는 것: `rebuild_passages` 분리, 도판 재조립 막기.
 4. (서버 — pm - paleoserver) 백필 — 1분 간격으로 시작, 계정 사용량을 보며 조절.
-5. (데스크톱 — pm - paleoserver) `ocr.py` 연결 + `scripts/review_ocr.py` 백필.
+5. ~~(데스크톱 — pm - paleoserver) `ocr.py` 연결 + `scripts/review_ocr.py` 백필.~~ — 구현함(12-15, [150](./20261215_150_OCR_Review_On_The_Desktop.md), 프로세스 창·`process_paper_file` + `scripts/ocr_review.py`).
 
 ## 열린 것
 

@@ -94,6 +94,19 @@ class PreferencesDialog(QDialog):
         pod_form.addRow('URL:', self.ocr_pod_url_edit)
         layout.addLayout(pod_form)
 
+        # The OCR review runs on the wrapper (`/tasks/review`), so it is offered
+        # under it only (devlog P03, 150).
+        self.ocr_review_checkbox = QCheckBox('OCR review: have the OCR server re-read doubtful words after OCR')
+        self.ocr_review_checkbox.setToolTip(
+            'New OCR results wait for the OCR review before the paper is processed '
+            '(at most ocr_review_wait_minutes, 30 by default; then the paper goes on without it). '
+            'Older papers: scripts/ocr_review.py.'
+        )
+        review_row = QHBoxLayout()
+        review_row.setContentsMargins(self._INDENT, 0, 0, 0)
+        review_row.addWidget(self.ocr_review_checkbox)
+        layout.addLayout(review_row)
+
         self._ocr_group.buttonClicked.connect(self._on_ocr_backend_changed)
 
         layout.addStretch()
@@ -261,6 +274,7 @@ class PreferencesDialog(QDialog):
         self.runpod_endpoint_edit.setEnabled(is_runpod)
         self.runpod_api_key_edit.setEnabled(is_runpod)
         self.ocr_pod_url_edit.setEnabled(needs_url)
+        self.ocr_review_checkbox.setEnabled(self._ocr_wrapper_radio.isChecked())
 
     def _load_values(self):
         from ..preferences import get_pref
@@ -274,6 +288,7 @@ class PreferencesDialog(QDialog):
         self.runpod_endpoint_edit.setText(get_pref('runpod_endpoint_id', ''))
         self.runpod_api_key_edit.setText(get_pref('runpod_api_key', ''))
         self.ocr_pod_url_edit.setText(get_pref('ocr_pod_url', ''))
+        self.ocr_review_checkbox.setChecked(bool(get_pref('ocr_review', True)))
         self._on_ocr_backend_changed()
         biblio_backend = get_pref('biblio_backend', 'claude')
         if biblio_backend == 'qwen':
@@ -327,6 +342,7 @@ class PreferencesDialog(QDialog):
         set_pref('runpod_endpoint_id', self.runpod_endpoint_edit.text().strip())
         set_pref('runpod_api_key', self.runpod_api_key_edit.text().strip())
         set_pref('ocr_pod_url', self.ocr_pod_url_edit.text().strip())
+        set_pref('ocr_review', self.ocr_review_checkbox.isChecked())
         set_pref('biblio_backend', 'qwen' if self._biblio_qwen_radio.isChecked() else 'claude')
         set_pref('auto_biblio_extract', self.auto_biblio_checkbox.isChecked())
         set_pref('manual_biblio_extract', self.manual_biblio_checkbox.isChecked())

@@ -316,6 +316,30 @@ def _try_fetch_sibling_json(paper_file, status_callback=None):
     return raw_result
 
 
+def _review_new_ocr(paper_file, filepath, raw_result, status_callback=None):
+    """A fresh wrapper OCR result through the OCR review before it becomes the
+    paper's text (`ocr_review`, P03). Returns the reviewed result, written to the
+    cache, or `raw_result` itself when there is none — the paper goes on either way.
+    The process window does the same without blocking its queue."""
+    from . import ocr_review
+    from .ocr import is_wrapper_mode
+    if not (is_wrapper_mode() and ocr_review.enabled()):
+        return raw_result
+    if status_callback:
+        status_callback('OCR review…')
+    reviewed, note = ocr_review.review_new(filepath, raw_result, notify=status_callback)
+    if status_callback and note:
+        status_callback(note)
+    if reviewed is raw_result:
+        return raw_result
+    try:
+        if ocr_review.keep_new(paper_file, raw_result, reviewed):
+            return reviewed
+    except OSError as exc:
+        logger.warning('OCR review result not written for %s: %s', paper_file.hash[:12], exc)
+    return raw_result
+
+
 def _resolve_filepath(paper_file):
     """Return (filepath, is_temp) for a PaperFile.
 
@@ -443,6 +467,9 @@ def process_paper_file(paper_file, ocr_progress_callback=None, status_callback=N
             _reject_incomplete_ocr(paper_file, raw_result)
             _save_ocr_json(paper_file, raw_result)
             pages = [(r['page'], r['text']) for r in ocr_results]
+            reviewed = _review_new_ocr(paper_file, filepath, raw_result, status_callback)
+            if reviewed is not raw_result:
+                raw_result, pages = reviewed, _pages_from_raw(reviewed)
         except Exception:
             if is_temp and filepath:
                 _cleanup_temp(filepath)

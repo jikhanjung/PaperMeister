@@ -282,6 +282,7 @@ class ProcessWorker(QThread):
 
         last_share_check = time.time()
 
+        from .. import ocr_review
         from ..file_utils import has_non_pdf_extension
         from ..ingestion import hash_file
         from ..models import PaperFile
@@ -334,12 +335,83 @@ class ProcessWorker(QThread):
 
             return pf, filepath, False
 
-        def _finalize(pf, raw_result):
-            """Save OCR result and run the post-OCR pipeline (passages, FTS)."""
+        def _finalize(pf, raw_result=None):
+            """Save OCR result and run the post-OCR pipeline (passages, FTS).
+
+            Without `raw_result` the cache already holds it (an OCR review
+            wrote it, or the review went without and the OCR stands)."""
             # Use process_paper_file which handles cache check internally.
             # Since we already saved the OCR JSON, it will load from cache.
-            _save_ocr_json(pf, raw_result)
+            if raw_result is not None:
+                _save_ocr_json(pf, raw_result)
             process_paper_file(pf)
+
+        def _complete(job_info, raw_result, msg):
+            """Finalise one file and count it."""
+            nonlocal processed, failed
+            pf = job_info['pf']
+            try:
+                _finalize(pf, raw_result)
+                self.progress.emit(f'{job_info["prefix"]} {job_info["name"]} {msg}')
+                self.file_done.emit(job_info['pf_id'], 'processed')
+                processed += 1
+                self._note_ok()
+            except Exception as e:
+                self.progress.emit(f'{job_info["prefix"]} {job_info["name"]} FAILED: {e}')
+                pf.status = 'failed'
+                pf.save()
+                self.file_done.emit(job_info['pf_id'], 'failed')
+                failed += 1
+                self._note_fail()
+
+        # ── OCR review (P03) ─────────────────────────────────
+        # A finished OCR goes to the wrapper's OCR review before the file is
+        # `processed` — nothing downstream reads it until then. Its raw
+        # result is in the cache already, so a closed app loses nothing: the
+        # next run takes the cache as it is and the backfill reviews it. The
+        # OCR queue does not wait for reviews; they are polled alongside.
+        review_on = ocr_review.enabled()
+        review_wait = ocr_review.wait_seconds()
+        reviewing = []       # {**job_info, review_id, sent, deadline}
+        last_review_poll = 0.0
+
+        def _start_review(job_info, raw_result):
+            """True if the file now waits for its OCR review."""
+            try:
+                _save_ocr_json(job_info['pf'], raw_result)
+                review_id = ocr_review.start(job_info['filepath'], raw_result)
+            except Exception as e:
+                self.progress.emit(f'{job_info["prefix"]} {job_info["name"]} OCR review not started: {e}')
+                return False
+            reviewing.append({**job_info, 'review_id': review_id, 'sent': raw_result,
+                              'deadline': time.monotonic() + review_wait})
+            self.progress.emit(f'{job_info["prefix"]} {job_info["name"]} OCR done → OCR review…')
+            return True
+
+        def _poll_reviews(give_up=False):
+            """Land the reviews that are back; let go of the ones out of time."""
+            for info in list(reviewing):
+                if give_up:
+                    state, fixed, note = 'ended', None, 'cancelled here'
+                else:
+                    try:
+                        state, fixed, note = ocr_review.outcome(info['review_id'], info['sent'])
+                    except Exception as e:
+                        state, fixed, note = 'waiting', None, f'wrapper not answering: {e}'
+                    if state == 'waiting' and time.monotonic() < info['deadline']:
+                        continue
+                reviewing.remove(info)
+                if state == 'done':
+                    try:
+                        if ocr_review.keep_new(info['pf'], info['sent'], fixed):
+                            _complete(info, None, f'done, OCR review: {note}')
+                            continue
+                        note = 'the cache changed meanwhile'
+                    except Exception as e:
+                        note = f'not written: {e}'
+                elif state == 'waiting':
+                    note = f'not back in {review_wait / 60:.0f} min ({note})'
+                _complete(info, None, f'done without OCR review ({note})')
 
         # ── State tracking ───────────────────────────────────
         # Each in-flight job: {job_id, pf_id, pf, total_pages, name}
@@ -409,7 +481,7 @@ class ProcessWorker(QThread):
                 in_flight.append({
                     'job_id': job_id, 'pf_id': pf_id, 'pf': pf,
                     'total_pages': tp or 1, 'done_pages': 0,
-                    'name': name, 'prefix': prefix,
+                    'name': name, 'prefix': prefix, 'filepath': filepath,
                 })
                 if in_progress:
                     # Server matched a still-running job for this hash — we'll
@@ -484,7 +556,7 @@ class ProcessWorker(QThread):
             # Exit condition: nothing in flight AND no more to submit.
             # enqueue() may have appended after the queue drained, so we
             # check len(self.paper_file_ids) here rather than a captured total.
-            if not in_flight:
+            if not in_flight and not reviewing:
                 if submit_idx >= len(self.paper_file_ids):
                     break
                 # New IDs arrived; try to seed again before sleeping.
@@ -500,6 +572,10 @@ class ProcessWorker(QThread):
                     continue
 
             time.sleep(5)
+
+            if reviewing and time.monotonic() - last_review_poll >= ocr_review.POLL_SECONDS:
+                last_review_poll = time.monotonic()
+                _poll_reviews()
 
             # Poll all in-flight jobs. Completions are only *noted* here —
             # collecting and saving them is local work the server does not
@@ -569,7 +645,6 @@ class ProcessWorker(QThread):
             # Now the local half: collect each finished job and save it.
             for job_info, job, tp in finished:
                 pf = job_info['pf']
-                prefix = job_info['prefix']
                 try:
                     raw_pages, total_pages = wrapper_collect(job)
                     from datetime import datetime
@@ -580,18 +655,21 @@ class ProcessWorker(QThread):
                         'done_pages': len(raw_pages),
                         'pages': sorted(raw_pages.values(), key=lambda p: p['page']),
                     }
-                    _finalize(pf, raw_result)
-                    self.progress.emit(f'{prefix} {job_info["name"]} done ({tp} pages)')
-                    self.file_done.emit(job_info['pf_id'], 'processed')
-                    processed += 1
-                    self._note_ok()
                 except Exception as e:
-                    self.progress.emit(f'{prefix} {job_info["name"]} FAILED: {e}')
+                    self.progress.emit(f'{job_info["prefix"]} {job_info["name"]} FAILED: {e}')
                     pf.status = 'failed'
                     pf.save()
                     self.file_done.emit(job_info['pf_id'], 'failed')
                     failed += 1
                     self._note_fail()
+                    continue
+                if review_on and _start_review({**job_info, 'total_pages': tp}, raw_result):
+                    continue
+                _complete(job_info, raw_result, f'done ({tp} pages)')
+
+        # Cancelled with reviews still out: their OCR is in the cache, so the
+        # files go on with it now rather than stay pending.
+        _poll_reviews(give_up=True)
 
         return processed, failed
 

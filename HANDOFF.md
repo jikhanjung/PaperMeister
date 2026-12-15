@@ -135,6 +135,13 @@
   - **이 저장소 쪽 준비(12-15, [148](./devlog/20261215_148_Corrected_Text_Keeps_The_Figures.md)) — 0.29.6 배포**: `ocr_stage.rebuild_passages`·`correct_text`(백업 → 도판 붙들기 → 쓰기 → passage, 하류 없음), `figs_stage.hold_text`(고친 문서의 도판 단계는 교정 전 백업 본문을 계속 읽음 — **`.pre-*` 백업을 지우지 말 것**). Treatise 두 편의 도판도 붙들었다.
   - **서버 검토 단계 구현 + 라이브 미리보기 20편(12-15, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md))** — **0.29.6 배포, 새 문서에 켬**(12-15 12:38, `/srv/pmserver/.env.django`의 `PMSERVER_REVIEW=on`; 끄려면 `off` + `docker compose up -d`). 20편에서 138건 교정, 검사 20/20, 확인한 38건 중 틀린 것 0(6건 확인 못 함). 다만 후보로 안 잡히는 오독이 많이 남는다. Treatise 두 편 도판 묶음(148)도 끝. 다음: 하루쯤 Opus 사용량 보기 → 백필(승인, `review_backfill --limit N`) → 데스크톱(P03 순서 5) → 후보 신호 넓히기.
   - **wrapper 0.3.26**(12-15, 계약 사본 `7a6d481`): 학명 사전 신호 `taxon_dict`와 퍼뜨린 교정(0.3.25)을 라이브 문서 12860에서 검사 통과 확인(149 끝 절) — 서버 코드·배포 변경 없음. 백필을 켜면 큰 백필 문서의 screen 동안 새 문서 검토가 수 분 밀릴 수 있으니 **새 문서의 검토 대기 시간을 볼 것**. **백필 시작(12-15 14:20, 사용자 승인)**: `/srv/pmserver/bin/review_backfill.sh`가 옛 문서를 짧은 것부터 한 편씩 보낸다(새 PDF는 워커가 따로). 로그 `/data/pmserver/logs/review_backfill.log`, 멈춤 `touch /srv/pmserver/review_backfill.stop`, 재부팅 뒤에는 다시 시작할 것. 0.3.24로 끝난 28편도 되돌린 뒤 다시 검토한다(149).
+  - **데스크톱 OCR review 구현(12-15, [150](./devlog/20261215_150_OCR_Review_On_The_Desktop.md), P03 순서 5)** — 이름을 "OCR review"로 명시(사용자 12-15):
+    - 새 OCR은 처리 전에 검토한다(프로세스 창은 큐를 막지 않고 따로 폴링, CLI는 동기). pref `ocr_review`(기본 켬, Preferences → OCR → Wrapper API)·`ocr_review_wait_minutes`(30)이고, 넘기면 OCR 그대로 진행한다.
+    - 옛 것은 `scripts/ocr_review.py`가 작은 것부터 한 편씩 backfill로 보낸다. `figure_queue.lock`을 잡고, 멈춤은 `<data>/ocr_review.stop`, `--preview`·`--revert`가 있다.
+    - 도판은 서버와 달리 **키를 새 본문으로 옮긴다**. 캡션은 교정된 자리의 앞뒤 글자가 캡션에 있을 때만 바꾸고, 바꾼 것을 `ocr_review_figures`에 기록해 되돌린다.
+    - 라이브 확인: 스크래치에 복사한 paper 6980에서 80자리 교정, 도판 9개 옮김, due 0 유지, 캡션 2개, 되돌리기 완전. Opus $0.45.
+    - **사용자가 할 일**: 앱 재시작(새 OCR부터 적용) → `python scripts/ocr_review.py` dry run → `--limit 20 --execute`로 확인 → `--execute`.
+    - **서버에 알릴 것**: `correct_captions`의 "캡션에 한 번 나오는 단어" 규칙과 단어를 뒤집는 되돌리기는 다른 자리의 교정을 캡션에 옮길 수 있다(150 끝 절).
   - (wrapper는 12-15 배포 끝, 0.3.24) 맡은 곳: ocrserver 구현(**ocrserver - ocrserver 세션이 맡음**, 사용자 12-15)(`/tasks` 이름 바꾸기 + review kind + 워커 Claude 엔진 + `/tasks/review`) → 이 저장소 쪽(서버·데스크톱, P03 순서 2~5)은 **pm - paleoserver 세션이 구현**(사용자 12-15). 구현 기준은 P03 본문(12-15에 현재 결정대로 다시 씀, `3994d2c`). 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
 - **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
   - **지금 상태**
