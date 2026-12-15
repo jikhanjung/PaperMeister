@@ -18,6 +18,19 @@
 - **백필로 고친 문서**: 도판은 그대로(재검출·재분할 없음, 캡션 글자만 같은 교정 반영), References는 다시 뽑는다(바뀐 곳이 있을 때).
 - **구현 담당**: wrapper 쪽은 ocrserver - ocrserver 세션, 이 저장소 쪽(서버·데스크톱)은 pm - paleoserver 세션(사용자 12-15).
 
+## ocrserver 계약 (12-15, wrapper 0.3.24 개발 트리 — commit·배포 전)
+
+ocrserver가 구현·시험을 마쳤다(임시 wrapper + 수동 워커, 9쪽 논문 `paleo`·`high`: 후보 4 → Qwen 5초 → Opus 한 묶음 7초 $0.057 → applied 2·kept 2, 공백만 바꾼 JSON 재제출은 4개 모두 캐시·$0). **계약은 이 저장소 `docs/WRAPPER_API.md`의 "OCR 검토 API" 절**(원본은 ocrserver 같은 파일)이고, 아래 본문과 다르면 계약이 이긴다. 본문과 달라지거나 늘어난 것:
+
+- POST 응답: `{job_id, status: queued|deferred, review_version}`. 같은 PDF·같은 쪽 텍스트·같은 `review_version`으로 끝난 잡이 있으면 `{status: done, reused: true}`.
+- `deferred`는 **Claude 엔진 정지(한도·로그인) 때만**이다. 잡은 큐에 받아 둔다. 백필 간격은 deferred 사유가 아니다.
+- `review_version` 모양: `j1/f1/default@1` 또는 `j1/f1/default@1+paleo@1`(판정 버전/거르개 버전/profile id). 모르는 `profile`은 400.
+- GET status에 `cancelled`, `expired`(작업 파일 TTL 7일 지남 — 다시 제출하면 캐시로 빨리 끝남)가 더 있다. 진행 중엔 `progress`만, `review`·`ocr`는 `done`일 때만.
+- 항목에 `n`(1부터), `A`/`B`(보인 순서), `label`(`ocr|cand|NEITHER|NOT_VISIBLE|null`), `cached`가 더 있다. `counts`에 `cached`·`stale`.
+- 1차 거르기에서 끝난 항목은 `final: null`, `status: kept`. 적용은 Opus 판정만.
+- `offset`은 `pages[].markdown` 안의 코드포인트 위치(Python `str` 인덱스).
+- **이 저장소 쪽에 미치는 것**: 서버 OCR 단계 이어 붙이기에서 `expired`·`cancelled`도 `failed`처럼 "검토 없이 진행"으로 다룬다(아래 서버 절). `deferred`는 `HOLD_HOURS` 규칙 그대로.
+
 ## 왜 OCR 쪽인가
 
 - **한 벌의 구현을 서버와 데스크톱이 같이 쓴다.** 둘 다 wrapper로 OCR을 받는다(`papermeister/ocr.py`의 `wrapper` 백엔드). 서버 교정을 데스크톱으로 받는 길(서버→데스크톱은 지금 없음)이 필요 없다.
@@ -130,7 +143,7 @@ wrapper 저장소가 가진다. 아래는 파일럿(paleoserver `~/pm-ocr-fix/re
 - 다음 패스에 review job을 확인:
   - `done` → 위 "검사"를 통과하면 옛 JSON을 `<json>.pre-review-<ts>`로 백업, 고친 JSON 쓰기, `save_passages`(지금처럼 하류 단계를 넣는다), `OcrReviewItem` 저장. OCR `done`.
   - `deferred` / wrapper 검토 불가 / `PMSERVER_REVIEW_HOLD_HOURS`(기본 6시간) 넘음 → **검토 없이** `save_passages`로 OCR `done`, `data.review='pending'`(나중 백필 대상). 파이프라인은 멈추지 않는다.
-  - `failed` → 검토 없이 진행, 오류는 `data.review_error`에.
+  - `failed`·`cancelled`·`expired` → 검토 없이 진행, 오류는 `data.review_error`에(`expired`는 백필로 다시 제출하면 판정 캐시로 빨리 끝난다).
 - `PMSERVER_REVIEW=off`면 지금과 똑같다.
 
 ### 기록과 백필
