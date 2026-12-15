@@ -229,6 +229,7 @@ ocrserver 제안 순서(12-15)를 앞에 둔다.
 1. (ocrserver — **ocrserver - ocrserver 세션이 구현**, 사용자 12-15) `/tasks`로 경로 이름 바꾸기(`/figures` 별칭 유지) + `review` kind + 워커 Claude 엔진(`claude -p`, 간격 조절) + `/tasks/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
 2. (이 저장소) `review_ocr`로 서버 20편 미리보기(`apply=false`) → 사람이 TSV 확인 → 파일럿 판정과 비교.
 3. (서버) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령 → 배포(사용자 승인), 새 문서에 켜기.
+   - **백필 문서의 도판 재조립 막기**(pm - paleoserver 검토, 12-15): `figs_stage`는 OCR 본문이 바뀐 문서가 다시 열리면 재조립한다(`enqueue(…, reopen=True)`). 백필 때 reopen하지 않는 것에 더해, 나중에 다른 이유로 열려도 **옛 `ocr_digest`를 유지해 재검출을 요청하지 않게** 한다. 캡션 글자 반영은 이와 별개로 한다. wrapper에 요청할 것은 없다.
 4. (서버) 백필 — 한도 안에서.
 5. (데스크톱) `ocr.py` 연결 + `scripts/review_ocr.py` 백필.
 
