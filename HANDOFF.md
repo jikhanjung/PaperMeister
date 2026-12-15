@@ -140,15 +140,11 @@
        - 목록은 `papermeister/textlayer_manual.json`(0.29.5, `apply_manual`)이다. 서버에는 0.29.5 배포 전이라 같은 편집을 앱 사용자로 일회성 적용했다(JSON 백업 `.pre-edit-20261215_010232`, passage 551개 재생성).
        - 확인: 지금 서버 본문에 manual 목록을 대면 4개 모두 "already made"이고, 원본 OCR부터 `fix_raw` + `apply_manual`을 돌린 결과가 지금 본문과 **쪽 단위로 같다**. 그래서 0.29.5 배포 뒤 `fix_ocr_textlayer --execute`를 다시 돌릴 필요는 없다(돌려도 바뀌는 쪽 0).
        - p.470은 글자층대로 저자명도 `HUPÉ`로 바꿨다. manual 목록 항목도 그에 맞췄다.
-    3. **kopridesktop**: `git pull`한 뒤 실행한다.
-       - `python scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`로 dry run을 돌리고 목록 `<data>/logs/textlayer_*.tsv`를 본다. 그다음 `--execute`.
-       - OCR 캐시, passage, Zotero 사이블링 JSON을 고친다. Zotero 쪽은 `zotero_upload_ocr_json` 설정이 켜져 있어야 한다. 꺼져 있으면 "not pushed"로 끝난다.
-       - 처음 돌리는 것이라 `--from-original`은 필요 없다.
-       - 데스크톱 OCR은 서버 것과 다를 수 있으니 결과 수를 서버(3,408 / 3,953)와 비교한다. 많이 다르면 원인부터 본다.
-       - 데스크톱 DB를 읽기 전용으로 확인했다(12-15).
-         - 데스크톱에는 `6da83e8d`(2004판, paper 115, passage 551)만 있다. `75bf277f`(1998판)는 데스크톱 라이브러리에 없으므로 "no processed PDF with this hash"가 정상이다. 비교할 수는 3,408에 손 수정 4다.
-         - paper 115에는 processed 파일이 하나 더 있다(16963). OCR 사이블링 JSON이고 스크립트가 `.pdf`만 세므로 건너뛰지 않는다.
-         - `zotero_upload_ocr_json`은 켜져 있다.
+    3. ~~kopridesktop~~ — **완료**(12-15 10:10, 사용자 실행).
+       - 데스크톱에는 `6da83e8d`(2004판, paper 115)만 있다. `75bf277f`(1998판)는 데스크톱 라이브러리에 없다.
+       - dry run과 `--execute` 모두 **3,412단어 = 서버 3,408 + 손 수정 4**로, 서버와 같다. 원본 OCR 기준 481쪽이 바뀌었다.
+       - 쓴 것: OCR 캐시(옛것 `.pre-textlayer-20261215_101044`), passage 551개, Zotero 사이블링 JSON("updated"). 목록은 `<data>/logs/textlayer_6da83e8d_20261215_101044.tsv`.
+       - 확인(읽기 전용): passage에 `REDLICHIINA` 52, `Yinitidae HUPÉ`·`Redlichinidae ZHANG` 각 1, `Yinittedae`·`RedlichinidaeZHANG` 0, FTS `cranidium` 108 passage. 조각 교체는 없다.
     4. (나중, 선택) **다른 출판사 PDF로 넓힐지.**
        - 판별 기준을 정해야 한다: creator/producer, 쪽별 글자층 유무, 표본 대조로 본 글자층 품질.
        - 이 권에서 본 함정을 다른 PDF에서도 확인해야 한다: Mac Roman에 없는 악센트, U+FFFE가 하이픈 겸용인 것, 단 순서.

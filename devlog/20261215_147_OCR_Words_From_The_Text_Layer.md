@@ -189,3 +189,20 @@ HANDOFF의 Treatise 항목에 순서대로 적었다.
   - 배포 직후 `fix_ocr_textlayer --docs 8766 --execute`를 app 사용자로 돌렸다. 4개 모두 `manual: already made`, 바뀌는 쪽 0이라 아무것도 쓰지 않았다.
   - 0.29.5 이미지의 manual 목록은 p.470 항목이 좁은 옛것(`Yinittedae` → `Yinitidae`)이다. 지금 서버 본문에는 영향이 없다.
   - 다만 그 이미지로 `--from-original`을 다시 돌리면 저자명이 `Hupé`로 남는다. 넓힌 항목은 다음 서버 배포 때 들어간다.
+
+## 데스크톱 반영 (12-15 10:10)
+
+- 사용자가 kopridesktop에서 `scripts/fix_ocr_textlayer.py --hashes 6da83e8d,75bf277f`로 dry run을 돌린 뒤 `--execute`를 실행했다.
+- 데스크톱 라이브러리에는 2004판(`6da83e8d`, paper 115)만 있다. 1998판 `75bf277f`는 "no processed PDF with this hash"로 끝났다.
+- 결과는 **3,412단어**(철자 3,055, 악센트 295, 띄어쓰기 28, 손 수정 4 등)다. 서버 8766의 3,408 + 4와 같다. 원본 OCR 기준 481쪽이 바뀌었다. 데스크톱 OCR이 서버가 가져간 것과 같은 원본이기 때문이다.
+- 쓴 것은 셋이다.
+  - OCR 캐시. 옛것은 `.pre-textlayer-20261215_101044`다.
+  - passage 551개.
+  - Zotero 사이블링 JSON("updated").
+  - 목록은 `<data>/logs/textlayer_6da83e8d_20261215_101044.tsv`다.
+- paper 115에는 processed 파일이 하나 더 있다(16963). 사이블링 JSON이고 스크립트가 `.pdf`만 세므로 건너뛰지 않았다.
+- 읽기 전용으로 확인한 것:
+  - 554쪽 중 481쪽이 옛 JSON과 다르고, 키 구조는 같다.
+  - passage에 `REDLICHIINA` 52, `Yinitidae HUPÉ` 1, `Redlichinidae ZHANG` 1이 있다. `Yinittedae`·`RedlichinidaeZHANG`은 0이다.
+  - FTS `cranidium` 108 passage, `doubleure` 3(글자층 기준에서 거부된 곳).
+  - 목록에 조각 교체(`ment`, `lami`, `crani` 등)는 없다.
