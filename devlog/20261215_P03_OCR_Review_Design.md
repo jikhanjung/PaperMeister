@@ -139,6 +139,18 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 - 지금 OCR 속도(밀린 6,364편, ~18편/시간 ≈ 430편/일)를 새 문서로 다 따라가려면 하루 ~$120. 한도 안에서는 `HOLD_HOURS` 넘은 문서가 검토 없이 지나가 백필로 간다. OCR 대기열이 비면(약 15일 뒤) 새 문서는 한도 안에 든다.
 - 20건 묶음이면 `claude -p`의 호출당 고정 프롬프트 몫이 줄어 실제 비용은 더 낮을 것 — 첫 운영 뒤 다시 잰다.
 
+## 정한 것 (사용자, 12-15 오후)
+
+- **작업 시스템은 wrapper의 기존 `/figures` 작업 시스템을 쓰되, 경로 이름을 도판과 OCR 검토를 모두 포괄하는 것으로 바꾼다.**
+  - 제안(pm - ocrserver): **`/tasks/{kind}`**. kind는 `detect`·`link`·`panels`·`review`다.
+    - 따라서 `/tasks/{kind}/{job_id}`, `…/cancel`·`…/resume`, `/tasks/worker/limit`·`/tasks/worker/resume`, `/tasks/workspace`, `/internal/tasks/…`(claim·heartbeat·release·result·worker/status·workspace), `/api/tasks`.
+    - `/api/jobs`는 OCR 쪽이 이미 쓰고 있어 피했다. 모두 같은 틀(PDF 쪽 + OCR을 LLM이 보고 판정하는 항목 단위 작업)이라 `figures`·`review` 대신 일반 이름을 쓴다.
+  - 옛 `/figures/…`는 **별칭으로 남긴다**. PaperMeister 서버·데스크톱(`figure_lane`, `figure_queue`, 서버 figs_stage)이 지금 그 경로를 부르기 때문이다. 이 저장소 쪽 호출을 옮긴 뒤에 걷을지 정한다.
+  - 위 `POST /review`·`GET /review/{job_id}` 계약은 `POST /tasks/review`·`GET /tasks/review/{job_id}`가 된다(필드는 같다).
+- **비용 경로: 백필은 `claude -p`로 하고 속도를 조절한다**(1분 또는 5분에 한 쪽 같은 식). API Batches 비교는 하지 않는다.
+  - 속도는 워커 설정(`/tasks/worker/limit`의 간격)으로 둔다. 연구실 계정 사용량을 위키·조수 채팅과 나눠 쓰므로, 백필(`priority=backfill`)은 이 간격을 지키고, 새 문서(`high`·`normal`)는 앞선다.
+  - 규모 감(확인 전): 후보가 있는 쪽이 편당 ~10쪽이라면 백필은 ~12.5만 쪽이다. 1분에 한 쪽이면 ~87일, 5분에 한 쪽이면 ~1.2년이다. 처음엔 1분으로 시작해 계정 한도와 위키·채팅 사용을 보며 조절한다.
+
 ## ocrserver 쪽 검토 의견 (12-15, ocrserver - ocrserver 세션)
 
 방향(검토는 OCR 쪽, 계약만 공유, 백업·되돌리기, `apply=false` 미리보기, 계약이 어긋나면 검토 없이 진행)은 동의. 판정 캐시(위 "판정 캐시" 항목)는 반영했다. 아래는 **제안이며 결정 대기**다.
@@ -165,8 +177,8 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 ocrserver 제안 순서(12-15)를 앞에 둔다.
 
 - 먼저 ① (paleoserver) **Qwen4로 2차 파일럿 200건 재판정** → Haiku와 재현율 비교.
-- 먼저 ② **1차 거르기 엔진(Qwen4 / Haiku)과 비용 경로(`claude -p` / API Batches) 결정.**
-1. (ocrserver) `/figures`의 `review` kind + 워커 Claude 엔진 + `/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
+- 먼저 ② **1차 거르기 엔진(Qwen4 / Haiku) 결정.** 비용 경로는 정했다(백필은 `claude -p` + 속도 조절).
+1. (ocrserver) `/tasks`로 경로 이름 바꾸기(`/figures` 별칭 유지) + `review` kind + 워커 Claude 엔진(`claude -p`, 간격 조절) + `/tasks/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
 2. (이 저장소) `review_ocr`로 서버 20편 미리보기(`apply=false`) → 사람이 TSV 확인 → 파일럿 판정과 비교.
 3. (서버) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령 → 배포(사용자 승인), 새 문서에 켜기.
 4. (서버) 백필 — 한도 안에서.
@@ -178,4 +190,5 @@ ocrserver 제안 순서(12-15)를 앞에 둔다.
 - 백필로 고친 문서의 References를 다시 뽑을지.
 - ocrserver의 Claude 로그인 준비(사용자가 `claude setup-token`).
 - 후보 신호 넓히기(학명 사전 — trilobase/SCODA + 라이브러리에서 확인된 이름; 쪽 이상 징후 → 재-OCR). `signal` 필드로 넓힌다.
-- (ocrserver 의견) 구현 위치(`/figures` review kind), 1차 거르기 엔진(Qwen4), 비용 경로(API Batches), 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절.
+- (ocrserver 의견) 1차 거르기 엔진(Qwen4), 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절. 구현 위치(`/tasks` review kind)와 비용 경로(`claude -p` + 속도 조절)는 12-15 정했다.
+- `/tasks` 이름 확정과 옛 `/figures` 별칭을 언제 걷을지.
