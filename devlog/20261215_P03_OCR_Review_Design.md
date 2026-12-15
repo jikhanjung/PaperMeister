@@ -157,6 +157,10 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
     - 편당 후보 ~25면 Haiku 2번 + Opus 1–2번 ≈ 편당 3–4분 → 하루 ~400편 → 12,576편 ≈ **한 달**(1분 간격). 5분 간격이면 ~5개월.
     - Qwen4로 1차 거르기를 하게 되면 그 호출은 로컬이라 간격에서 빼고 Claude 호출만 센다.
   - 처음엔 1분으로 시작해 계정 한도와 위키·채팅 사용을 보며 조절한다.
+  - 단위("1분에 쪽 하나" vs "1분에 호출 하나")는 사용자 확인 전이다. 위는 ocrserver의 해석이다.
+- **1차 거르기는 Haiku 대신 로컬 Qwen4(`/llm`, 비전)로 한다 — 단, 테스트를 먼저 한다**(사용자, 12-15).
+  - 테스트: 2차 파일럿 200건을 같은 크롭으로 Qwen4에 돌려, Opus 최종 판정을 정답으로 재현율·Opus로 넘기는 몫을 Haiku와 비교한다. 스크립트 `~/pm-ocr-fix/review_pilot/r2/qwen_screen.py`(paleoserver, 표준 라이브러리만), 결과 `r2/qwen_judged.json`. 항목당 요청 하나(크롭 첨부), thinking 끔, non-thinking 샘플링, 동시 1건.
+  - 결과가 Haiku와 비슷하면 Qwen4로 확정한다. Qwen4 호출은 로컬이라 백필 간격에서 빼고 Claude(Opus) 호출만 센다. Opus 최종 판정은 그대로.
 
 ## ocrserver 쪽 검토 의견 (12-15, ocrserver - ocrserver 세션)
 
@@ -166,7 +170,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
    - `/figures`에는 이미 다음이 있다: `file_hash`+`ocr_digest` 작업 폴더(PDF·OCR), bbox 크롭(panels), 항목 상태(queued/processing/done/failed/budget_exhausted/cancelled), resume·cancel, 호스트 워커의 로그인 만료·한도 시 paused, `/figures/worker/limit`(동시 수·간격), `/status` 대시보드.
    - 워커(`scripts/figures_worker.py`)가 `codex exec` 대신 `claude -p`를 고르게 한다. 호스트에 Claude Code가 이미 로그인돼 있어 **wrapper 컨테이너에 Node·Claude CLI·`CLAUDE_CODE_OAUTH_TOKEN`을 넣을 필요가 없다**(위 "Claude 로그인" 항목이 바뀜).
    - `POST /review`·`GET /review/{id}` 계약은 그대로 두고, 그 안에서 이 작업 시스템에 얹는 얇은 입구로 구현한다.
-2. **1차 거르기를 로컬 Qwen4 비전으로 먼저 시험.**
+2. **1차 거르기를 로컬 Qwen4 비전으로 먼저 시험.** → 사용자가 Qwen4로 하기로 했다(테스트 뒤 확정, 위 "정한 것").
    - `/llm`의 Qwen4-35B-A3B가 12-09부터 이미지 입력(OpenAI `image_url`, data URL)을 받는다. GPU 1에서 대부분 놀고 있어 비용·한도가 없다.
    - 2차 파일럿 200건(`r2/judged.json`, Opus 판정을 정답으로)을 같은 크롭으로 Qwen4에 돌려 재현율을 Haiku(~92%)와 비교한다. paleoserver에서 `/llm`으로 부른다.
      설정: thinking 끄기 `chat_template_kwargs.enable_thinking=false`, 샘플링 temperature 0.7·top_p 0.8·top_k 20·min_p 0·presence_penalty 1.5. 요청당 128K 토큰, 동시 2건, 시간 초과 1,800초.
@@ -183,8 +187,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 
 ocrserver 제안 순서(12-15)를 앞에 둔다.
 
-- 먼저 ① (paleoserver) **Qwen4로 2차 파일럿 200건 재판정** → Haiku와 재현율 비교.
-- 먼저 ② **1차 거르기 엔진(Qwen4 / Haiku) 결정.** 비용 경로는 정했다(백필은 `claude -p` + 속도 조절).
+- 먼저 (paleoserver) **Qwen4로 2차 파일럿 200건 재판정**(12-15 진행 중) → Haiku와 재현율 비교 → 비슷하면 1차 거르기 Qwen4 확정. 비용 경로는 정했다(백필은 `claude -p` + 속도 조절).
 1. (ocrserver) `/tasks`로 경로 이름 바꾸기(`/figures` 별칭 유지) + `review` kind + 워커 Claude 엔진(`claude -p`, 간격 조절) + `/tasks/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
 2. (이 저장소) `review_ocr`로 서버 20편 미리보기(`apply=false`) → 사람이 TSV 확인 → 파일럿 판정과 비교.
 3. (서버) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령 → 배포(사용자 승인), 새 문서에 켜기.
@@ -197,5 +200,6 @@ ocrserver 제안 순서(12-15)를 앞에 둔다.
 - 백필로 고친 문서의 References를 다시 뽑을지.
 - ocrserver의 Claude 로그인 준비(사용자가 `claude setup-token`).
 - 후보 신호 넓히기(학명 사전 — trilobase/SCODA + 라이브러리에서 확인된 이름; 쪽 이상 징후 → 재-OCR). `signal` 필드로 넓힌다.
-- (ocrserver 의견) 1차 거르기 엔진(Qwen4), 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절. 구현 위치(`/tasks` review kind)와 비용 경로(`claude -p` + 속도 조절)는 12-15 정했다.
+- (ocrserver 의견) 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절. 구현 위치(`/tasks` review kind), 비용 경로(`claude -p` + 속도 조절), 1차 거르기(Qwen4, 테스트 뒤 확정)는 12-15 정했다.
+- 백필 속도의 단위(쪽 / `claude -p` 호출).
 - `/tasks` 이름 확정과 옛 `/figures` 별칭을 언제 걷을지.

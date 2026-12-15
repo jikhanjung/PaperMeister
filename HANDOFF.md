@@ -126,7 +126,12 @@
   - 판정 파일럿 200건(사용자 승인, `claude -p`): Haiku·Sonnet 197/200 일치, 눈으로 본 57건 중 판정 오류 1(잘라낸 그림에 단어 없음). 실제 OCR 오류 ~16%. Haiku로 충분($0.11/200).
   - 2차(새 150편, 사용자 제안 구성 **규칙 → Haiku 거르기 → Opus 최종 + 쪽 전체 다시 읽기**): 거르개 뒤 후보의 32%가 실제 오류, Haiku·Opus가 갈린 7건 모두 Opus가 맞음(Haiku는 원문 오식 `plerual`까지 고치려 함), Haiku 거르기 재현율 ~92%, Opus 다시 읽기로 안 보임 0.
   - 결정(12-15): 학명·대문자 단어는 Haiku가 "OCR 맞음"이라 해도 Opus로(재현율 ~97%, Opus 몫 ~49%). **검토는 OCR 쪽에 둔다**(사용자). 설계 [P03](./devlog/20261215_P03_OCR_Review_Design.md): wrapper `POST /review`(PDF + OCR JSON → 고친 JSON + 판정 항목, 비동기·멱등·한도·deferred), 판정 규칙은 **wrapper가 전부 가진다**(공용 모듈 없음 — 사용자 12-15, 두 프로젝트가 나누는 것은 API 계약과 `review_version`뿐; 이 저장소는 부르기·돌려받은 JSON 검사·백업·되돌리기만), 서버는 OCR 결과 뒤 `/review`를 이어 불러 끝나면 OCR done(6시간 넘거나 deferred면 검토 없이 진행 → 백필), 기록 `OcrReviewItem` + JSON 최상위 `review`, 데스크톱은 wrapper 경로에서 같이 부름.
-  - 다음: P03 열린 것(하루 한도, 백필 후 References 재추출, ocrserver Claude 로그인) → 순서 1(wrapper `/review`, P03 "판정 규칙" 절이 명세)은 pm - ocrserver 세션(사용자가 전달), 그 뒤 이 저장소 쪽. 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
+  - **12-15 추가 결정**(P03 "정한 것" 두 절):
+    - 판정 캐시는 **후보 단위** — 키 (pdf_sha256, page, old, cand, n, judge_version). OCR JSON 바이트와 무관하게 같은 후보는 한 번만 판정. 판정 버전과 거르개 버전을 나눔(ocrserver와 사용자).
+    - 작업 시스템은 wrapper의 기존 `/figures` 작업 시스템에 `review` kind로 얹되, 경로 이름을 둘 다 포괄하는 **`/tasks/{kind}`**로(사용자 요청, 이름은 pm - ocrserver 제안·ocrserver 동의). 옛 `/figures/…`는 별칭으로 유지. 계약은 `POST /tasks/review`. 판정은 호스트 워커의 `claude -p`(컨테이너에 Claude 로그인 불필요).
+    - 백필은 `claude -p` + **속도 조절**(사용자: 1분 또는 5분에 한 쪽). ocrserver가 백필 전용 전역 간격 `backfill_interval_s`를 둔다(워커별 `min_interval_s`는 kind 공통이라 못 씀). 단위는 ocrserver가 "호출 한 번(후보 ≤20)"으로 읽음 — 1분이면 ~한 달, **단위는 사용자 확인 전**.
+    - **1차 거르기는 Qwen4**(`/llm` 비전, 비용 0) — 테스트 뒤 확정(사용자). 2차 파일럿 200건 재판정이 진행 중(`r2/qwen_screen.py` → `qwen_judged.json`).
+  - 다음: Qwen4 결과로 1차 거르기 확정 → 남은 열린 것(백필 문서의 도판 digest, `paleo` profile, References 재추출, 백필 속도 단위) → ocrserver 구현(`/tasks` 이름 바꾸기 + review kind + 워커 Claude 엔진 + `/tasks/review`) → 이 저장소 쪽. 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
 - **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
   - **지금 상태**
     - 서버 doc 8766(`6da83e8d…`, 2004판)과 doc 10809(`75bf277f…`, 1998판)는 같은 권의 다른 PDF다. 각자 자기 글자층과 대조했다.
