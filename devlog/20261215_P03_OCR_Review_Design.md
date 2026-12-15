@@ -122,7 +122,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 - `OcrReviewItem`(마이그레이션 1개): `document`, `review_version`, 그리고 API 항목의 필드들(`page`, `offset`, `bbox`, `old`, `cand`, `signal`, `italic`, `needs_opus`, `screen`, `screen_read`, `final`, `final_read`, `reread`, `new`, `status`), `created_at`. 목록·웹 표시·되돌리기용. JSON의 `review` 키가 원본이고 이 표는 그 거울이다.
 - `Document.ocr_review`(요약: 빈 값 / `pending` / 판 문자열).
 - passage 재생성을 하류 넣기와 분리한 `rebuild_passages(doc, raw)` — 백필과 147 `fix_ocr_textlayer`가 같이 쓴다.
-- `manage.py review_backfill --limit N [--execute]` — OCR이 끝났는데 검토 안 된 문서(`ocr_review` 빈 값·`pending`)를 `priority=backfill`로 제출하고, 받으면 백업·쓰기·`rebuild_passages`(하류 재실행 없음).
+- `manage.py review_backfill --limit N [--execute]` — OCR이 끝났는데 검토 안 된 문서(`ocr_review` 빈 값·`pending`)를 `priority=backfill`로 제출하고, 받으면 백업·쓰기·`rebuild_passages`. 하류 중 **References는 다시 뽑고**(바뀐 곳이 있을 때, `backfill` 우선순위), Info는 그대로, **도판은 재검출·재분할 없이 캡션 글자만** 같은 교정을 반영한다(12-15 저녁 결정).
 - `manage.py review_ocr --docs N,… [--execute]` — 한 문서를 동기로. 기본은 `apply=false`로 미리보기 TSV(`<data>/review_<doc>_<ts>.tsv`).
 - `manage.py review_revert --docs …` — 백업 JSON(없으면 `review.items`)으로 되돌리고 passage 재생성.
 - 웹(나중): Metadata 탭 "OCR 교정 N" — 전/후, 판정, 항목 되돌리기.
@@ -159,7 +159,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
     - 편당 후보 ~25면 Haiku 2번 + Opus 1–2번 ≈ 편당 3–4분 → 하루 ~400편 → 12,576편 ≈ **한 달**(1분 간격). 5분 간격이면 ~5개월.
     - Qwen4로 1차 거르기를 하게 되면 그 호출은 로컬이라 간격에서 빼고 Claude 호출만 센다.
   - 처음엔 1분으로 시작해 계정 한도와 위키·채팅 사용을 보며 조절한다.
-  - 단위("1분에 쪽 하나" vs "1분에 호출 하나")는 사용자 확인 전이다. 위는 ocrserver의 해석이다.
+  - 단위는 **`claude -p` 호출 한 번**으로 확정(사용자, 12-15 저녁).
 - **1차 거르기는 Haiku 대신 로컬 Qwen4(`/llm`, 비전), 온도 0으로 한다 — 확정**(사용자, 12-15, 아래 테스트 뒤).
   - 테스트: 2차 파일럿 200건을 같은 크롭으로 Qwen4에 돌렸다. 정답은 Opus 최종 판정(실제 오류 64건)이다.
     - 스크립트 `~/pm-ocr-fix/review_pilot/r2/qwen_screen.py`(paleoserver, 표준 라이브러리만). 항목당 요청 하나(크롭 첨부, ⟦ ⟧ 문맥, A/B 무작위 — Haiku 거르기와 같은 프롬프트), thinking 끔, `response_format: json_object`, `max_tokens` 200, top_p 0.8·top_k 20·min_p 0·presence_penalty 1.5, 동시 1건.
@@ -179,6 +179,20 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
     - 한계: 정답이 Opus 판정이고 실제 오류가 64건뿐이다.
   - Qwen4 호출은 로컬이라 백필 간격에서 빼고 Claude(Opus) 호출만 센다. Opus 최종 판정은 그대로다.
   - 응답의 `models.screen`은 Qwen4 모델 이름이 된다. 1차 거르기 설정(모델·온도·프롬프트)은 `judge_version`에 든다.
+
+## 정한 것 (사용자, 12-15 저녁)
+
+- **백필 속도의 단위는 `claude -p` 호출 한 번이다**(후보 최대 20건 묶음). 1분 간격으로 시작한다.
+- **백필로 고친 문서의 도판은 그대로 둔다.** 검출·패널 분할 결과는 다시 만들지 않는다. **캡션은 고칠 것이 있으면 고친다.**
+  - OCR을 고치면 `ocr_digest`가 바뀌어 wrapper 도판 작업 폴더·캐시 키와 안 맞게 된다. 백필 문서는 도판 결과를 옛 digest에 묶어 둔 채 다시 묻지 않는다(재검출·재분할 없음).
+  - 캡션: 검토로 `applied`된 교정 중 도판 캡션 글자에 해당하는 것을 저장된 캡션 글에도 같은 `old`→`new`로 반영한다(LLM 재호출 없음, 정확히 한 번 나오는 곳만). 캡션에서 온 항목(엔트리)의 학명도 같은 규칙. 구체적인 대상 필드는 구현 때 정한다.
+- **고생물학 전용 규칙은 `profile`로 분리한다**(`paleo`). 기본 규칙은 일반 문서에도 쓸 수 있게 한다.
+  - `paleo`에 드는 것: 학명 어미로 `needs_opus`를 거는 규칙, 학명 사전 신호(나중). 대문자·`<i>` 규칙은 기본이다.
+  - **나중에 `paleo`를 세분할 수 있게** 만든다(예: 분류군·언어별). profile은 이름 문자열 하나가 아니라 확장 가능한 값으로 두고, `judge_version`·판정 캐시 키에 profile이 들게 한다.
+  - PaperMeister는 `profile=paleo`로 부른다.
+- **백필로 고친 문서는 References를 다시 뽑는다.** 새로 OCR하는 문서는 검토를 거친 뒤 References로 가므로 해당 없다.
+  - 대상은 검토로 바뀐 곳(`applied` ≥ 1)이 있는 문서다.
+  - 다시 뽑는 일도 `/llm`(Qwen)을 쓰므로, 백필과 같이 천천히 돈다(서버 References 단계에 `backfill` 우선순위로 넣는다). 사람이 고친 참고문헌 연결이 있으면 지우지 않는다(지금 재추출 규칙 그대로).
 
 ## ocrserver 쪽 검토 의견 (12-15, ocrserver - ocrserver 세션)
 
@@ -221,9 +235,8 @@ ocrserver 제안 순서(12-15)를 앞에 둔다.
 ## 열린 것
 
 - 하루 비용 한도(연구실 계정 사용량을 위키·조수 채팅과 나눠 씀).
-- 백필로 고친 문서의 References를 다시 뽑을지.
 - ocrserver의 Claude 로그인 준비(사용자가 `claude setup-token`).
 - 후보 신호 넓히기(학명 사전 — trilobase/SCODA + 라이브러리에서 확인된 이름; 쪽 이상 징후 → 재-OCR). `signal` 필드로 넓힌다.
-- (ocrserver 의견) 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절. 구현 위치(`/tasks` review kind), 비용 경로(`claude -p` + 속도 조절), 1차 거르기(Qwen4 온도 0, 테스트로 확정)는 12-15 정했다.
-- 백필 속도의 단위(쪽 / `claude -p` 호출).
+- 12-15에 정한 것: 구현 위치(`/tasks` review kind), 비용 경로(`claude -p` + 속도 조절, 단위는 호출 한 번), 1차 거르기(Qwen4 온도 0), 백필 문서의 도판(그대로, 캡션만), `paleo` profile 분리(세분 가능하게), 백필 문서의 References 재추출.
+- 캡션 반영의 대상 필드(서버 `Figure` 캡션·엔트리, 데스크톱 `Figure`) — 구현 때.
 - `/tasks` 이름 확정과 옛 `/figures` 별칭을 언제 걷을지.
