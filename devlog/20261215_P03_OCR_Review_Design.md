@@ -18,7 +18,9 @@
 - **백필로 고친 문서**: 도판은 그대로(재검출·재분할 없음, 캡션 글자만 같은 교정 반영), References는 다시 뽑는다(바뀐 곳이 있을 때).
 - **구현 담당**: wrapper 쪽은 ocrserver - ocrserver 세션, 이 저장소 쪽(서버·데스크톱)은 pm - paleoserver 세션(사용자 12-15).
 
-## ocrserver 계약 (12-15, wrapper 0.3.24 개발 트리 — commit·배포 전)
+## ocrserver 계약 (12-15, wrapper 0.3.24 — ocrserver `95deff3`, 배포됨)
+
+- **12-15 배포**: wrapper·llmwrapper 0.3.24, `/tasks/*` 경로가 열렸다. 단 **호스트 워커 교체(sudo)가 아직**이라, 워커가 0.3.24로 바뀌기 전에 제출한 review 잡은 실패한다. 교체되면 ocrserver가 알린다. 이 저장소 사본(`docs/WRAPPER_API.md`)은 `95deff3`과 같다.
 
 ocrserver가 구현·시험을 마쳤다(임시 wrapper + 수동 워커, 9쪽 논문 `paleo`·`high`: 후보 4 → Qwen 5초 → Opus 한 묶음 7초 $0.057 → applied 2·kept 2, 공백만 바꾼 JSON 재제출은 4개 모두 캐시·$0). **계약은 이 저장소 `docs/WRAPPER_API.md`의 "OCR 검토 API" 절**(원본은 ocrserver 같은 파일)이고, 아래 본문과 다르면 계약이 이긴다. 본문과 달라지거나 늘어난 것:
 

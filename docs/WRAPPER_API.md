@@ -319,7 +319,7 @@ for page in job["pages"]:
 
 ## OCR 검토 API (wrapper 0.3.24+, PaperMeister P03)
 
-> **사본 주의**: 이 절은 ocrserver 저장소 `docs/WRAPPER_API.md`의 같은 절을 옮긴 것이다(12-15, ocrserver **개발 트리 기준 — commit·배포 전**, wrapper 0.3.24). 원본이 기준이며, ocrserver가 commit·배포하면 다시 맞춘다. 이 저장소의 다른 절(0.2.x 시절 사본)은 낡았을 수 있다.
+> **사본 주의**: 이 절은 ocrserver 저장소 `docs/WRAPPER_API.md`의 같은 절을 옮긴 것이다(ocrserver `95deff3`, wrapper 0.3.24 — 12-15 배포, 그 commit과 글자 단위로 같음을 확인). 원본이 기준이며, ocrserver에서 바뀌면 다시 맞춘다. 이 저장소의 다른 절(0.2.x 시절 사본)은 낡았을 수 있다.
 
 OCR 결과에서 **같은 문서 안 다른 곳과 어긋나는 단어**(오인식 후보)를 찾아, PDF 이미지를 보고 판정해 고친다.
 판정 규칙은 전부 wrapper(`wrapper/review_rules.py`)에 있고, 호출자는 PDF 와 OCR JSON 을 보내고 결과 JSON 을 받는다.
