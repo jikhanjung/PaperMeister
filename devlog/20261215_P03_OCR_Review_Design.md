@@ -33,6 +33,17 @@ ocrserver가 구현·시험을 마쳤다(임시 wrapper + 수동 워커, 9쪽 �
 - `offset`은 `pages[].markdown` 안의 코드포인트 위치(Python `str` 인덱스).
 - **이 저장소 쪽에 미치는 것**: 서버 OCR 단계 이어 붙이기에서 `expired`·`cancelled`도 `failed`처럼 "검토 없이 진행"으로 다룬다(아래 서버 절). `deferred`는 `HOLD_HOURS` 규칙 그대로.
 
+## ocrserver 0.3.25: `taxon_dict` 신호 (12-15, ocrserver `ff97afa`, devlog 070 — 배포됨)
+
+후보 신호 넓히기(열린 것)의 첫 단계. 사본은 `docs/WRAPPER_API.md`(`ff97afa`과 같음).
+
+- **신호**: `paleo`에서 Qwen4가 쪽마다 학명으로 쓰인 단어를 뽑아 SCODA 스냅샷(11개 패키지, 29,431개 이름)과 대조한다. 스냅샷에 없는데 닮은(유사도 ≥0.75, 길이 차 ≤3) 이름이 있으면 후보(`cand` = 스냅샷 이름). `needs_opus`는 "스냅샷 이름이 같은 문서에 나옴 또는 유사도 ≥0.92".
+- **파일럿**(서버 검토 20편, 후보 348개를 모두 Opus로): 고침 132 / 유지 214 / 못 읽음 2, API 환산 $4.26. 고침 중 ~57개는 SCODA 이름이 아니라 Opus가 받아 적은 철자(`Mosaursus`→Mosasaurus, `Cladopora`→Cladocera) — SCODA에 없는 이름도 바로잡힌다. Qwen4가 "OCR 맞음"이라 한 195개 중 Opus가 고친 것 7개(2개는 강제 규칙으로 Opus에 감). 라우팅 뒤 Opus 몫 179개, API 환산 편당 ~$0.09.
+- **계약 변경**: `review_version` = `j1/f2/default@1+paleo@1/scoda-20261215`(판정 캐시 키는 그대로라 이미 판정한 후보는 다시 판정하지 않음). 항목 `signal`에 `taxon_dict`. **같은 단어의 다른 자리에 교정을 퍼뜨린다** — 자리마다 항목이 붙고(`same_as` = 판정한 항목의 `items` 위치, `bbox` null, 판정 필드·`status: applied`는 원 항목과 같음, 자리마다 `offset`·`new_offset`). `counts`는 판정한 후보 기준이고 `counts.propagated`가 새로 생긴다.
+- **이 저장소와 맞는지**: `review_client`의 검사·되돌리기는 `applied` 항목을 자리마다 `offset`/`new_offset`으로 적용하므로 퍼뜨린 항목도 그대로 통과한다(모르는 `same_as`는 무시). `OcrReviewItem.review_version`(64자)에 새 값(38자)이 들어간다. `same_as`를 표에 담을지는 서버 쪽에서 정한다.
+- **운영**: `paleo`는 1차 거르기 단계가 길어진다(쪽마다 학명 추출, 17쪽 논문 ~190초). 0.3.24로 끝난 문서(서버 49편)는 버전이 달라 다시 보내면 새 잡이 되고, `consistency` 후보는 캐시에서, `taxon_dict` 후보만 새로 판정한다.
+- **남는 것**: SCODA에 없는 이름(`Beaughterops`→Bearriverops)과 학명으로 안 뽑히는 단어(`kentren`, `latissus`)는 아직 못 잡는다 — 라이브러리에서 확인된 이름 목록이 다음 후보.
+
 ## 왜 OCR 쪽인가
 
 - **한 벌의 구현을 서버와 데스크톱이 같이 쓴다.** 둘 다 wrapper로 OCR을 받는다(`papermeister/ocr.py`의 `wrapper` 백엔드). 서버 교정을 데스크톱으로 받는 길(서버→데스크톱은 지금 없음)이 필요 없다.
