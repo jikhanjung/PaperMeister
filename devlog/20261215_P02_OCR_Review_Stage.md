@@ -69,3 +69,38 @@ Treatise Part O 오독(147)을 계기로, OCR(Chandra2) 다음에 **검토** 단
 ## 파일럿 산출물 (저장소 밖)
 
 - 스크립트·결과: paleo-server `~/pm-ocr-fix/review_pilot/` — `ocr_survey.py`, `selfcons.py`, `crops.py`, `judge.py`, `pilot_haiku.json`, `pilot_sonnet.json`, `pilot/`(잘라낸 그림, 확인 시트). 논문 본문 발췌가 들어 있어 저장소에 넣지 않는다.
+
+## 2차 파일럿 — Haiku 거르기 → Opus 판정 → Opus 다시 읽기 (12-15)
+
+사용자 제안(12-15): **규칙 + Haiku로 전체 후보를 뽑고, 최종 판단은 Opus가 내리며, Opus는 미심쩍으면 다시 한 번 읽는다.** 그 구성으로 돌렸다.
+
+- 표본: 1차와 겹치지 않는 **새 150편**. 후보 6,970건 → 어형 거르개(접미사, -ise/-ize, -our/-or, ae/e, 대소문자만 다른 것)가 3,269건(47%)을 걸러 **3,701건(편당 ~25)**. 무작위 200건(옛 마크다운 OCR 1건은 bbox가 없어 건너뜀).
+- 자르기: 블록이 1,100px 이하면 블록 전체(147건), 높으면 ±450px 띠. 긴 변 1,568px로 줄임. 다시 읽기용으로 쪽 전체 그림도 만들어 둠.
+- 판정 (모두 `claude -p`, 10건씩, 4병렬):
+  1. Haiku: A / B / NEITHER(받아 적기) / NOT_VISIBLE.
+  2. Opus(최종): A / B / NEITHER / **REREAD** — "틀린 교정이 없는 것보다 나쁘다, 확실하지 않으면 REREAD".
+  3. REREAD면 Opus에게 **쪽 전체**를 보여 다시 묻는다(5건씩): A / B / NEITHER / NOT_VISIBLE.
+  - 받아 적기가 OCR·후보 어느 쪽과도 닮지 않으면(유사도 <0.6) 안 보임으로 친다.
+  - 이번엔 거르기의 놓침을 재려고 **Opus가 200건 모두**를 봤다.
+
+| | OCR 맞음 | 후보 맞음 | 둘 다 아님 | 안 보임 | 비용 |
+|---|---|---|---|---|---|
+| Haiku | 125 | 42 | 13 | 20 | $0.13 |
+| Opus 최종(다시 읽기 포함) | 136 | 44 | 20 | **0** | $4.25 + $1.09 |
+
+- Opus는 23건에서 REREAD를 냈고, 쪽 전체를 보고 모두 결론냈다(OCR 17, 후보 3, 둘 다 아님 3). `Punctatype→Punctatrypa`, `Vernueil→Verneuil`, `Megalenteris→Megalanteris`처럼 받아 적기가 학명으로 맞다.
+- **거르개 뒤 후보의 32%가 실제 OCR 오류**(64/200). 1차(거르개 없음)는 16%.
+- **Haiku와 Opus가 갈린 7건을 모두 눈으로 봤다 — 7건 모두 Opus가 맞다.**
+  - Haiku가 "OCR 맞음"이라 했지만 오류인 것 5건: `Cyrtiniinae`(인쇄 Cyrtininae), `archaeabacteria`, `lamellosse`, `ILLAENICAIE`, `CRICKMAX`(인쇄 CRICKMAY). → **Haiku 거르기의 재현율 ~92%(59/64)**.
+  - Haiku가 "후보가 맞음"이라 했지만 인쇄가 OCR과 같은 것 2건: `nomenklature`(독일어 원문), `plerual`(**원문 오식**). Opus는 둘 다 OCR 유지. → Haiku만으로 고치면 원문 오식까지 "바로잡는다".
+- 그 밖에 눈으로 본 36건(둘 다 NEITHER 13, 둘 다 후보 10, 둘 다 OCR 10, 나머지)도 판정이 맞았다. 다시 읽기 결과 일부는 쪽 전체를 보지 않아 확인 못 했다(학명으로는 그럴듯함).
+- 자르기는 여전히 약하다: 블록 전체를 보내도 Treatise 색인·참고문헌처럼 **여러 단에 걸친 큰 블록**은 줄이면 글자가 작아져 Haiku가 20건(10%)을 못 읽었다. Opus 다시 읽기가 이를 메운다.
+
+### 2차에서 정한 것 / 남은 판단
+
+- 구성: **규칙(어형 거르개) → Haiku 거르기 → Opus 최종(+다시 읽기)**. Opus는 Haiku가 "OCR 맞음"이 아닌 것(이번엔 75/200 = 38%)만 본다.
+- Haiku 거르기는 실제 오류의 ~8%를 놓친다. 받아들일지, 아니면 Haiku가 "OCR 맞음"이라 한 것 중 일부(예: 학명·대문자 단어)도 Opus로 보낼지는 정할 일.
+- 규모(이번 수치로): 편당 후보 ~25 → 12,576편이면 ~31만 건. Haiku 전체 ~$200, Opus는 38%인 ~12만 건 × ~$0.02 ≈ $2,400(+다시 읽기). `claude -p`는 호출마다 Claude Code 자체 프롬프트가 붙으므로 **한 번에 더 많은 건(20–30)을 묶으면** 줄어든다.
+- 실제 오류 수: 편당 ~8(25 × 32%), 이 신호 하나로.
+
+산출물: `~/pm-ocr-fix/review_pilot/r2/`(`cand2.py`, `judge2.py`, `judged.json`, `pilot/`).
