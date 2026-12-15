@@ -65,10 +65,16 @@ EXECUTOR = DaemonExecutor()
 _jobs: list[dict] = []          # {'run', 'future'} for each parse in flight
 
 
-def enqueue(doc: Document, priority: int = StageRun.SYNC) -> StageRun:
+def enqueue(doc: Document, priority: int = StageRun.SYNC, reopen: bool = False) -> StageRun:
+    """Queue a document. `reopen`: its text was corrected, so a finished run parses it
+    again; the rows there now stay until the new ones replace them."""
     run, created = StageRun.objects.get_or_create(document=doc, stage=StageRun.REFS,
                                                   defaults={'priority': priority})
-    if not created and run.state == StageRun.PENDING and priority < run.priority:
+    if not created and reopen and run.state in (StageRun.DONE, StageRun.FAILED, StageRun.GAVE_UP):
+        run.state, run.attempts, run.error, run.next_check_at = StageRun.PENDING, 0, '', None
+        run.priority = priority
+        run.save(update_fields=['state', 'attempts', 'error', 'next_check_at', 'priority', 'updated_at'])
+    elif not created and run.state == StageRun.PENDING and priority < run.priority:
         run.priority = priority
         run.save(update_fields=['priority', 'updated_at'])
     return run
@@ -142,7 +148,17 @@ def collect(run: StageRun, fut: Future, now: datetime) -> str:
         return _attempt(run, now, f'{exc.__class__.__name__}: {exc}', partial=False)
     if not complete and not biblio.references_server_alive(settings.PMSERVER_LLM_URL):
         return _down(run, now, 'llm_down: batches failed and Qwen does not answer')
-    n = refs.save(run.document, entries, source=source, model_version=model_version)
+    if run.priority == StageRun.BACKFILL and not (complete and entries) \
+            and Reference.objects.filter(citing_id=run.document_id).exists():
+        # A second look at a corrected text must not cost the references it had.
+        log.warning('refs doc %s: parsed again with %d references, %s; the earlier ones stay', run.document_id,
+                    len(entries), 'complete' if complete else 'partial')
+        if not complete:
+            return _attempt(run, now, f'partial again, the earlier references stay: {biblio.describe_skips(skipped)}',
+                            partial=True)
+        n = Reference.objects.filter(citing_id=run.document_id).count()
+    else:
+        n = refs.save(run.document, entries, source=source, model_version=model_version)
     if complete:
         run.state, run.attempts, run.error, run.source, run.next_check_at = \
             StageRun.DONE, 0, '', 'qwen', None

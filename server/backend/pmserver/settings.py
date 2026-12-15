@@ -75,6 +75,14 @@ PMSERVER_OCR_WRAPPER_URL = os.environ.get('PMSERVER_OCR_WRAPPER_URL', '').rstrip
 PMSERVER_OCR_CLIENT_ID = os.environ.get('PMSERVER_OCR_CLIENT_ID', 'pmserver-paleoserver')
 # Jobs out at the wrapper at once — the server's share; the desktop uses the same GPUs.
 PMSERVER_OCR_MAX_JOBS = int(os.environ.get('PMSERVER_OCR_MAX_JOBS', '2'))
+# The OCR review (pipeline/review_stage.py, devlog 20261215_P03): the same wrapper's
+# /tasks/review. Off unless asked for; off, a new OCR result becomes the text at once.
+PMSERVER_REVIEW = os.environ.get('PMSERVER_REVIEW', 'off').strip().lower() in ('1', 'on', 'true', 'yes')
+PMSERVER_REVIEW_PROFILE = os.environ.get('PMSERVER_REVIEW_PROFILE', 'paleo')
+#: A new document goes on without its review after this long (the review then comes as a backfill).
+PMSERVER_REVIEW_HOLD_HOURS = float(os.environ.get('PMSERVER_REVIEW_HOLD_HOURS', '6'))
+#: Reviews out at the wrapper at once — new documents and the backfill each have this many.
+PMSERVER_REVIEW_MAX_JOBS = int(os.environ.get('PMSERVER_REVIEW_MAX_JOBS', '4'))
 #: The library wiki's git repository (wiki.store, devlog 20261210_P02).
 PMSERVER_WIKI_DIR = Path(os.environ.get('PMSERVER_WIKI_DIR') or PMSERVER_DATA_DIR / 'wiki')
 # Info (S6): Qwen behind the same ocrserver (/llm/v1/chat/completions). Empty → off.

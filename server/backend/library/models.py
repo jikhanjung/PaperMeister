@@ -209,6 +209,41 @@ class Passage(models.Model):
         return f'{self.document_id} p{self.page}'
 
 
+class OcrReviewItem(models.Model):
+    """One word ocrserver's OCR review looked at (pipeline/review_stage.py), as its
+    contract names it (docs/WRAPPER_API.md). For lists and counts: the `review` in the
+    document's OCR JSON is the original, and what a revert reads."""
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='review_items')
+    review_version = models.CharField(max_length=64)
+    page = models.IntegerField()                                  # 0-based
+    offset = models.IntegerField(null=True, blank=True)           # in the page's markdown as it was sent
+    new_offset = models.IntegerField(null=True, blank=True)       # … and as it is corrected
+    n = models.IntegerField(null=True, blank=True)                # which occurrence of `old` on the page
+    bbox = models.JSONField(null=True, blank=True)
+    old = models.TextField()
+    cand = models.TextField(blank=True, default='')
+    new = models.TextField(blank=True, default='')
+    signal = models.CharField(max_length=32, blank=True, default='')
+    italic = models.BooleanField(default=False)
+    needs_opus = models.BooleanField(default=False)
+    screen = models.CharField(max_length=16, blank=True, default='')
+    screen_read = models.TextField(blank=True, default='')
+    final = models.CharField(max_length=16, blank=True, default='')
+    final_read = models.TextField(blank=True, default='')
+    reread = models.BooleanField(default=False)
+    label = models.CharField(max_length=16, blank=True, default='')
+    cached = models.BooleanField(default=False)
+    status = models.CharField(max_length=16)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['document', 'page']), models.Index(fields=['status'])]
+
+    def __str__(self) -> str:
+        return f'doc {self.document_id} p{self.page} {self.old} → {self.new or self.status}'
+
+
 class InfoExtraction(models.Model):
     """Bibliographic information an LLM read off a document's first pages (Info).
 

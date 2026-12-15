@@ -81,10 +81,20 @@ class Command(BaseCommand):
 
     def run_pass(self) -> None:
         """Collect finished external jobs, then submit due ones, stage by stage."""
-        from pipeline import figs_stage, info_stage, ocr_stage, recon_stage, refs_stage
+        from pipeline import (
+            figs_stage,
+            info_stage,
+            ocr_stage,
+            recon_stage,
+            refs_stage,
+            review_stage,
+        )
         counts = ocr_stage.run_pass()
         if any(counts.values()):
             log.info('ocr: %s', counts)
+        counts = review_stage.run_pass()
+        if any(counts.values()):
+            log.info('review: %s', counts)
         counts = info_stage.run_pass(beat=lambda: self.beat(WorkerHeartbeat.RUNNING))
         if any(counts.values()):
             log.info('info: %s', counts)

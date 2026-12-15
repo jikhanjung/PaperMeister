@@ -34,8 +34,10 @@ class StageRun(models.Model):
     INFO = 'info'
     REFS = 'refs'
     FIGS = 'figs'
+    REVIEW = 'review'    # ocrserver's look at doubtful OCR words (devlog 20261215_P03)
     RECON = 'recon'      # i2m 3-D models of cranidium panels (devlog 20261214_P01)
-    STAGES = [(OCR, 'OCR'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures'), (RECON, '3-D models')]
+    STAGES = [(OCR, 'OCR'), (REVIEW, 'OCR review'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures'),
+              (RECON, '3-D models')]
 
     PENDING = 'pending'
     SUBMITTED = 'submitted'
@@ -46,6 +48,7 @@ class StageRun(models.Model):
 
     # Lower runs first: what a person just uploaded, then what a sync brought, then imports.
     UPLOAD, SYNC, IMPORT = 0, 10, 20
+    BACKFILL = 30            # an existing document's OCR review, and the references it parses again
     MAX_ATTEMPTS = 3
 
     document = models.ForeignKey('library.Document', on_delete=models.CASCADE, related_name='stage_runs')

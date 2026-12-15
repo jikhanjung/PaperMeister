@@ -101,14 +101,20 @@ def rebuild_passages(doc: Document, raw: dict) -> int:
     raise AssertionError('unreachable')
 
 
+def backup_json(doc: Document, suffix: str) -> None:
+    """Keep the OCR JSON as it is now, beside itself. Do not clean these up: the
+    figures of a corrected document are held to one (`figs_stage.hold_text`)."""
+    path = blobs.ocr_json_path(doc.sha256)
+    shutil.copy2(path, path.with_name(f'{path.name}.{suffix}'))
+
+
 def correct_text(doc: Document, raw: dict, *, backup: str) -> int:
     """Put corrected text in place of the OCR the document has: the old JSON is kept
     beside it as `<sha>.json.<backup>`, the Figures stage is held to the text its
     figures were made from, then the JSON and the passages are replaced."""
     from . import figs_stage
     _passage_rows(doc, raw)          # refuse an empty text before anything is written
-    path = blobs.ocr_json_path(doc.sha256)
-    shutil.copy2(path, path.with_name(f'{path.name}.{backup}'))
+    backup_json(doc, backup)
     figs_stage.hold_text(doc, raw)   # before the text changes: until it does, the hold has no effect
     write_json(doc, raw)
     return rebuild_passages(doc, raw)
@@ -268,7 +274,13 @@ def check(run: StageRun, now: datetime) -> bool:
     try:
         existing = load_json(run.document) or {}
         ocr_text.check_coverage(raw, had_pages=len(existing.get('pages') or []))
+        _passage_rows(run.document, raw)    # no text at all is a wrong answer, not something to review
         write_json(run.document, raw)
+        from . import review_stage
+        if review_stage.configured():       # the text is the document's once it is reviewed
+            review_stage.hold(run.document, run, source='wrapper', now=now)
+            log.info('OCR read for %s: %d pages, on to its review', run.document.sha256[:12], len(raw_pages))
+            return True
         n = save_passages(run.document, raw, source='wrapper')
     except (ocr_text.IncompleteOCR, OCRRejected) as exc:
         _wrong(run, str(exc))

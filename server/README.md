@@ -96,6 +96,11 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - 쪽 커버리지가 절반 미만이거나 텍스트가 없으면 틀린 답이다. 세 번 틀리면 `gave_up`이다.
     wrapper가 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 200 MB 넘는 PDF와 암호 걸린 PDF는 곧바로 `failed`다.
   - 우선순위: 웹 업로드 > 동기화 > 가져오기. 이미 있는 미처리 문서를 웹으로 올리면 맨 앞으로 간다.
+- **OCR 검토**(`pipeline/review_stage.py`, [P03](../devlog/20261215_P03_OCR_Review_Design.md)): `PMSERVER_REVIEW=on`일 때만. 판정 규칙은 wrapper가 가지며, 서버는 부르고 검사하고 저장한다.
+  - 새 문서: OCR JSON은 쓰지만 passage와 다음 단계는 검토가 끝나야 생긴다. 실패·취소·`HOLD_HOURS` 초과면 OCR 그대로 진행한다.
+  - 이미 본문이 있는 문서: `manage.py review_backfill --limit N [--execute]`로 넣는다. 고친 본문은 백업 뒤 들어가고, 도판은 그대로(캡션 글자만), References는 다시 뽑는다.
+  - 미리보기·수동 `manage.py review_ocr --docs N,… [--execute]`, 되돌리기 `manage.py review_revert --docs N,… [--execute]`.
+  - **`<sha>.json.pre-*` 백업은 지우지 않는다** — 고친 문서의 도판 단계가 그 본문을 읽는다.
 - **Info 단계**(S6, `pipeline/info_stage.py`): OCR이 끝나면 같은 우선순위로 들어간다.
   - 첫 쪽들을 Qwen(ocrserver `/llm/v1/chat/completions`)에 묻는다. 프롬프트·파싱은 데스크톱과 같다(`papermeister.biblio.extract_biblio_from_pages`).
   - 결과는 `InfoExtraction`에 쌓고 덮어쓰지 않는다. 가장 새 것이 표시 서지의 2순위다.
@@ -131,6 +136,10 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
 | `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
+| `PMSERVER_REVIEW` | `off` | `on`이면 OCR 결과를 wrapper의 `/tasks/review`로 검토한 뒤 본문으로 삼는다(아래 OCR 검토) |
+| `PMSERVER_REVIEW_PROFILE` | `paleo` | 검토 규칙 묶음 |
+| `PMSERVER_REVIEW_HOLD_HOURS` | `6` | 새 문서가 검토를 기다리는 최대 시간. 넘으면 OCR 그대로 진행하고 검토는 백필로 이어 간다 |
+| `PMSERVER_REVIEW_MAX_JOBS` | `4` | wrapper에 내놓는 검토 수. 새 문서와 백필이 각각 이만큼 |
 | `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 | `PMSERVER_FIGURE_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | 도판 서버(ocrserver wrapper의 `/figures`) 주소. 비면 Figures 단계가 꺼진다 |
 | `PMSERVER_FIGS_MAX_JOBS` | `2` | 도판 서버에 작업을 내놓은 문서 수. 데스크톱 도판 큐와 시간당 ~10항목을 나눠 쓰므로 작게 둔다 |
