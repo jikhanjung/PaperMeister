@@ -60,3 +60,18 @@
   - 묶음별: 원형 도장 224, Back/Next/Contents 아이콘 41, "University" 35, Decorative 27, Theoretical Biology 23, 펜촉 20, ScienceDirect 19, IAS 로고 18, 산 띠 15, 까마귀 13, Wanfang 6, 산호 문장 5, 삼엽충 로고 4, Palaeo 4, 바코드 3.
 - 사용자 승인 뒤 `fold_logos --execute`로 494개를 접었다(약 25분). id·거리·묶음은 `/app/data/logo_library_folded_20261214_182459.tsv`에 있다.
 - 서버의 logo 접힘은 4,481 + 494 = 4,975개가 됐다.
+
+## 데스크톱 적용 (12-15)
+
+- 사용자가 kopridesktop에서 `scripts/dismiss_emblem_figures.py --library`로 dry run을 돌리고 바로 `--execute`를 실행했다(09:58).
+  - 보이고 이름 없는 행이 있는 2,747파일을 모두 봤다. PDF가 없어 건너뛴 파일은 없다.
+  - **337편에서 451개**가 맞았다. id는 데이터 폴더의 `logo_folded_20261215_095828.txt`다.
+  - 묶음별: 원형 도장 233(거의 모두 한 학회지의 같은 엠블럼이 논문마다 찍힌 것), Back/Next/Contents 아이콘 42, Decorative 26, 펜촉 25, Theoretical Biology 표지 23, IAS(Gondwana Research) 18, 홋카이도대 문장 10, 그 밖에 5개 이하인 묶음들.
+- **확인(읽기 전용)**
+  - 451개 모두 `dismissed_by='logo'`다. 데스크톱 `logo`는 3,514 + 451 = 3,965개, 보이는 도판은 102,544개다.
+  - 451개를 지금 코드로 다시 잘라 맞혀 보니 모두 같은 묶음으로 다시 맞았다.
+  - 451개를 접촉 시트로 모두 눈으로 봤다. 문턱(거리 30) 근처이거나 작아서 알아보기 어려운 12개는 쪽째 렌더해 상자를 확인했다.
+    - 학회지 뒤표지 삼엽충 로고(Fossils and Strata), Boreas·Bioinformatics·AGU100 머리 로고.
+    - 한국어 보고서 장 표지의 장식 그림 2, Facebook 화면 인쇄물의 도구 막대 2, 재단선 표시(십자) 2.
+    - KIGAM 100년사 사진 콜라주 안의 회색 글 상자 1.
+  - **실제 도판은 하나도 없었다.** 서버 표본의 오검출(회색 상자, ~1.4%)과 비슷한 것은 KIGAM 회색 상자 하나다. 그것도 도판이 아니다.
