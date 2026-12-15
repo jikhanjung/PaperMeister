@@ -9,8 +9,10 @@ earlier run rather than adding to it; pages are reported against the current tex
 With --execute it also keeps the old OCR JSON beside the new one
 (`<sha>.json.pre-textlayer-<ts>`), writes the corrected JSON, and rebuilds the
 document's passages from it, split the same way the OCR stage does. No stage is
-re-run: figures, info and references keep what they have. The search index follows
-the passages by trigger.
+re-run: figures, info and references keep what they have, and the Figures stage is held
+to the old text, so a later reopening does not assemble and ask again (also done when
+there is nothing left to correct, for documents corrected before the hold existed).
+The search index follows the passages by trigger.
 
 Hand corrections in `papermeister/textlayer_manual.json` (per PDF hash) are made after
 the planner, on both sides.
@@ -23,20 +25,17 @@ two JSON files root-owned 0600 and every MCP read of those documents failed with
 until they were chowned back."""
 import json
 import os
-import shutil
-import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.db import OperationalError, transaction
 
 from library import blobs
-from library.models import Document, Passage
-from papermeister import ocr_text, textlayer_fix
-from pipeline.ocr_stage import write_json
+from library.models import Document
+from papermeister import textlayer_fix
+from pipeline import figs_stage, ocr_stage
 
 
 class Command(BaseCommand):
@@ -87,24 +86,13 @@ class Command(BaseCommand):
                               f'{dict(stats)}')
             self.stdout.write('  ' + ', '.join(f'{o}→{n} {k}' for (o, n), k in pairs.most_common(12)))
             self.stdout.write(f'  list: {out}')
-            if not execute or not pages:
+            if not execute:
                 continue
-
-            shutil.copy2(json_path, json_path.with_name(f'{json_path.name}.pre-textlayer-{stamp}'))
-            write_json(doc, fixed)
-            rows = [Passage(document=doc, page=page, text=text)
-                    for page, page_text in ocr_text.pages_from_raw(fixed)
-                    for text in ocr_text.split_into_passages(page_text)]
-            for attempt in range(10):
-                try:
-                    with transaction.atomic():
-                        Passage.objects.filter(document=doc).delete()
-                        Passage.objects.bulk_create(rows, batch_size=1000)
-                    break
-                except OperationalError:
-                    if attempt == 9:
-                        raise
-                    time.sleep(3)
-            self.stdout.write(f'  written: {len(rows)} passages; pages changed: {pages}')
+            if not pages:
+                if figs_stage.hold_text(doc, current):
+                    self.stdout.write('  figures held to the text they were made from')
+                continue
+            n = ocr_stage.correct_text(doc, fixed, backup=f'pre-textlayer-{stamp}')
+            self.stdout.write(f'  written: {n} passages; pages changed: {pages}')
         if not execute:
             self.stdout.write('dry run (--execute to write)')

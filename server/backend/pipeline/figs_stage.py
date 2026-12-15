@@ -32,6 +32,7 @@ import hashlib
 import json
 import logging
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import requests
 from django.conf import settings
@@ -109,6 +110,66 @@ def pages_of(doc: Document) -> list[str] | None:
     return figure_link.pages_from_ocr(raw) if raw else None
 
 
+# ── corrected text ──────────────────────────────────────────────────────────
+#
+# Correcting words changes the text's digest, and a new digest means "assemble and
+# ask again". The figures of a corrected document are to stay as they are (devlog
+# 20261215_P03), so the run is held to the text they were made from: the backup
+# the correction left beside the JSON. `data['held']` = {'file': that backup's name,
+# 'text': the digest of the corrected text}. A real re-OCR has another digest, so
+# the hold ends by itself.
+
+class HeldTextGone(Exception):
+    """The run is held to a backup that is no longer there."""
+
+
+def _backups(doc: Document) -> list[Path]:
+    """The `<sha>.json.pre-<what>-<YYYYmmdd_HHMMSS>` files, oldest first."""
+    path = blobs.ocr_json_path(doc.sha256)
+    return sorted(path.parent.glob(f'{path.name}.pre-*'), key=lambda p: p.name[-15:])
+
+
+def _read_pages(path: Path) -> list[str] | None:
+    return figure_link.pages_from_ocr(json.loads(path.read_text(encoding='utf-8')))
+
+
+def hold_text(doc: Document, corrected: dict) -> bool:
+    """Hold the document's figures to the text they were made from, now that its OCR
+    is (about to be) `corrected`. False when there is nothing to hold: no figures
+    run yet, or no backup has that text."""
+    run = StageRun.objects.filter(document=doc, stage=StageRun.FIGS).first()
+    pages = figure_link.pages_from_ocr(corrected)
+    if run is None or pages is None:
+        return False
+    made_from = run.data.get('digest')
+    if made_from is None and run.state != StageRun.DONE:
+        return False                                 # never assembled: it can read the corrected text
+    for path in _backups(doc):
+        old = _read_pages(path)
+        if old is None:
+            continue
+        digest = figure_link.ocr_digest(old)
+        # Imported figures have no digest: theirs is the text before any correction.
+        if made_from in (None, digest):
+            run.data = {**run.data, 'digest': digest,
+                        'held': {'file': path.name, 'text': figure_link.ocr_digest(pages)}}
+            run.save(update_fields=['data', 'updated_at'])
+            return True
+    return False
+
+
+def text_for(run: StageRun) -> list[str] | None:
+    """The pages this run works on: the document's, or the ones it is held to."""
+    doc = run.document
+    pages, held = pages_of(doc), run.data.get('held')
+    if pages is None or not held or held['text'] != figure_link.ocr_digest(pages):
+        return pages
+    path = blobs.ocr_json_path(doc.sha256).with_name(held['file'])
+    if not path.exists():
+        raise HeldTextGone(held['file'])
+    return _read_pages(path)
+
+
 # ── the pass ────────────────────────────────────────────────────────────────
 
 def run_pass(now: datetime | None = None) -> dict:
@@ -154,7 +215,10 @@ def step(run: StageRun, now: datetime) -> str:
     """Take one document as far as it goes without waiting: assemble if its text
     is new, then submit the first stage with something due — or finish."""
     doc = run.document
-    pages = pages_of(doc)
+    try:
+        pages = text_for(run)
+    except HeldTextGone as exc:
+        return _finish(run, Stage.DONE, f'held: {exc} is gone; the figures are kept as they are')
     if pages is None:
         return _finish(run, Stage.SKIPPED, 'no_layout: the OCR has no layout markup to assemble from')
     digest = figure_link.ocr_digest(pages)
@@ -288,7 +352,10 @@ def collect(run: StageRun, now: datetime) -> str:
         return 'waiting'
     replies = {it['key']: it for it in job.get('items', []) if 'key' in it}
     doc = run.document
-    pages = pages_of(doc)
+    try:
+        pages = text_for(run)
+    except HeldTextGone:
+        pages = None
     written = 0
     if pages is not None:
         written = apply(kind, doc, pages, replies)

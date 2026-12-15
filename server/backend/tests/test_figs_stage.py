@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from library.models import Document, Figure, FigureEntry, FigurePanel
+from library.models import Document, Figure, FigureEntry, FigurePanel, Passage
 from papermeister import figure_link, figures
 from papermeister.figure_client import FigureServerError
 from pipeline import figs_stage, ocr_stage
@@ -273,3 +273,102 @@ def test_figures_tab_and_api_show_boxes_and_entries(data_dir, users, api, server
     assert data['state'] == 'done'
     [f] = data['figures']
     assert [p['entries'] for p in f['panels']] == [[0], [1]] and f['entries'][1]['label'] == '2'
+
+
+# ── corrected text (devlog 20261215_P03) ────────────────────────────────────
+
+def corrected(doc, old='Introduction.', new='Introductory.'):
+    raw = ocr_stage.load_json(doc)
+    for page in raw['pages']:
+        page['markdown'] = page['markdown'].replace(old, new)
+    return raw
+
+
+def settle(api, server, tag, imported=False):
+    doc = put(api, 'alice', tag)
+    passes(3)
+    run = StageRun.objects.get(document=doc, stage='figs')
+    assert run.state == 'done'
+    if imported:                      # an imported run has no digest
+        run.data = {}
+        run.save()
+    server.submitted.clear()
+    return doc, run
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('imported', [False, True])
+def test_corrected_text_leaves_the_figures_alone(data_dir, users, api, server, monkeypatch, imported):
+    doc, run = settle(api, server, 'held', imported)
+    before = list(Figure.objects.filter(document=doc).values_list('pk', 'link_key'))
+    monkeypatch.setattr(figs_stage, 'assemble', lambda *a: pytest.fail('assembled again'))
+    for word, stamp in (('Introductory.', '20261215_100000'), ('Introduced.', '20261216_100000')):
+        raw = ocr_stage.load_json(doc)
+        raw['pages'][0]['markdown'] = block('Text', (100, 100, 900, 900), f'{word} ' * 30)
+        ocr_stage.correct_text(doc, raw, backup=f'pre-review-{stamp}')
+        assert word in Passage.objects.filter(document=doc).first().text
+        assert not StageRun.objects.filter(document=doc, stage__in=['info', 'refs']).exists()
+        run.refresh_from_db()
+        assert run.state == 'done'                              # nothing is queued by a correction
+        assert run.data['held']['file'].endswith('20261215_100000')   # still the first text
+        figs_stage.enqueue(doc, reopen=True)                    # opened for some other reason
+        passes(2)
+        run.refresh_from_db()
+        assert run.state == 'done' and server.kinds() == []
+    assert list(Figure.objects.filter(document=doc).values_list('pk', 'link_key')) == before
+
+
+@pytest.mark.django_db
+def test_a_new_ocr_after_a_correction_is_assembled_again(data_dir, users, api, server):
+    doc, run = settle(api, server, 'reocr')
+    ocr_stage.correct_text(doc, corrected(doc), backup='pre-review-20261215_100000')
+    raw = corrected(doc, 'Introductory.', 'Another reading.')
+    ocr_stage.write_json(doc, raw)
+    ocr_stage.save_passages(doc, raw, source='test')
+    passes(1)
+    run.refresh_from_db()
+    assert 'held' not in run.data and run.data['digest'] == figure_link.ocr_digest(figs_stage.pages_of(doc))
+
+
+@pytest.mark.django_db
+def test_a_reply_under_way_lands_on_the_text_it_was_asked_about(data_dir, users, api, server):
+    doc = put(api, 'alice', 'midway')
+    passes(1)                                                   # the caption job is out
+    ocr_stage.correct_text(doc, corrected(doc), backup='pre-review-20261215_100000')
+    passes(2)
+    fig = Figure.objects.get(document=doc, dismissed=False)
+    assert fig.caption.startswith('PLATE 2') and server.kinds() == ['link', 'panels']
+
+
+@pytest.mark.django_db
+def test_held_figures_stay_when_the_backup_is_gone(data_dir, users, api, server):
+    doc, run = settle(api, server, 'gone')
+    ocr_stage.correct_text(doc, corrected(doc), backup='pre-review-20261215_100000')
+    [backup] = figs_stage._backups(doc)
+    backup.unlink()
+    figs_stage.enqueue(doc, reopen=True)
+    passes(1)
+    run.refresh_from_db()
+    assert run.state == 'done' and run.error.startswith('held:') and server.kinds() == []
+    assert Figure.objects.filter(document=doc, dismissed=False).count() == 1
+
+
+@pytest.mark.django_db
+def test_figures_not_yet_assembled_read_the_corrected_text(data_dir, users, api, server):
+    doc = put(api, 'alice', 'early')
+    ocr_stage.correct_text(doc, corrected(doc), backup='pre-review-20261215_100000')
+    run = StageRun.objects.get(document=doc, stage='figs')
+    assert 'held' not in run.data
+    passes(1)
+    run.refresh_from_db()
+    assert run.data['digest'] == figure_link.ocr_digest(figs_stage.pages_of(doc))
+
+
+@pytest.mark.django_db
+def test_an_empty_correction_writes_nothing(data_dir, users, api, server):
+    doc, _ = settle(api, server, 'blank')
+    old = ocr_stage.load_json(doc)
+    with pytest.raises(ocr_stage.OCRRejected):
+        ocr_stage.correct_text(doc, {'pages': []}, backup='pre-review-20261215_100000')
+    assert ocr_stage.load_json(doc) == old and figs_stage._backups(doc) == []
+    assert Passage.objects.filter(document=doc).exists()

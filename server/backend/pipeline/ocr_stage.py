@@ -15,13 +15,15 @@ passages come from papermeister.ocr_text, as on the desktop.
 import json
 import logging
 import os
+import shutil
 import tempfile
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import requests
 from django.conf import settings
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -68,17 +70,56 @@ def write_json(doc: Document, raw: dict) -> Path:
     return target
 
 
+def _passage_rows(doc: Document, raw: dict) -> list[Passage]:
+    rows = [Passage(document=doc, page=page, text=text)
+            for page, page_text in ocr_text.pages_from_raw(raw)
+            for text in ocr_text.split_into_passages(page_text)]
+    if not rows:
+        raise OCRRejected('ocr_empty (0 pages / no text)')
+    return rows
+
+
+def _replace_passages(doc: Document, rows: list[Passage]) -> None:
+    Passage.objects.filter(document=doc).delete()
+    Passage.objects.bulk_create(rows, batch_size=1000)
+
+
+def rebuild_passages(doc: Document, raw: dict) -> int:
+    """Replace the passages with those of `raw` and nothing else: no stage is queued
+    and no state moves. For corrected text; a new OCR result goes through
+    `save_passages`. Waits out a busy database (the worker writes too)."""
+    for attempt in range(10):
+        rows = _passage_rows(doc, raw)
+        try:
+            with transaction.atomic():
+                _replace_passages(doc, rows)
+            return len(rows)
+        except OperationalError:
+            if attempt == 9:
+                raise
+            time.sleep(3)
+    raise AssertionError('unreachable')
+
+
+def correct_text(doc: Document, raw: dict, *, backup: str) -> int:
+    """Put corrected text in place of the OCR the document has: the old JSON is kept
+    beside it as `<sha>.json.<backup>`, the Figures stage is held to the text its
+    figures were made from, then the JSON and the passages are replaced."""
+    from . import figs_stage
+    _passage_rows(doc, raw)          # refuse an empty text before anything is written
+    path = blobs.ocr_json_path(doc.sha256)
+    shutil.copy2(path, path.with_name(f'{path.name}.{backup}'))
+    figs_stage.hold_text(doc, raw)   # before the text changes: until it does, the hold has no effect
+    write_json(doc, raw)
+    return rebuild_passages(doc, raw)
+
+
 def save_passages(doc: Document, raw: dict, *, source: str) -> int:
     """Replace the document's passages with those of `raw`; mark OCR done.
     Raises OCRRejected if there is no text at all."""
-    pages = ocr_text.pages_from_raw(raw)
-    rows = [Passage(document=doc, page=page, text=text)
-            for page, page_text in pages for text in ocr_text.split_into_passages(page_text)]
-    if not rows:
-        raise OCRRejected('ocr_empty (0 pages / no text)')
+    rows = _passage_rows(doc, raw)
     with transaction.atomic():
-        Passage.objects.filter(document=doc).delete()
-        Passage.objects.bulk_create(rows, batch_size=1000)
+        _replace_passages(doc, rows)
         StageRun.objects.update_or_create(
             document=doc, stage=StageRun.OCR,
             defaults={'state': StageRun.DONE, 'error': '', 'source': source, 'external_id': '',

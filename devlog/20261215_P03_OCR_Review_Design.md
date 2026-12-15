@@ -137,12 +137,12 @@ wrapper 저장소가 가진다. 아래는 파일럿(paleoserver `~/pm-ocr-fix/re
 
 - `OcrReviewItem`(마이그레이션 1개): `document`, `review_version`, 그리고 API 항목의 필드들(`page`, `offset`, `bbox`, `old`, `cand`, `signal`, `italic`, `needs_opus`, `screen`, `screen_read`, `final`, `final_read`, `reread`, `new`, `status`), `created_at`. 목록·웹 표시·되돌리기용. JSON의 `review` 키가 원본이고 이 표는 그 거울이다.
 - `Document.ocr_review`(요약: 빈 값 / `pending` / 판 문자열).
-- passage 재생성을 하류 넣기와 분리한 `rebuild_passages(doc, raw)` — 백필과 147 `fix_ocr_textlayer`가 같이 쓴다.
+- passage 재생성을 하류 넣기와 분리한 `rebuild_passages(doc, raw)` — 백필과 147 `fix_ocr_textlayer`가 같이 쓴다. **구현함**(148): 백업·도판 붙들기·쓰기까지 묶은 `ocr_stage.correct_text`를 부르면 된다.
 - `manage.py review_backfill --limit N [--execute]` — OCR이 끝났는데 검토 안 된 문서(`ocr_review` 빈 값·`pending`)를 `priority=backfill`로 제출하고, 받으면 백업·쓰기·`rebuild_passages`. 하류는:
   - **References는 다시 뽑는다** — 검토로 바뀐 곳(`applied` ≥ 1)이 있을 때, References 단계에 `backfill` 우선순위로(Qwen을 쓰므로 천천히). 사람이 고친 참고문헌 연결은 지우지 않는다(지금 재추출 규칙 그대로).
   - Info는 그대로.
   - **도판은 재검출·재분할 없이 캡션 글자만** 같은 교정(`applied`의 `old`→`new`, 정확히 한 번 나오는 곳만, LLM 재호출 없음)을 반영한다. 캡션에서 온 항목(엔트리)의 학명도 같은 규칙. 대상 필드는 구현 때 정한다.
-  - **도판 재조립 막기**: `figs_stage`는 OCR 본문이 바뀐 문서가 다시 열리면 재조립한다(`enqueue(…, reopen=True)`). 백필 때 reopen하지 않는 것에 더해, 나중에 다른 이유로 열려도 **옛 `ocr_digest`를 유지해 재검출을 요청하지 않게** 한다(pm - paleoserver 검토). wrapper에 요청할 것은 없다.
+  - **도판 재조립 막기**: `figs_stage`는 OCR 본문이 바뀐 문서가 다시 열리면 재조립한다(`enqueue(…, reopen=True)`). 백필 때 reopen하지 않는 것에 더해, 나중에 다른 이유로 열려도 재검출을 요청하지 않게 한다. **구현함**([148](./20261215_148_Corrected_Text_Keeps_The_Figures.md)): 도판 단계가 교정 전 본문(백업 JSON)을 계속 읽는다(`figs_stage.hold_text`). 가져온 문서 9,559편은 digest 기록이 없어 digest 유지만으로는 안 됐다. 백업을 지우면 안 된다. wrapper에 요청할 것은 없다.
 - `manage.py review_ocr --docs N,… [--execute]` — 한 문서를 동기로. 기본은 `apply=false`로 미리보기 TSV(`<data>/review_<doc>_<ts>.tsv`).
 - `manage.py review_revert --docs …` — 백업 JSON(없으면 `review.items`)으로 되돌리고 passage 재생성.
 - 웹(나중): Metadata 탭 "OCR 교정 N" — 전/후, 판정, 항목 되돌리기.
