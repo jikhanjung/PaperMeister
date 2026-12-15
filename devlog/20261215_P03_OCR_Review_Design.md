@@ -38,7 +38,11 @@
 | `priority` | – | `high`(사람이 올린 문서) / `normal` / `backfill` |
 
 - 응답 `200`: `{"job_id": "…", "status": "queued"}`.
-- **멱등**: 키 = (PDF sha256, OCR JSON sha256, `review_version`). 같은 키면 끝난 결과를 그대로 돌려준다.
+- **판정 캐시(후보 단위)** — 사용자와 ocrserver가 정함(12-15):
+  - 키 = (`pdf_sha256`, `page`(0부터), `old`, `cand`, `n`, `judge_version`). `n`은 그 쪽에서 `old`가 몇 번째로 나오는지다. `offset`은 앞쪽 공백·HTML에 따라 바뀌므로 키에 넣지 않는다.
+  - 판정이 답하는 것은 "그 PDF 그 쪽에 인쇄된 단어"라 OCR JSON과 무관하다. JSON이 달라도(키 순서·공백만 달라도 sha256은 바뀐다) 후보 찾기(로컬, 비용 없음)만 다시 돌고 판정은 캐시에서 나온다. 재-OCR로 `old`가 달라지면 새로 판정한다 — 맞는 동작이다.
+  - **버전을 둘로 나눈다**: `judge_version`(프롬프트·모델)과 후보 거르개 버전. 거르개만 바꿀 때는 기존 판정을 재사용한다. 응답의 `review_version`은 둘을 함께 적는다.
+  - 문서 단위 멱등(같은 PDF·같은 OCR JSON이면 끝난 결과를 바로 돌려줌)은 편의로만 남긴다.
 - 한도 초과 시에도 받되 `status: "deferred"`, `retry_after`(초)를 준다 — 호출자가 기다릴지 검토 없이 갈지 정한다.
 
 ### `GET /review/{job_id}`
@@ -66,6 +70,7 @@
 ```
 
 - `status`(항목): `applied` / `kept`(OCR 유지) / `unreadable` / `unjudged`(판정 실패) / `stale`(적용 시 그 자리에 `old`가 없음).
+- **`offset`·`new_offset`의 기준**: `pages[].markdown`(HTML div 포함) 안의 유니코드 코드포인트 위치.
 
 ### wrapper 안의 흐름
 
@@ -125,7 +130,7 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 
 - `ocr.py`의 wrapper 경로: OCR이 끝나면 `/review`를 부른다(pref `ocr_review`, wrapper 백엔드에서 기본 켬). 고친 JSON(최상위 `review` 포함)을 캐시에 쓰고 passage를 만든다. 검토가 안 되면(꺼짐, deferred, 시간 초과) 지금처럼 OCR만으로 진행하고 나중 백필 대상.
 - 백필: `scripts/review_ocr.py --hashes … | --all [--execute]` — 캐시 JSON + PDF를 `/review`로, 받으면 백업(`.pre-review-<ts>`)·캐시·passage·Zotero 사이블링 JSON(147의 데스크톱 스크립트와 같은 길). 데스크톱은 따로 표를 두지 않고 JSON의 `review`를 읽는다.
-- 서버와 데스크톱이 같은 PDF·같은 OCR JSON을 보내면 wrapper의 멱등 키로 **한 번만 판정**된다(비용도 한 번).
+- 서버와 데스크톱이 같은 PDF를 보내면 wrapper의 **후보 단위 판정 캐시**로 같은 후보는 **한 번만 판정**된다(비용도 한 번). OCR JSON의 바이트가 달라도 된다.
 
 ## 규모와 비용 (2차 파일럿 수치 기준, 확인 전)
 
@@ -134,9 +139,34 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 - 지금 OCR 속도(밀린 6,364편, ~18편/시간 ≈ 430편/일)를 새 문서로 다 따라가려면 하루 ~$120. 한도 안에서는 `HOLD_HOURS` 넘은 문서가 검토 없이 지나가 백필로 간다. OCR 대기열이 비면(약 15일 뒤) 새 문서는 한도 안에 든다.
 - 20건 묶음이면 `claude -p`의 호출당 고정 프롬프트 몫이 줄어 실제 비용은 더 낮을 것 — 첫 운영 뒤 다시 잰다.
 
+## ocrserver 쪽 검토 의견 (12-15, ocrserver - ocrserver 세션)
+
+방향(검토는 OCR 쪽, 계약만 공유, 백업·되돌리기, `apply=false` 미리보기, 계약이 어긋나면 검토 없이 진행)은 동의. 판정 캐시(위 "판정 캐시" 항목)는 반영했다. 아래는 **제안이며 결정 대기**다.
+
+1. **구현은 새 작업 시스템이 아니라 wrapper의 기존 `/figures` 작업 시스템에 새 kind `review`로.**
+   - `/figures`에는 이미 다음이 있다: `file_hash`+`ocr_digest` 작업 폴더(PDF·OCR), bbox 크롭(panels), 항목 상태(queued/processing/done/failed/budget_exhausted/cancelled), resume·cancel, 호스트 워커의 로그인 만료·한도 시 paused, `/figures/worker/limit`(동시 수·간격), `/status` 대시보드.
+   - 워커(`scripts/figures_worker.py`)가 `codex exec` 대신 `claude -p`를 고르게 한다. 호스트에 Claude Code가 이미 로그인돼 있어 **wrapper 컨테이너에 Node·Claude CLI·`CLAUDE_CODE_OAUTH_TOKEN`을 넣을 필요가 없다**(위 "Claude 로그인" 항목이 바뀜).
+   - `POST /review`·`GET /review/{id}` 계약은 그대로 두고, 그 안에서 이 작업 시스템에 얹는 얇은 입구로 구현한다.
+2. **1차 거르기를 로컬 Qwen4 비전으로 먼저 시험.**
+   - `/llm`의 Qwen4-35B-A3B가 12-09부터 이미지 입력(OpenAI `image_url`, data URL)을 받는다. GPU 1에서 대부분 놀고 있어 비용·한도가 없다.
+   - 2차 파일럿 200건(`r2/judged.json`, Opus 판정을 정답으로)을 같은 크롭으로 Qwen4에 돌려 재현율을 Haiku(~92%)와 비교한다. paleoserver에서 `/llm`으로 부른다.
+     설정: thinking 끄기 `chat_template_kwargs.enable_thinking=false`, 샘플링 temperature 0.7·top_p 0.8·top_k 20·min_p 0·presence_penalty 1.5. 요청당 128K 토큰, 동시 2건, 시간 초과 1,800초.
+   - 비슷하면 Haiku 비용·연구실 계정 사용량이 0이 된다. Opus 최종 판정은 그대로.
+3. **비용 경로 다시 보기.**
+   - ~$3,800 상당을 연구실 구독(`claude -p`)으로 쓰면 위키·조수 채팅과 사용 한도를 나눠 쓴다(예전 Codex 주간 한도 ≈ $1,300 상당 경험).
+   - `claude -p`는 호출마다 Claude Code 시스템 프롬프트가 붙고, 그림을 Read 도구로 읽느라 왕복이 는다. **Anthropic API + Message Batches**(50% 할인, 그림 직접 첨부)와 비교한다.
+   - 하루 상한은 워커 쪽에서 강제한다(지금의 `budget_exhausted` 처리 확장).
+4. **쪽 렌더는 워커에서.** wrapper의 PDF 렌더는 OCR과 전역 잠금(`_pdf_lock`) 하나를 같이 쓴다. 백필 12,576편의 200 dpi 크롭·쪽 전체 렌더가 OCR 처리량을 깎지 않게 워커 쪽에서 렌더한다.
+5. **백필과 도판.** 도판 작업이 끝난 문서를 고치면 `ocr_digest`가 바뀌어 도판 캐시가 안 맞는다. 백필 문서의 도판 결과를 옛 digest와 묶어 둘지 정해야 한다.
+6. **ocrserver 범위.** ocrserver는 PaperMeister와 독립된 서비스다. 학명 어미 같은 고생물학 전용 규칙은 `profile`(예: `paleo`) 옵션으로 분리하고, 기본 규칙은 일반 문서에도 쓸 수 있게 한다(위 "판정 규칙"의 `needs_opus` 학명 어미가 해당).
+
 ## 순서
 
-1. (ocrserver) wrapper `/review` 구현, 판정 규칙, Claude 로그인·한도 — pm - ocrserver 세션. 계약은 wrapper 쪽이 `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
+ocrserver 제안 순서(12-15)를 앞에 둔다.
+
+- 먼저 ① (paleoserver) **Qwen4로 2차 파일럿 200건 재판정** → Haiku와 재현율 비교.
+- 먼저 ② **1차 거르기 엔진(Qwen4 / Haiku)과 비용 경로(`claude -p` / API Batches) 결정.**
+1. (ocrserver) `/figures`의 `review` kind + 워커 Claude 엔진 + `/review` 입구 구현, 판정 규칙, 한도 — 계약은 ocrserver `docs/WRAPPER_API.md`의 `/review` 절로 확정하고, 이 저장소 사본도 맞춘다.
 2. (이 저장소) `review_ocr`로 서버 20편 미리보기(`apply=false`) → 사람이 TSV 확인 → 파일럿 판정과 비교.
 3. (서버) OCR 단계 이어 붙이기, 검사, `OcrReviewItem`, `rebuild_passages` 분리, 백필·되돌리기 명령 → 배포(사용자 승인), 새 문서에 켜기.
 4. (서버) 백필 — 한도 안에서.
@@ -148,3 +178,4 @@ wrapper 저장소가 가진다. 아래는 이 저장소의 파일럿(`~/pm-ocr-f
 - 백필로 고친 문서의 References를 다시 뽑을지.
 - ocrserver의 Claude 로그인 준비(사용자가 `claude setup-token`).
 - 후보 신호 넓히기(학명 사전 — trilobase/SCODA + 라이브러리에서 확인된 이름; 쪽 이상 징후 → 재-OCR). `signal` 필드로 넓힌다.
+- (ocrserver 의견) 구현 위치(`/figures` review kind), 1차 거르기 엔진(Qwen4), 비용 경로(API Batches), 백필 문서의 도판 digest, `paleo` profile 분리 — 위 "ocrserver 쪽 검토 의견" 절.
