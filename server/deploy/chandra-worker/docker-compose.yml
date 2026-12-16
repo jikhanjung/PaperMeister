@@ -1,0 +1,80 @@
+# A Chandra OCR worker on this server's GPU, for the ocrserver wrapper (devlog 161).
+# The wrapper sends it one page at a time over HTTP. If it goes away in the middle of a
+# page the wrapper reads that page itself: it can be stopped at any time.
+#
+# Not part of the pmserver stack: its own project, its own directory, with .env beside it:
+#   BIND   the address the port is opened on (default 127.0.0.1: this host only)
+#   PORT   default 8190
+#   ALLOW  the one address that may connect; anyone else gets 403
+#   api_key (a file, mode 600) and models/ are there too.
+name: chandra-worker
+services:
+  model:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:975f38f9d9eebbd53c0c0eeb76f9c1589683ac2bc659173836c79fcd0c5b0f10
+    command:
+      - --model
+      - /models/chandra-ocr-2.Q8_0.gguf
+      - --mmproj
+      - /models/chandra-ocr-2.mmproj-f16.gguf
+      - --alias
+      - chandra-ocr-2-Q8_0
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --n-gpu-layers
+      - "99"
+      - --fit               # off: too little GPU memory is an error, not a slow worker on the CPU
+      - "off"
+      - --ctx-size          # image + prompt + answer; no limit on the answer alone
+      - "18000"
+      - --parallel
+      - "1"
+      - --cache-ram         # no page is sent twice: keep no prompts in the host's memory
+      - "0"
+      - --reasoning-format  # else the text comes as "reasoning"
+      - none
+      - --reasoning-budget
+      - "0"
+      - --api-key-file
+      - /run/api_key
+      - --no-webui
+      - --no-slots
+      - --offline
+    user: "1000:1000"
+    volumes:
+      - ./models:/models:ro
+      - ./api_key:/run/api_key:ro
+    environment:
+      HOME: /tmp
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 4
+    mem_limit: 10g
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    networks: [inside]
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+  gate:
+    image: nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    environment:
+      ALLOW: ${ALLOW:?the address of the wrapper}
+      NGINX_ENVSUBST_FILTER: ALLOW
+    volumes:
+      - ./gate.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${BIND:-127.0.0.1}:${PORT:-8190}:8080"
+    depends_on: [model]
+    security_opt: ["no-new-privileges:true"]
+    networks: [inside, outside]
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+networks:
+  inside:
+    internal: true      # the model has no way out
+  outside:
