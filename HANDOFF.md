@@ -142,7 +142,7 @@
     - 라이브 확인: 스크래치에 복사한 paper 6980에서 80자리 교정, 도판 9개 옮김, due 0 유지, 캡션 2개, 되돌리기 완전. Opus $0.45.
     - **사용자가 할 일**: 앱 재시작(새 OCR부터 적용) → `python scripts/ocr_review.py` dry run → `--limit 20 --execute`로 확인 → `--execute`.
     - **서버에 알릴 것**: `correct_captions`의 "캡션에 한 번 나오는 단어" 규칙과 단어를 뒤집는 되돌리기는 다른 자리의 교정을 캡션에 옮길 수 있다(150 끝 절).
-  - **12-16 고침, 배포 전**([151](./devlog/20261216_151_Stopped_Claude_And_A_Worker_That_Stays_Up.md)): Claude가 멈추면 새 문서를 바로 놓아주고(밤새 로그인이 풀려 6시간씩 묶였음), 워커는 DB 잠금·ocrserver 재시작 페이지에 죽지 않는다. 열린 것: 문서 12921(ocrserver 자르기 좌표 오류), 서버 DB 교체(사용자 의견).
+  - **12-16 고침, 0.29.7 배포**([151](./devlog/20261216_151_Stopped_Claude_And_A_Worker_That_Stays_Up.md)): Claude가 멈추면 새 문서를 바로 놓아주고(밤새 로그인이 풀려 6시간씩 묶였음), 워커는 DB 잠금·ocrserver 재시작 페이지에 죽지 않는다. 열린 것: 문서 12921(ocrserver 자르기 좌표 오류), 서버 DB를 PostgreSQL로(계획 [P01](./devlog/20261216_P01_Server_PostgreSQL_Plan.md) — 1단계 검색 비교를 시작할지 사용자 결정). 배포할 때는 먼저 백필 스크립트를 멈출 것(151).
   - (wrapper는 12-15 배포 끝, 0.3.24) 맡은 곳: ocrserver 구현(**ocrserver - ocrserver 세션이 맡음**, 사용자 12-15)(`/tasks` 이름 바꾸기 + review kind + 워커 Claude 엔진 + `/tasks/review`) → 이 저장소 쪽(서버·데스크톱, P03 순서 2~5)은 **pm - paleoserver 세션이 구현**(사용자 12-15). 구현 기준은 P03 본문(12-15에 현재 결정대로 다시 씀, `3994d2c`). 산출물 `~/pm-ocr-fix/review_pilot/`(2차 `r2/`)
 - **Treatise 1997 Part O OCR을 PDF 글자층으로 바로잡기**(12-14 PalaeoAngelo 요청 → 12-15 서버 반영, [147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md)).
   - **지금 상태**
