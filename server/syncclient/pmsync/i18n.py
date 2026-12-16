@@ -85,8 +85,18 @@ EN = {
     '닿지 않아 다시 시도합니다: {error}': 'cannot be reached, trying again: {error}',
     '지켜보기 오류: {error}': 'watching failed: {error}',
     '아직 다 받지 않은 것 같아 기다리는 파일 {n}개: {files}': '{n} files not complete yet, waiting: {files}',
-    '없어진 파일 {gone}개, 바뀐 파일 {changed}개는 [지금 동기화]를 누르면 반영합니다.':
-        '{gone} files gone and {changed} changed: press [Sync now] to send that.',
+    '없어짐': 'Gone',
+    '옮김': 'Moved',
+    '내용 바뀜': 'Edited',
+    '변경': 'Change',
+    '파일': 'File',
+    '지금 위치': 'Now at',
+    '없어지거나 바뀐 파일이 {n}개 있습니다. [지금 동기화]를 누르면 서버에 반영합니다.':
+        '{n} files are gone or changed. Press [Sync now] to tell the server.',
+    '서버에 아직 반영하지 않은 변경 {n}개 — [지금 동기화]를 누르면 반영합니다. '
+    '없어진 파일은 서버의 이 소스에서도 빠지고, 내용이 바뀐 파일은 새 문서로 처리합니다.':
+        '{n} changes the server has not been told of — [Sync now] sends them. A file that is gone leaves '
+        'this source on the server too; an edited one is processed as a new document.',
     '계속 지켜봅니다. 끝내려면 이 아이콘의 메뉴에서 [끝내기]를 고르세요.':
         "Still watching. To end it, choose [Quit] from this icon's menu.",
     '열기': 'Open',

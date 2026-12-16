@@ -50,10 +50,13 @@ def env(tmp_path, monkeypatch, qapp):
 def wait(w, timeout=5):
     from PyQt6.QtWidgets import QApplication
     end = time.monotonic() + timeout
-    while w.busy() and time.monotonic() < end:
+    while time.monotonic() < end:
         QApplication.processEvents()
+        if not w.busy():
+            QApplication.processEvents()        # what its end set going (a look at the sources)
+            if not w.busy():
+                break
         time.sleep(0.01)
-    QApplication.processEvents()
     assert not w.busy()
 
 
@@ -336,6 +339,28 @@ def test_many_new_pdfs_wait_for_the_button(env):
     w.held_btn.click()
     wait(w)
     assert w.watcher.allowed == ['Papers'] and w.held_btn.isHidden()
+
+
+def test_what_waits_for_a_sync_is_listed(env):
+    from pmsync.watch import Change, Look
+    SyncWindow, tmp_path = env
+    waiting = [Look('Papers', 'quiet', changes=[Change('gone', 'a/old.pdf'), Change('moved', 'b.pdf', 'c/b.pdf'),
+                                                Change('edited', 'd.pdf')])]
+    w = watching(SyncWindow, tmp_path, waiting, [Look('Papers', 'away', error='x')], waiting, [Look('Papers', 'quiet')])
+    assert w.changes_tree.isHidden()
+    w.watch_box.setChecked(True)
+    wait(w)
+    rows = [[w.changes_tree.topLevelItem(i).text(c) for c in range(4)] for i in range(w.changes_tree.topLevelItemCount())]
+    assert rows == [['없어짐', 'a/old.pdf', '', 'Papers'], ['옮김', 'b.pdf', 'c/b.pdf', 'Papers'],
+                    ['내용 바뀜', 'd.pdf', '', 'Papers']]
+    assert not w.changes_tree.isHidden() and '변경 3개' in w.changes_label.text()
+    for _ in range(2):                          # the server away: the list stays; told once
+        w.watch_tick()
+        wait(w)
+    assert w.changes_tree.topLevelItemCount() == 3 and len(w.tray.said) == 1
+    w.watch_tick()
+    wait(w)
+    assert w.changes_tree.isHidden()
 
 
 def test_a_sync_waits_for_the_watcher(env):

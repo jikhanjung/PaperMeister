@@ -11,7 +11,7 @@ from pmsync.client import Server
 from pmsync.config import SourceConfig
 from pmsync.hashcache import HashCache
 from pmsync.sync import sync_source
-from pmsync.watch import AGAIN, FOLDER_EVERY, SETTLE, ZOTERO_EVERY, Watcher
+from pmsync.watch import AGAIN, FOLDER_EVERY, SETTLE, ZOTERO_EVERY, Change, Watcher
 
 from .conftest import make_pdf
 from .test_pmsync import papers, pmsync  # noqa: F401 — fixtures
@@ -86,14 +86,38 @@ def test_what_went_away_or_changed_is_left_for_a_sync(folder, pmsync):  # noqa: 
     (folder.root / 'new.pdf').write_bytes(make_pdf(1, 'new'))
     folder(FOLDER_EVERY)
     look = folder(SETTLE)
-    assert (look.kind, look.new, look.gone, look.changed) == ('sent', 1, 2, 1)
+    waiting = [Change('edited', 'Brachiopods/park2018.PDF'), Change('gone', 'Trilobites/Cambrian/kim2020.pdf'),
+               Change('gone', 'Trilobites/lee2019.pdf')]
+    assert (look.kind, look.new, look.changes) == ('sent', 1, waiting)
+    assert folder(FOLDER_EVERY).changes == waiting
     assert Item.objects.filter(removed_at=None).count() == 4 and Document.objects.count() == 4
     assert Collection.objects.filter(removed_at=None, key='Trilobites').exists()
 
     assert pmsync(['sync']) == 0
     assert Item.objects.filter(removed_at=None).count() == 2
+    folder.watcher.look_soon()
+    look = folder()
+    assert (look.kind, look.changes) == ('quiet', [])
+
+
+def test_a_moved_file_is_listed_with_where_it_is_now(folder, pmsync):  # noqa: F811
+    folder()
+    (folder.root / 'Trilobites' / 'lee2019.pdf').rename(folder.root / 'Brachiopods' / 'lee.pdf')
     look = folder(FOLDER_EVERY)
-    assert (look.kind, look.gone, look.changed) == ('quiet', 0, 0)
+    assert (look.kind, look.changes) == ('waiting', [])         # not called gone in the meantime
+    look = folder(SETTLE)
+    assert (look.kind, look.report.uploaded) == ('sent', 0)     # the server has those bytes
+    assert look.changes == [Change('moved', 'Trilobites/lee2019.pdf', 'Brachiopods/lee.pdf')]
+
+
+def test_a_file_only_touched_is_no_change_and_is_read_once(folder):
+    folder()
+    path = folder.root / 'Trilobites' / 'lee2019.pdf'
+    path.touch()
+    assert folder(FOLDER_EVERY).changes == []
+    same_size = path.read_bytes().replace(b'lee', b'LEE')
+    path.write_bytes(same_size)
+    assert folder(FOLDER_EVERY).changes == [Change('edited', 'Trilobites/lee2019.pdf')]
 
 
 def test_an_empty_or_missing_folder_takes_nothing_away(folder):
@@ -103,7 +127,7 @@ def test_an_empty_or_missing_folder_takes_nothing_away(folder):
     assert folder(FOLDER_EVERY).kind == 'away'
     folder.root.mkdir()
     look = folder(FOLDER_EVERY * 2)
-    assert (look.kind, look.gone) == ('quiet', 3)
+    assert look.kind == 'quiet' and [c.kind for c in look.changes] == ['gone'] * 3
     assert Item.objects.filter(removed_at=None).count() == 3
 
 
@@ -189,7 +213,8 @@ def test_zotero_new_items_go_and_nothing_goes_away(pmsync, clock):  # noqa: F811
     zot.trash.add('X2')
     zot.ver += 1
     got = look()
-    assert (got.kind, got.new, got.changed, got.unready) == ('sent', 1, 1, ['Not up yet'])
+    assert (got.kind, got.new, got.unready) == ('sent', 1, ['Not up yet'])
+    assert got.changes == [Change('gone', 'X2.pdf')] == look().changes
     assert Item.objects.get(key='P9').files.get().document.md5 == md5(pdf)
     assert not Item.objects.filter(key='P8').exists()
     assert Item.objects.get(key='P2').files.count() == 1

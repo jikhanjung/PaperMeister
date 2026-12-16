@@ -9,7 +9,8 @@ to the server, another document to read from the start.
 A folder is listed every minute — sizes and times, no file read. Change notifications are
 not used: network drives lose them. A new file goes once its size and time have stood
 still for SETTLE seconds and it has a PDF's beginning and end, so a copy or a download
-under way is left alone. Zotero is asked its library version every ten minutes, and read
+under way is left alone. What waits for a sync is listed file by file (`Look.changes`),
+so the person can see what that sync would tell the server. Zotero is asked its library version every ten minutes, and read
 only when that moved.
 
 More than `max_new` new PDFs at once are held until someone says so (`allow`): a wrong
@@ -40,6 +41,15 @@ AGAIN, AGAIN_MOST = 300, 6 * 3600       # a file that would not go up: wait this
 TAIL = 65536
 
 
+@dataclass(frozen=True)
+class Change:
+    """Something a sync would tell the server and the watcher doesn't. `kind`: gone, moved
+    (the same bytes are at `to` now, already sent) or edited."""
+    kind: str
+    name: str
+    to: str = ''
+
+
 @dataclass
 class Look:
     """One look at one source. `kind`:
@@ -49,8 +59,7 @@ class Look:
     source: str
     kind: str
     new: int = 0                # new PDFs
-    gone: int = 0               # folder: files sent before and no longer there
-    changed: int = 0            # files sent before whose content changed
+    changes: list[Change] = field(default_factory=list)     # what waits for a sync
     unready: list[str] = field(default_factory=list)    # still, but not a whole PDF
     report: Report | None = None
     error: str = ''
@@ -64,6 +73,9 @@ class _State:
     waiting_since: float | None = None
     zotero_version: int | None = None
     allowed: bool = False       # someone said yes to more than max_new; until all of it has gone
+    changes: list[Change] = field(default_factory=list)     # as last worked out
+    same: dict[str, tuple[int, int]] = field(default_factory=dict)      # rel → size and time found unchanged
+    edited: dict[str, tuple[int, int]] = field(default_factory=dict)    # rel → size and time found changed
     again: dict[str, tuple[int, float]] = field(default_factory=dict)   # item → failures, not before
 
 
@@ -92,6 +104,8 @@ class Watcher:
         for st in self._states.values():
             st.due, st.zotero_version = 0.0, None
             st.again.clear()
+            st.edited.clear()
+            st.same.clear()
 
     def allow(self, cfg: SourceConfig) -> None:
         """Yes to a source's held PDFs: they go from the next tick on."""
@@ -155,17 +169,17 @@ class Watcher:
         now, root = self.clock(), Path(cfg.path)
         here = directory.listing(root)
         new = {rel: sig for rel, sig in here.items() if rel not in record}
-        look = Look(cfg.name, 'quiet', new=len(new), gone=sum(1 for rel in record if rel not in here),
-                    changed=sum(1 for rel, (size, _) in here.items()
-                                if rel in record and record[rel].get(rel, ['', size])[1] not in (None, size)))
+        look = Look(cfg.name, 'quiet', new=len(new), changes=st.changes)
         st.still = {rel: st.still[rel] if rel in st.still and st.still[rel][0] == sig else (sig, now)
                     for rel, sig in new.items()}
         if not new:
             st.waiting_since, st.allowed = None, False
+            look.changes = st.changes = self._folder_changes(st, root, here, record, cache)
             return look
         st.waiting_since = now if st.waiting_since is None else st.waiting_since
         if len(new) > self.max_new and not st.allowed:
             look.kind = 'held'
+            look.changes = st.changes = self._folder_changes(st, root, here, record, cache)
             return look
         settled = [rel for rel, (_sig, since) in st.still.items() if now - since >= SETTLE]
         # Others still arriving: wait, so a big copy is counted whole and goes in one piece.
@@ -196,11 +210,38 @@ class Watcher:
             scan.local[(rel, rel)] = path
         if not items:
             look.kind = 'waiting'
+            look.changes = st.changes = self._folder_changes(st, root, here, record, cache)
             return look
         scan.snapshot = {'source_version': '', 'collections': directory.folder_collections(folders), 'items': items}
         look.report = self._send(server, cfg, st, cache, scan, tell)
         look.kind, look.new, st.waiting_since = 'sent', len(items), None
+        # Now, not before: a moved file reads as gone until its new path has been sent.
+        record = sent.load(server, cfg.server_id) or record
+        look.changes = st.changes = self._folder_changes(st, root, here, record, cache)
         return look
+
+    def _folder_changes(self, st, root: Path, here: dict, record: dict, cache) -> list[Change]:
+        # A file is read again only when its size or time is not what the hash cache knows;
+        # what came out is kept, so the next minutes cost nothing.
+        for rel, sig in here.items():
+            if rel not in record or st.same.get(rel) == sig or st.edited.get(rel) == sig:
+                continue
+            try:
+                same = cache.get(root / rel)[1] == record[rel].get(rel, [''])[0]
+            except OSError:
+                continue
+            (st.same if same else st.edited)[rel] = sig
+            (st.edited if same else st.same).pop(rel, None)
+        by_md5 = {files[rel][0]: rel for rel, files in record.items()
+                  if rel in here and rel in files and rel not in st.edited}
+        out = []
+        for rel, files in record.items():
+            if rel not in here:
+                to = by_md5.get(files.get(rel, [''])[0], '')
+                out.append(Change('moved' if to else 'gone', rel, to))
+            elif rel in st.edited:
+                out.append(Change('edited', rel))
+        return sorted(out, key=lambda c: c.name)
 
     # ── a Zotero library ──
     def _zotero(self, server, cfg, st, record, cache, tell) -> Look:
@@ -208,17 +249,24 @@ class Watcher:
         api = self.zotero_api(cfg) if self.zotero_api else zotero.ZoteroAPI(cfg.library_id, cfg.api_key)
         version = api.version()
         if version == st.zotero_version:
-            return Look(cfg.name, 'quiet')
+            return Look(cfg.name, 'quiet', changes=st.changes)
         scan = zotero.scan(cfg, cache, api=api)
         look, items, unready = Look(cfg.name, 'quiet'), [], 0
+        live = {it['key'] for it in scan.snapshot['items'] if not it.get('trashed')}
+        at = {f['key'] for it in scan.snapshot['items'] if it['key'] in live for f in it['files']}
+        for key, files in record.items():       # an item gone from Zotero; its file may be under another now
+            if key not in live:
+                look.changes += [Change('gone', (row[2:] or [''])[0] or k) for k, row in files.items() if k not in at]
         for it in scan.snapshot['items']:
             if it.get('trashed'):
                 continue
             files = {f['key']: f.get('md5') or '' for f in it['files']}
             before = record.get(it['key'])
             if before is not None:
-                if any(files.get(k) != md5 for k, (md5, _size) in before.items() if md5 or k not in files):
-                    look.changed += 1       # a file lost or replaced: sending the item would take the old one away
+                off = [Change('edited' if k in files else 'gone', (row[2:] or [''])[0] or k)
+                       for k, row in before.items() if files.get(k) != row[0] and (row[0] or k not in files)]
+                if off:                     # sending the item would take the old file away
+                    look.changes += off
                     continue
                 if not files.keys() - before.keys():
                     continue
@@ -228,6 +276,7 @@ class Watcher:
                 continue
             look.new += len(files.keys() - (before or {}).keys())
             items.append(it)
+        st.changes = look.changes
         if look.new > self.max_new and not st.allowed:
             look.kind = 'held'
             return look

@@ -1,4 +1,4 @@
-"""What each source has sent: item key → {file key: [md5, size]}.
+"""What each source has sent: item key → {file key: [md5, size, file name]}.
 
 Written at the end of every sync, from what the server took. The watcher (pmsync.watch)
 reads it to tell a new PDF from one that was there before, without asking the server or
@@ -36,7 +36,8 @@ def remember(server, source_id: int, items: list[dict], *, without: set[str] = f
     record = (load(server, source_id) or {}) if add else {}
     for it in items:
         if it['key'] not in without and not it.get('trashed'):
-            record[it['key']] = {f['key']: [f.get('md5') or '', f.get('size')] for f in it['files']}
+            record[it['key']] = {f['key']: [f.get('md5') or '', f.get('size'), f.get('filename') or '']
+                                 for f in it['files']}
     path = record_path(server, source_id)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -190,10 +190,11 @@ def look_text(look: Look) -> str:
     if look.unready:
         return T('아직 다 받지 않은 것 같아 기다리는 파일 {n}개: {files}', n=len(look.unready),
                  files=', '.join(look.unready[:3]))
-    if look.gone or look.changed:
-        return T('없어진 파일 {gone}개, 바뀐 파일 {changed}개는 [지금 동기화]를 누르면 반영합니다.',
-                 gone=look.gone, changed=look.changed)
     return ''
+
+
+def change_label(kind: str) -> str:
+    return {'gone': T('없어짐'), 'moved': T('옮김'), 'edited': T('내용 바뀜')}.get(kind, kind)
 
 
 def app_icon() -> QIcon:
@@ -342,6 +343,7 @@ class SyncWindow(QWidget):
         self._watch_thread: QThread | None = None
         self._after_watch = None        # a sync asked for while the watcher was at work
         self._held: dict[str, int] = {}             # source → new PDFs waiting for a yes
+        self._changes: dict[str, list] = {}         # source → what waits for a sync (watch.Change)
         self._said: dict[str, str] = {}             # source → the watcher's last line about it
         self.tray: QSystemTrayIcon | None = None
         self._quitting = self._told_of_tray = False
@@ -399,6 +401,18 @@ class SyncWindow(QWidget):
             row.addWidget(b)
         row.addStretch()
         v.addLayout(row)
+
+        self.changes_label = QLabel('')
+        self.changes_label.setWordWrap(True)
+        v.addWidget(self.changes_label)
+        self.changes_tree = QTreeWidget()
+        self.changes_tree.setHeaderLabels([T('변경'), T('파일'), T('지금 위치'), T('소스')])
+        self.changes_tree.setRootIsDecorated(False)
+        self.changes_tree.setUniformRowHeights(True)
+        self.changes_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.changes_tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self.changes_tree, 2)
+        self._show_changes()
 
         row = QHBoxLayout()
         self.sync_btn = QPushButton(T('지금 동기화'))
@@ -525,6 +539,8 @@ class SyncWindow(QWidget):
         if not self.ask(T('빼기'), T('"{name}" 소스를 이 목록에서 뺄까요?\n서버에 이미 올라간 것은 그대로 남습니다.', name=name)):
             return
         self.prefs.sources = [s for s in self.prefs.sources if s.name != name]
+        self._changes.pop(name, None)
+        self._show_changes()
         config.save(self.prefs)
         self._fill_sources()
         self._update_buttons()
@@ -564,6 +580,8 @@ class SyncWindow(QWidget):
         self._held.clear()
         self._show_held()
         self.watcher.look_soon()
+        if self.prefs.watch:
+            QTimer.singleShot(0, self.watch_tick)       # the list of changes: what is left of it
         refused, self._refused = self._refused, []
         allowed = {n for n in refused if self.ask(
             T('많이 지우는 동기화'),
@@ -606,6 +624,8 @@ class SyncWindow(QWidget):
         config.save(self.prefs)
         if not on:
             self.watch_timer.stop()
+            self._changes.clear()           # not looked after any more: it would go stale
+            self._show_changes()
             self._held.clear()
             self._show_held()
             return
@@ -643,7 +663,7 @@ class SyncWindow(QWidget):
         self._watch_thread.quit()
         self._watch_thread.wait()
         self._watch_thread = None
-        went = 0
+        went, knew = 0, sum(map(len, self._changes.values()))
         for look in looks:
             text = look_text(look)
             if text and (look.kind == 'sent' or text != self._said.get(look.source)):
@@ -658,6 +678,12 @@ class SyncWindow(QWidget):
                 self._held[look.source] = look.new
             else:
                 self._held.pop(look.source, None)
+            if look.kind not in ('away', 'error'):      # out of reach: keep what was known
+                self._changes[look.source] = look.changes
+        self._show_changes()
+        n = sum(map(len, self._changes.values()))
+        if n and not knew:
+            self.notify(T('없어지거나 바뀐 파일이 {n}개 있습니다. [지금 동기화]를 누르면 서버에 반영합니다.', n=n))
         self._show_held()
         if went > 0:
             self.notify(T('새 PDF {n}편을 올렸습니다.', n=went))
@@ -666,6 +692,20 @@ class SyncWindow(QWidget):
         after, self._after_watch = self._after_watch, None
         if after is not None:
             after()
+
+    def _show_changes(self):
+        self.changes_tree.clear()
+        rows = [(name, c) for name, changes in self._changes.items() for c in changes]
+        self.changes_tree.addTopLevelItems(
+            [QTreeWidgetItem([change_label(c.kind), c.name, c.to, name]) for name, c in rows])
+        for item in (self.changes_tree.topLevelItem(i) for i in range(len(rows))):
+            for col in (1, 2):
+                item.setToolTip(col, item.text(col))
+        self.changes_label.setText(T('서버에 아직 반영하지 않은 변경 {n}개 — [지금 동기화]를 누르면 반영합니다. '
+                                     '없어진 파일은 서버의 이 소스에서도 빠지고, 내용이 바뀐 파일은 새 문서로 처리합니다.',
+                                     n=len(rows)))
+        self.changes_label.setVisible(bool(rows))
+        self.changes_tree.setVisible(bool(rows))
 
     def _show_held(self):
         n = sum(self._held.values())

@@ -115,6 +115,9 @@ def cmd_sync(args, prefs):
     return status
 
 
+CHANGES_SHOWN = 20
+
+
 def look_text(look: Look) -> str:
     """One line for what a look at a source found; '' when there is nothing to say."""
     if look.kind == 'sent':
@@ -132,8 +135,11 @@ def look_text(look: Look) -> str:
         return look.error
     if look.unready:
         return f'{len(look.unready)} not complete yet: ' + ', '.join(look.unready[:3])
-    if look.gone or look.changed:
-        return f'{look.gone} files gone and {look.changed} changed since they were sent: run `sync` to send that'
+    if look.changes:
+        shown = [f'\n  {c.kind}: {c.name}' + (f' -> {c.to}' if c.to else '') for c in look.changes[:CHANGES_SHOWN]]
+        more = len(look.changes) - len(shown)
+        return (f'{len(look.changes)} files gone, moved or edited since they were sent: run `sync` to tell the server'
+                + ''.join(shown) + (f'\n  … and {more} more' if more else ''))
     return ''
 
 

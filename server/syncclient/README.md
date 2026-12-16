@@ -29,7 +29,8 @@ only if the user agrees. CLI and window share settings and caches.
 - **It only adds.** New PDFs go as partial snapshots, which remove nothing. Files deleted or
   moved away, and files whose content changed (a PDF saved again with notes in it is another
   document to the server, read from the start), wait for [지금 동기화]. So a moved file is on
-  the server under both paths until then.
+  the server under both paths until then. The window lists them, file by file (gone, moved and
+  where to, edited), and `pmsync watch` prints them: what that sync would tell the server.
 - A folder is listed every minute (sizes and times, no file read; no change notifications —
   network drives lose them). A new file goes after 90 s unchanged, and only with a PDF's
   beginning and end. Zotero is asked its library version every 10 minutes.
