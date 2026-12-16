@@ -11,8 +11,10 @@ from library import backup
 
 
 @pytest.fixture
-def live(tmp_path, settings):
-    """A small WAL database standing in for the live one, with a backup dir beside it."""
+def live(tmp_path, settings, monkeypatch):
+    """A small WAL database standing in for the live one, with a backup dir beside it: the
+    SQLite side, whatever the tests run on (PostgreSQL's is test_pgbackup.py)."""
+    monkeypatch.setattr(backup, 'on_postgres', lambda: False)
     db = tmp_path / 'db' / 'pmserver.sqlite3'
     db.parent.mkdir()
     con = sqlite3.connect(db)

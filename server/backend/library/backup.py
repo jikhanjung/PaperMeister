@@ -1,11 +1,12 @@
-"""Verified SQLite backups (.guides/web/data-safety.md §1–§6, §16).
+"""Verified backups (.guides/web/data-safety.md §1–§6, §16).
 
-A copy is taken with SQLite's online backup API (never `cp` of a live WAL file),
+On SQLite a copy is taken with its's online backup API (never `cp` of a live WAL file),
 turned into one self-contained file (journal_mode=DELETE), and checked with
 `PRAGMA integrity_check` and a row count — on the copy, not the live database.
 Only then does it get its real name. If anything fails, nothing is pruned: one
 evidence copy `…_INTEGRITY_FAIL.corrupt` is kept and an `INTEGRITY_FAIL` flag is
-raised, which /healthz reports until a person has looked and removed it.
+raised, which /healthz reports until a person has looked and removed it. On PostgreSQL a copy is a pg_dump archive
+with its row counts beside it (library/pgbackup.py); the rest is the same.
 
 The result of each run goes to backup_status.json, whose age /healthz watches.
 """
@@ -17,6 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.db import Error as DatabaseError
+from django.db import connection
 
 KINDS = ('hourly', 'pre_deploy', 'manual')
 STATUS = 'backup_status.json'
@@ -25,6 +28,7 @@ FLAG = 'INTEGRITY_FAIL'
 # hourly × 24 ≥ the daily offsite interval (data-safety §6): a day of hourly restores.
 KEEP = {'hourly': 24, 'pre_deploy': 20, 'manual': None}   # manual: a person prunes it
 SUFFIX = '.sqlite3'
+PG_SUFFIX = '.dump'
 
 
 class BackupFailed(Exception):
@@ -33,6 +37,14 @@ class BackupFailed(Exception):
 
 def backup_dir() -> Path:
     return Path(settings.PMSERVER_BACKUP_DIR)
+
+
+def on_postgres() -> bool:
+    return connection.vendor == 'postgresql'
+
+
+def suffix() -> str:
+    return PG_SUFFIX if on_postgres() else SUFFIX
 
 
 def _now() -> datetime:
@@ -68,12 +80,55 @@ def verify(path: Path) -> int:
     return n
 
 
+def _dump(partial: Path, final: Path) -> int:
+    import psycopg
+
+    from . import pgbackup
+    try:
+        manifest = pgbackup.dump(partial)
+        n = pgbackup.verify(partial, manifest)
+        pgbackup.write_manifest(partial, manifest)
+    except (pgbackup.Failed, psycopg.Error) as exc:
+        raise BackupFailed(str(exc)) from exc
+    os.replace(pgbackup.manifest_path(partial), pgbackup.manifest_path(final))
+    return n
+
+
+def newest(kind: str) -> Path:
+    copies = sorted((backup_dir() / kind).glob('pmserver_*' + suffix()), key=lambda p: p.stat().st_mtime)
+    if not copies:
+        raise BackupFailed(f'no {kind} copy')
+    return copies[-1]
+
+
+def rehearse(path: Path | None, scratch: str, tell=lambda _msg: None) -> dict:
+    """Restore a copy for real into a database that is dropped again. A copy that has never been
+    restored is a hope; /healthz watches how old the last rehearsal is."""
+    import psycopg
+
+    from . import pgbackup
+    record = {'at': _now().isoformat(timespec='seconds')}
+    try:
+        path = path or newest('hourly')
+        record['file'] = str(path)
+        pgbackup.drop(scratch)                          # one a killed rehearsal left
+        result = pgbackup.restore(path, scratch, tell)
+        pgbackup.drop(scratch)
+    except (BackupFailed, pgbackup.Failed, psycopg.Error, OSError) as exc:
+        write_status(STATUS, {'rehearsal': {**record, 'ok': False, 'error': str(exc)[:500]}})
+        raise BackupFailed(str(exc)) from exc
+    record.update(ok=True, documents=result['documents'], seconds=result['seconds'])
+    write_status(STATUS, {'rehearsal': record})
+    return record
+
+
 def _prune(folder: Path, keep: int) -> list[Path]:
     """Oldest first by time, never by name (data-safety §10)."""
-    copies = sorted(folder.glob('pmserver_*' + SUFFIX), key=lambda p: p.stat().st_mtime)
+    copies = sorted(folder.glob('pmserver_*' + suffix()), key=lambda p: p.stat().st_mtime)
     gone = copies[:-keep] if keep and len(copies) > keep else []
     for p in gone:
         p.unlink()
+        p.with_name(p.name + '.json').unlink(missing_ok=True)
     return gone
 
 
@@ -97,13 +152,16 @@ def run(kind: str = 'hourly', note: str = '', keep: int | None = None) -> dict:
     started = time.monotonic()
     stamp = _now().strftime('%Y%m%d_%H%M%S')
     label = ''.join(c if c.isalnum() or c in '-_' else '-' for c in note)[:40]
-    name = f'pmserver_{stamp}{"_" + label if label else ""}{SUFFIX}'
+    name = f'pmserver_{stamp}{"_" + label if label else ""}{suffix()}'
     partial = folder / (name + '.partial')
     record = {'kind': kind, 'at': _now().isoformat(timespec='seconds'), 'file': str(folder / name)}
     try:
-        _copy(Path(settings.DATABASE_PATH), partial)
-        record['documents'] = verify(partial)
-    except (BackupFailed, sqlite3.Error, OSError) as exc:
+        if on_postgres():
+            record['documents'] = _dump(partial, folder / name)
+        else:
+            _copy(Path(settings.DATABASE_PATH), partial)
+            record['documents'] = verify(partial)
+    except (BackupFailed, sqlite3.Error, DatabaseError, OSError) as exc:
         record.update(ok=False, error=str(exc)[:500], seconds=round(time.monotonic() - started, 1))
         if partial.exists():
             for old in folder.glob('*_INTEGRITY_FAIL.corrupt'):   # keep one piece of evidence
@@ -122,7 +180,8 @@ def run(kind: str = 'hourly', note: str = '', keep: int | None = None) -> dict:
 # ── what /healthz reads ─────────────────────────────────────────────────────
 
 #: Older than this and the job has stopped (data-safety §16): hourly 2 h, daily 2 days.
-MAX_AGE = {'hourly': 2 * 3600, 'offsite': 2 * 86400}
+#: A rehearsal is weekly.
+MAX_AGE = {'hourly': 2 * 3600, 'offsite': 2 * 86400, 'rehearsal': 9 * 86400}
 
 
 def health() -> tuple[dict, list[str]]:
@@ -133,7 +192,10 @@ def health() -> tuple[dict, list[str]]:
     if (folder / FLAG).exists():
         problems.append('integrity_fail_flag')
         summary['flag'] = (folder / FLAG).read_text()[:200].strip()
-    for key, file, kind in (('hourly', STATUS, 'hourly'), ('offsite', OFFSITE_STATUS, 'offsite')):
+    watched = [('hourly', STATUS, 'hourly'), ('offsite', OFFSITE_STATUS, 'offsite')]
+    if on_postgres():
+        watched.append(('rehearsal', STATUS, 'rehearsal'))
+    for key, file, kind in watched:
         try:
             rec = json.loads((folder / file).read_text()).get(kind)
         except (OSError, ValueError):

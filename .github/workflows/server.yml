@@ -39,6 +39,12 @@ jobs:
       - name: pytest
         working-directory: server/backend
         run: python -m pytest -q
+      # pg_dump must not be older than the server; the backup tests are not to be skipped here.
+      - name: PostgreSQL 18 client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
       - name: pytest on PostgreSQL
         working-directory: server/backend
         env:
@@ -46,6 +52,7 @@ jobs:
           PMSERVER_PG_NAME: postgres
           PMSERVER_PG_USER: postgres
           PMSERVER_PG_PASSWORD: test
+          PMSERVER_TEST_PG_TOOLS: '1'
         run: python -m pytest -q
       - name: No missing migrations
         working-directory: server/backend

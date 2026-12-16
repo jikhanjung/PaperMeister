@@ -13,3 +13,7 @@
 # 나이로 계단식 보관(7일 전부·30일까지 주 1개·그 뒤 달 1개). 비낀 것: ASM 02:10, WegenersDream 월 02:30,
 # phyloserver 03:00. NAS 가 hard 마운트라 timeout 으로 감싼다. 첫 PDF 묶음(58 GB)은 손으로 먼저 보냈다.
 20 1 * * * flock -n /data/pmserver/logs/offsite.lock timeout 10800 python3 /srv/pmserver/bin/offsite_backup.py --prune --files >> /data/pmserver/logs/offsite.log 2>&1
+#
+# PostgreSQL로 옮긴 뒤에 붙인다(지금은 SQLite라 주석): 일요일 02:50 — 최신 시간별 사본을 임시 DB 에 실제로
+# 되살려 검사하고 지운다(약 4분). /healthz 가 9일을 넘기면 degraded 를 낸다.
+# 50 2 * * 0 flock -n /data/pmserver/logs/rehearsal.lock timeout 3600 /srv/pmserver/bin/rehearse_restore.sh >> /data/pmserver/logs/rehearsal.log 2>&1

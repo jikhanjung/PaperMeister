@@ -149,7 +149,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
-  - DB별 질의는 `library/fulltext`에만 있다. `PMSERVER_PG_HOST`(와 `_PORT`·`_NAME`·`_USER`·`_PASSWORD` 또는 `_PASSWORD_FILE`)를 주면 PostgreSQL 17+로 돈다 — **운영은 아직 SQLite이고, 백업이 SQLite 전용이라 운영에 쓰면 안 된다**(devlog 155).
+  - DB별 질의는 `library/fulltext`에만 있다. `PMSERVER_PG_HOST`(와 `_PORT`·`_NAME`·`_USER`·`_PASSWORD` 또는 `_PASSWORD_FILE`)를 주면 PostgreSQL 17+로 돈다 — **운영은 아직 SQLite다**(devlog 155).
   - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 검색어를 다듬어(`search_rank.repair_query` — `M'Coy`·`Cuen-Romero`에 따옴표, 괄호 옆에 `AND`) 다시 찾고, 그래도 안 되면 전체를 한 구절로 찾는다.
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
@@ -316,6 +316,21 @@ mkdir -p /data/pmserver/logs
 cd /srv/pmserver && docker compose down
 mv /data/pmserver/db/pmserver.sqlite3 /data/pmserver/db/pmserver.sqlite3.broken-$(date +%Y%m%d)   # -wal·-shm도 함께 옮긴다
 cp /data/pmserver/db/backup/<갈래>/pmserver_<시각>.sqlite3 /data/pmserver/db/pmserver.sqlite3
+docker compose up -d && curl -s http://127.0.0.1:8010/healthz
+```
+
+### PostgreSQL로 돌 때 (devlog 156 — 운영은 아직 아니다)
+
+- `db` 서비스는 `.env`에 `COMPOSE_PROFILES=postgres`가 있을 때만 뜬다. `PMSERVER_PG_DATA`(자료, SSD), `PMSERVER_PG_PASSWORD_FILE`도 `.env`에, 앱이 쓰는 `PMSERVER_PG_HOST=db`·`PMSERVER_PG_PASSWORD`는 `.env.django`에 둔다.
+- 사본은 `pmserver_<시각>.dump`와 `….dump.json`(줄 수·sha256) **두 파일이 한 벌**이다. 갈래·순환·NAS는 위와 같다. 세션은 들어 있지 않다.
+- 매주 되살리기 연습(`bin/rehearse_restore.sh`): `/healthz`의 `backup.rehearsal`이 9일을 넘기면 degraded다.
+
+```bash
+cd /srv/pmserver
+C="docker compose run --rm -T --no-deps web python manage.py"
+$C restore_db /app/hostdb/backup/<갈래>/pmserver_<시각>.dump --into pmserver_back   # 서버가 도는 채로, 약 4분. 검사까지 한다
+docker compose stop web worker assistant
+$C restore_db --swap pmserver_back                                                  # 지금 DB는 pmserver_before_<시각>으로 남는다
 docker compose up -d && curl -s http://127.0.0.1:8010/healthz
 ```
 

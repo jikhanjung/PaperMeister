@@ -12,7 +12,7 @@ from library import backup
 
 
 class Command(BaseCommand):
-    help = 'Back up the SQLite database: online copy, integrity check, then rotate.'
+    help = 'Back up the database: a consistent copy, checked, then rotate.'
 
     def add_arguments(self, parser):
         parser.add_argument('--kind', choices=backup.KINDS, default='hourly')

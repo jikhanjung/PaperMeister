@@ -66,8 +66,15 @@ LABEL org.opencontainers.image.title="PaperMeister Server" \
 # git: the library wiki is a git repository (wiki.store).
 # gosu: the entrypoint starts as root (to fix mount ownership) and drops to the
 # owner of the DB mount before running anything else.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates gosu git \
+# postgresql-client: pg_dump and pg_restore for the backups, of the server's own major
+# version (docker-compose.yml) — an older pg_dump refuses a newer server. From PostgreSQL's
+# own repository, by the key its image carries; over http, since apt checks signatures.
+COPY --from=postgres:18 /usr/local/share/keyrings/postgres.gpg.asc /usr/share/keyrings/postgres.gpg.asc
+RUN . /etc/os-release \
+ && echo "deb [signed-by=/usr/share/keyrings/postgres.gpg.asc] http://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates gosu git postgresql-client-18 \
  && rm -rf /var/lib/apt/lists/* \
  && gosu nobody true \
  && useradd --uid 1000 --user-group --no-create-home --home-dir /tmp app

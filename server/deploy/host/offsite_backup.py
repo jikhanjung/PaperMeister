@@ -8,6 +8,8 @@ Runs on the host with the standard library only, and never opens the live DB:
      VACUUM INTO the NAS as .part — freed pages with old sessions do not travel
   4. the NAS copy is checked read-only (integrity_check, no sessions) and renamed;
      a second copy the same day becomes .2, .3 (never overwritten)
+     On PostgreSQL the copy is a .dump that never had sessions, with its sha256 and row
+     counts in a .dump.json beside it: it is copied and read back against that.
   5. --prune: by age — all for 7 days, one a week to 30 days, one a month after
   6. --files: PDFs and OCR JSON are written once and never change, so rsync adds
      the new ones and deletes nothing
@@ -15,6 +17,7 @@ Result in <backup dir>/offsite_status.json, which /healthz reads.
 Installed as /srv/pmserver/bin/offsite_backup.py; cron: crontab.PaperMeister.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -27,7 +30,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 HOURLY_MAX_AGE = 2 * 3600
-NAME = re.compile(r'^pmserver_(\d{8})(?:\.(\d+))?\.sqlite3$')
+NAME = re.compile(r'^pmserver_(\d{8})(?:\.(\d+))?\.(?:sqlite3|dump)$')
 
 
 def log(msg):
@@ -47,7 +50,8 @@ def write_status(backup_dir: Path, record: dict):
 
 
 def newest_hourly(backup_dir: Path) -> Path:
-    copies = sorted((backup_dir / 'hourly').glob('pmserver_*.sqlite3'), key=lambda p: p.stat().st_mtime)
+    copies = sorted((p for p in (backup_dir / 'hourly').glob('pmserver_*') if p.suffix in ('.sqlite3', '.dump')),
+                    key=lambda p: p.stat().st_mtime)
     if not copies:
         raise RuntimeError('no hourly copy')
     age = time.time() - copies[-1].stat().st_mtime
@@ -84,11 +88,27 @@ def check(path: Path) -> int:
     return n
 
 
-def free_name(folder: Path, day: str) -> Path:
-    p = folder / f'pmserver_{day}.sqlite3'
+def sha256(path: Path) -> str:
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def copy_dump(src: Path, part: Path) -> int:
+    """The archive, read back from the NAS and held to the sha256 taken when it was checked."""
+    manifest = json.loads(src.with_name(src.name + '.json').read_text())
+    shutil.copyfile(src, part)
+    if sha256(part) != manifest['sha256']:
+        raise RuntimeError('the NAS copy differs from the archive')
+    if manifest['rows'].get('django_session') != 0 or manifest['rows']['library_document'] <= 0:
+        raise RuntimeError('the archive has sessions, or no documents')
+    return manifest['rows']['library_document']
+
+
+def free_name(folder: Path, day: str, suffix: str) -> Path:
+    p = folder / f'pmserver_{day}{suffix}'
     n = 2
     while p.exists():
-        p = folder / f'pmserver_{day}.{n}.sqlite3'
+        p = folder / f'pmserver_{day}.{n}{suffix}'
         n += 1
     return p
 
@@ -135,12 +155,16 @@ def main(argv=None) -> int:
         src = newest_hourly(a.backup_dir)
         dbdir = a.nas / 'db'
         dbdir.mkdir(parents=True, exist_ok=True)
-        final = free_name(dbdir, datetime.now().astimezone().strftime('%Y%m%d'))
+        final = free_name(dbdir, datetime.now().astimezone().strftime('%Y%m%d'), src.suffix)
         part = final.with_name(final.name + '.part')
         part.unlink(missing_ok=True)
         log(f'{src.name} -> {final}')
-        scrubbed_to(src, a.backup_dir / 'offsite.scratch.sqlite3', part)
-        record['documents'] = check(part)
+        if src.suffix == '.dump':
+            record['documents'] = copy_dump(src, part)
+            shutil.copyfile(src.with_name(src.name + '.json'), final.with_name(final.name + '.json'))
+        else:
+            scrubbed_to(src, a.backup_dir / 'offsite.scratch.sqlite3', part)
+            record['documents'] = check(part)
         os.replace(part, final)
         record.update(file=str(final), source=src.name, bytes=final.stat().st_size)
         log(f'db ok: {final.name} {final.stat().st_size / 1e9:.2f} GB, {record["documents"]} documents')
@@ -148,6 +172,7 @@ def main(argv=None) -> int:
             gone = to_prune([p.name for p in dbdir.iterdir()], datetime.now().astimezone().date())
             for name in gone:
                 (dbdir / name).unlink()
+                (dbdir / (name + '.json')).unlink(missing_ok=True)
             record['pruned'] = gone
             log(f'pruned {len(gone)}')
         if a.files:
