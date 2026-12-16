@@ -138,7 +138,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
 | `PMSERVER_REVIEW` | `off` | `on`이면 OCR 결과를 wrapper의 `/tasks/review`로 검토한 뒤 본문으로 삼는다(아래 OCR 검토) |
 | `PMSERVER_REVIEW_PROFILE` | `paleo` | 검토 규칙 묶음 |
-| `PMSERVER_REVIEW_HOLD_HOURS` | `6` | 새 문서가 검토를 기다리는 최대 시간. 넘으면 OCR 그대로 진행하고 검토는 백필로 이어 간다 |
+| `PMSERVER_REVIEW_HOLD_HOURS` | `6` | 새 문서가 검토를 기다리는 최대 시간. 넘으면 OCR 그대로 진행하고 검토는 백필로 이어 간다. Claude가 멈춰 있으면(로그인 풀림·사용량 한도) 기다리지 않고 바로 진행한다 |
 | `PMSERVER_REVIEW_MAX_JOBS` | `4` | wrapper에 내놓는 검토 수. 새 문서와 백필이 각각 이만큼 |
 | `PMSERVER_LLM_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | Info의 Qwen 주소. 비면 Info가 꺼진다 |
 | `PMSERVER_FIGURE_URL` | `PMSERVER_OCR_WRAPPER_URL`과 같음 | 도판 서버(ocrserver wrapper의 `/figures`) 주소. 비면 Figures 단계가 꺼진다 |

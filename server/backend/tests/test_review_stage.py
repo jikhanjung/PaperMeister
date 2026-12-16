@@ -27,6 +27,7 @@ class FakeReview:
         self.jobs, self.sent, self.down, self.refuse = {}, [], False, False
         self.status, self.fixes = 'done', {'Liostrocus': 'Liostracus'}
         self.damage = lambda job: job
+        self.waiting = {'paused_reason': None, 'progress': {'processing': 1}}
 
     def submit(self, path, raw, *, priority, profile, apply=True):
         if self.down:
@@ -64,7 +65,7 @@ class FakeReview:
         if job_id not in self.jobs:
             raise ReviewGone(job_id)
         if self.status != 'done':
-            return {'status': self.status, 'error': 'because', 'paused_reason': 'limit'}
+            return {'status': self.status, 'error': 'because', **self.waiting}
         return self.damage(copy.deepcopy(self.jobs[job_id]))
 
 
@@ -162,7 +163,7 @@ def test_turned_off_midway_lets_everything_go_on(data_dir, users, api, review, s
     assert doc.ocr_state == 'done' and not review.sent
 
 
-@pytest.mark.parametrize('state', ['deferred', 'processing'])
+@pytest.mark.parametrize('state', ['queued', 'processing'])
 def test_a_late_review_lets_the_document_go_and_comes_as_a_backfill(data_dir, users, api, review, state):
     doc = read(api, 'late')
     review.status = state
@@ -178,6 +179,32 @@ def test_a_late_review_lets_the_document_go_and_comes_as_a_backfill(data_dir, us
     review.status = 'done'
     review_stage.run_pass(later(hours=8))
     assert 'Liostracus' in Passage.objects.first().text and len(review.sent) == 1
+
+
+STOPPED = 'Claude login required'
+
+
+@pytest.mark.parametrize('status, waiting, goes_on', [
+    ('deferred', {'paused_reason': STOPPED, 'progress': {'queued': 1}}, True),
+    ('processing', {'paused_reason': STOPPED, 'progress': {'done': 1, 'queued': 2}}, True),
+    # Still to be screened, or being screened: it may come out needing no Claude.
+    ('queued', {'paused_reason': STOPPED, 'progress': {'queued': 1}}, False),
+    ('processing', {'paused_reason': STOPPED, 'progress': {'processing': 1}}, False),
+    ('processing', {'paused_reason': None, 'progress': {'done': 1, 'queued': 2}}, False),
+])
+def test_a_stopped_claude_does_not_hold_new_documents(data_dir, users, api, review, status, waiting, goes_on):
+    doc = read(api, 'stopped')
+    review.status, review.waiting = status, waiting
+    review_stage.run_pass()
+    assert review_stage.run_pass(later())['released'] == int(goes_on)
+    doc.refresh_from_db()
+    assert doc.ocr_state == ('done' if goes_on else 'running')
+    if goes_on:
+        run = run_of(doc)
+        assert (run.state, run.priority) == ('submitted', StageRun.BACKFILL) and STOPPED in run.error
+        review.status = 'done'
+        review_stage.run_pass(later(hours=1))                    # signed in again: the same job is taken
+        assert 'Liostracus' in Passage.objects.first().text and len(review.sent) == 1
 
 
 def test_a_wrapper_that_is_away_is_waited_for(data_dir, users, api, review):

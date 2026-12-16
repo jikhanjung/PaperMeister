@@ -17,6 +17,7 @@ import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import OperationalError
 from django.utils import timezone
 
 from pipeline.models import WorkerHeartbeat
@@ -47,7 +48,7 @@ class Command(BaseCommand):
             except BlockingIOError:
                 raise CommandError(f'another pipeline worker holds {lock_path}') from None
             if once:
-                self.one_pass(data_dir)
+                self.one_pass(data_dir, once=True)
             else:
                 self.loop(data_dir, interval)
 
@@ -63,7 +64,10 @@ class Command(BaseCommand):
         log.info('pipeline worker %s started (data %s)', __version__, data_dir)
         try:
             while not stopping:
-                self.one_pass(data_dir)
+                try:
+                    self.one_pass(data_dir)
+                except OperationalError:
+                    log.exception('the database did not answer: next pass')
                 deadline = time.monotonic() + interval
                 while not stopping and time.monotonic() < deadline:
                     time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
@@ -73,13 +77,13 @@ class Command(BaseCommand):
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
 
-    def one_pass(self, data_dir) -> None:
+    def one_pass(self, data_dir, once: bool = False) -> None:
         paused = (data_dir / PAUSE_NAME).exists()
         self.beat(WorkerHeartbeat.PAUSED if paused else WorkerHeartbeat.RUNNING)
         if not paused:
-            self.run_pass()
+            self.run_pass(once)
 
-    def run_pass(self) -> None:
+    def run_pass(self, once: bool = False) -> None:
         """Collect finished external jobs, then submit due ones, stage by stage."""
         from pipeline import (
             figs_stage,
@@ -89,24 +93,25 @@ class Command(BaseCommand):
             refs_stage,
             review_stage,
         )
-        counts = ocr_stage.run_pass()
-        if any(counts.values()):
-            log.info('ocr: %s', counts)
-        counts = review_stage.run_pass()
-        if any(counts.values()):
-            log.info('review: %s', counts)
-        counts = info_stage.run_pass(beat=lambda: self.beat(WorkerHeartbeat.RUNNING))
-        if any(counts.values()):
-            log.info('info: %s', counts)
-        counts = refs_stage.run_pass()
-        if any(counts.values()):
-            log.info('refs: %s', counts)
-        counts = figs_stage.run_pass()
-        if any(counts.values()):
-            log.info('figs: %s', counts)
-        counts = recon_stage.run_pass()
-        if any(counts.values()):
-            log.info('recon: %s', counts)
+        for name, stage_pass in (
+            ('ocr', ocr_stage.run_pass),
+            ('review', review_stage.run_pass),
+            ('info', lambda: info_stage.run_pass(beat=lambda: self.beat(WorkerHeartbeat.RUNNING))),
+            ('refs', refs_stage.run_pass),
+            ('figs', figs_stage.run_pass),
+            ('recon', recon_stage.run_pass),
+        ):
+            try:
+                counts = stage_pass()
+            except Exception:
+                # A locked database, an answer nobody expected: the others go on, and
+                # this one is tried again next pass, as after the restart it used to cost.
+                if once:
+                    raise
+                log.exception('%s: this pass failed', name)
+                continue
+            if any(counts.values()):
+                log.info('%s: %s', name, counts)
 
     def beat(self, state: str) -> None:
         WorkerHeartbeat.objects.update_or_create(

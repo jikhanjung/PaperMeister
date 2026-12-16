@@ -8,9 +8,10 @@ A document's review is a StageRun of its own ('review'), in one of two kinds:
 - **held** (`data['held_since']`): a new OCR result waits here before it becomes the
   document's text. The OCR run is done and its JSON is written, but there are no
   passages and `ocr_state` is not done, so Info, References and Figures wait too and
-  read the corrected text. Never for long: after PMSERVER_REVIEW_HOLD_HOURS, or when
-  there will be no answer, the document goes on with the text as it is (`release`)
-  and its review carries on as a backfill.
+  read the corrected text. Never for long: after PMSERVER_REVIEW_HOLD_HOURS, at once
+  when only a stopped Claude is missing (signed out, usage limit: hours, 2026-12-15),
+  or when there will be no answer, the document goes on with the text as it is
+  (`release`) and its review carries on as a backfill.
 - **backfill**: the document has its text already. Corrections go in through
   `ocr_stage.correct_text` (backup; the figures held to what they were made from),
   its figures' captions get the same corrections, and its references are parsed again.
@@ -108,6 +109,7 @@ def run_pass(now: datetime | None = None) -> dict:
             _later(run, now, DOWN_WAIT, f'poll: {exc}')
             return counts                                   # the wrapper is away: next time
         counts['reviewed'] += outcome == 'reviewed'
+        counts['released'] += outcome == 'released'
     for group in (Q(priority__lt=StageRun.BACKFILL), Q(priority=StageRun.BACKFILL)):
         # Each its own share, so a backfill never keeps a new document waiting.
         room = settings.PMSERVER_REVIEW_MAX_JOBS - active.filter(group, state=StageRun.SUBMITTED).count()
@@ -173,8 +175,18 @@ def submit(run: StageRun, now: datetime) -> bool:
     return True
 
 
+def _claude_stopped(job: dict) -> bool:
+    """Whether the job waits for nothing but a Claude that is stopped. The wrapper calls
+    that 'deferred', but a job already screened was seen as 'processing' with a
+    `paused_reason`. One still to be screened may need no Claude at all: not yet."""
+    if job['status'] == 'deferred':
+        return True
+    progress = job.get('progress') or {}
+    return bool(job.get('paused_reason') and progress.get('done') and not progress.get('processing'))
+
+
 def check(run: StageRun, now: datetime) -> str:
-    """'waiting' | 'reviewed' | 'again' | 'ended'. Raises requests' errors when the wrapper is away."""
+    """'waiting' | 'released' | 'reviewed' | 'again' | 'ended'. Raises requests' errors when the wrapper is away."""
     doc = run.document
     try:
         job = client().poll(run.external_id)
@@ -182,9 +194,14 @@ def check(run: StageRun, now: datetime) -> str:
         return _again(run)
     status = job['status']
     if status not in review_client.ENDED and status != review_client.DONE:
+        stopped = _claude_stopped(job)
+        outcome = 'waiting'
+        if stopped and held(run):
+            release(run, 'Claude is stopped')
+            outcome = 'released'
         _later(run, now, POLL_HELD if held(run) else POLL_BACKFILL,
-               f'deferred: {job.get("paused_reason") or ""}' if status == 'deferred' else '')
-        return 'waiting'
+               f'deferred: {job.get("paused_reason") or ""}' if stopped else '')
+        return outcome
     if status == 'cancelled':
         _end(run, StageRun.FAILED, f'job {run.external_id} cancelled')
         return 'ended'

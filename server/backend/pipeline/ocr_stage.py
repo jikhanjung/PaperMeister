@@ -230,6 +230,9 @@ def submit(run: StageRun, now: datetime) -> bool:
         _later(run, now, DOWN_WAIT, f'wrapper unreachable: {exc}')
         log.info('OCR wrapper unreachable: %s', exc)
         return False
+    except ocr.WrapperReplyNotJSON as exc:
+        _later(run, now, DOWN_WAIT, f'submit: {exc}')
+        return False
     run.state, run.external_id, run.next_check_at, run.error = StageRun.SUBMITTED, job_id, now + POLL_EVERY, ''
     run.save()
     Document.objects.filter(pk=doc.pk).update(ocr_state=Stage.RUNNING)
@@ -248,7 +251,8 @@ def check(run: StageRun, now: datetime) -> bool:
             return True
         _later(run, now, DOWN_WAIT, f'poll: {exc}')
         return False
-    except (requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ocr.WrapperReplyNotJSON, ValueError) as exc:
+        # Not JSON: while it restarts, the wrapper's proxy answers 200 with a page that says so.
         _later(run, now, DOWN_WAIT, f'poll: {exc}')
         return False
 

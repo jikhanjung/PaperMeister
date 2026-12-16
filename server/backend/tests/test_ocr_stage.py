@@ -121,6 +121,23 @@ def test_a_wrapper_that_is_down_is_waited_for_not_counted(data_dir, users, api, 
     assert (run.state, run.attempts) == ('submitted', 0)
 
 
+def test_the_restart_page_of_the_wrapper_is_waited_for(data_dir, users, api, wrapper, monkeypatch):
+    """HTTP 200 and an HTML page, while ocrserver restarts (2026-12-16): the worker died of it."""
+    def page(*args, **kw):
+        raise ocr.WrapperReplyNotJSON('not JSON')
+
+    doc = upload(api, 'alice', make_pdf(1, 'r'))
+    with monkeypatch.context() as m:
+        m.setattr(ocr, 'wrapper_submit', page)
+        assert ocr_stage.run_pass() == {'collected': 0, 'submitted': 0}
+    ocr_stage.run_pass(later(3))
+    with monkeypatch.context() as m:
+        m.setattr(ocr, 'wrapper_poll', page)
+        assert ocr_stage.run_pass(later(4)) == {'collected': 0, 'submitted': 0}
+    run = StageRun.objects.get(document=doc)
+    assert (run.state, run.attempts) == ('submitted', 0)
+
+
 def test_wrong_answers_count_and_three_give_up(data_dir, users, api, wrapper):
     doc = upload(api, 'alice', make_pdf(1, 'f'))
     wrapper.answer = lambda n: {'status': 'done_with_errors', 'total_pages': 10, 'done_pages': 2,
