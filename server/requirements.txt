@@ -13,7 +13,7 @@ nh3>=0.3.0
 Markdown>=3.8
 # used by the shared papermeister/ core
 requests>=2.34.2
-platformdirs>=4.14.9   # papermeister/paths.py
+platformdirs>=4.14.10   # papermeister/paths.py
 pypdfium2>=5.15.2
 Pillow>=13.0.0
 psycopg[binary]>=3.2    # PostgreSQL (devlog 20261216_P01)
