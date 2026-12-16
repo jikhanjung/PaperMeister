@@ -378,16 +378,14 @@ def test_a_second_start_shows_the_first(env):
     from pmsync.window import OneInstance
     shown = []
     first, second = OneInstance(), OneInstance()
-    assert not first.taken(show=True)
+    assert not first.taken()
     first.listen(lambda: shown.append(1))
-    for show, want in ((True, 1), (False, 1)):
-        assert second.taken(show=show)
-        end = time.monotonic() + 2
-        while time.monotonic() < end and not (shown and show):
-            QApplication.processEvents()
-            if not show and time.monotonic() > end - 1.5:
-                break
-        assert len(shown) == want
+    assert second.taken()
+    end = time.monotonic() + 5
+    while not shown and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert shown
     first.listener.close()
 
 

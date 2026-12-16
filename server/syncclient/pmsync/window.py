@@ -751,13 +751,13 @@ class OneInstance:
         self.name = f'pmsync-{ident}'
         self.listener: QLocalServer | None = None
 
-    def taken(self, *, show: bool) -> bool:
+    def taken(self) -> bool:
+        """Is there one already? Asking is what makes it show itself: the connection is the
+        whole message (on Windows, words written just before we end are not always read)."""
         sock = QLocalSocket()
         sock.connectToServer(self.name)
         if not sock.waitForConnected(500):
             return False
-        sock.write(b'show' if show else b'-')
-        sock.waitForBytesWritten(500)
         sock.disconnectFromServer()
         return True
 
@@ -767,13 +767,9 @@ class OneInstance:
         self.listener.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
 
         def incoming():
-            sock = self.listener.nextPendingConnection()
-            if sock is None:
-                return
-            if sock.bytesAvailable() or sock.waitForReadyRead(500):
-                if bytes(sock.readAll()) == b'show':
-                    on_show()
-            sock.deleteLater()
+            while (sock := self.listener.nextPendingConnection()) is not None:
+                sock.deleteLater()
+            on_show()
         self.listener.newConnection.connect(incoming)
         self.listener.listen(self.name)
 
@@ -789,7 +785,7 @@ def run(self_test: bool = False, background: bool = False) -> int:
         QTimer.singleShot(0, lambda: app.exit(0 if w.isVisible() else 1))
         return app.exec()
     one = OneInstance()
-    if one.taken(show=not background):
+    if one.taken():
         return 0
     w = SyncWindow(background=background)
     w.add_tray()
