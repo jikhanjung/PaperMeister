@@ -43,8 +43,29 @@ def env(tmp_path, monkeypatch, qapp):
     from pmsync import i18n
     monkeypatch.setattr(i18n, 'system_language', lambda: 'ko')   # these tests read the Korean text
     i18n.set_language('ko')
+    from PyQt6.QtCore import QCoreApplication, QEvent, QTimer
+
     from pmsync.window import SyncWindow
-    return SyncWindow, tmp_path
+    made = []
+
+    class Window(SyncWindow):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            made.append(self)
+
+    yield Window, tmp_path
+    # A window left behind goes on: its timers would look at the sources in the middle of
+    # another test, or another test closes it (the desktop's self-test closes every window).
+    for w in made:
+        w.prefs.watch = False
+        for t in w.findChildren(QTimer):
+            t.stop()
+        wait(w)
+        if w._update_thread is not None:
+            w._end_update()
+        w.tray = None
+        w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
 
 
 def wait(w, timeout=5):
@@ -440,7 +461,8 @@ def test_an_update_is_offered_and_installed_on_a_press(env, monkeypatch):
     wait_update(w)
     assert ran == [] and '올리기가 끝나면' in w.update_label.text()
     w._watch_thread = None
-    w._install_when_idle(Path('setup.exe'))
+    w._idle_timer.timeout.emit()
+    w._idle_timer.stop()
     assert ran == [(Path('setup.exe'), False), 'quit']
 
 

@@ -212,6 +212,7 @@ ID로 로그인한 뒤 쓴다. 서버가 템플릿으로 그리며 JS 프레임�
 | `/d/<sha256>/pdf`, `/d/<sha256>/fig/…` | PDF(inline), 그림 crop(`data/crops/`에 캐시, 지워도 다시 만든다) |
 | `/upload` | PDF 하나를 내 Uploads에 올린다(OCR 우선순위 맨 앞) |
 | `/download` | PaperMeister Sync(`syncclient/pmsync`)를 zip으로 내려받는다(0.17.0, `library/downloads.py`). zip은 요청 때 만든다 — pmsync + Zotero 소스가 쓰는 코어 4개(`papermeister/__init__·paths·zotero_client·file_utils`) + `requirements.txt` + Windows 실행용 `pmsync-gui.bat` + 이 서버 주소가 박힌 `README.txt`. 이미지에 `/app/syncclient/pmsync`가 들어간다. 설치 안내에 이 서버 주소와 내 ID가 채워져 나온다. **Windows 설치 프로그램**은 `<data>/downloads/`에 있는 가장 새 `PaperMeisterSync_v*_Setup.exe`(와 포터블 zip)를 맨 위에 내놓는다 — GitHub `pmsync.yml`이 만들고 `deploy/fetch_pmsync.sh X.Y.Z`가 가져온다([syncclient/README](syncclient/README.md)) |
+| `GET /api/v1/sync-client` | 다운로드 폴더의 가장 새 PaperMeister Sync 설치 파일: `{"version", "name", "size", "sha256"}`, 없으면 `{"version": null}`. 설치본이 자동 업데이트에 쓴다(0.30.0). 파일은 `GET /api/v1/sync-client/<버전>/installer` |
 | `/status` | 관리자: 워커 상태, 멈춤 스위치, 단계별 개수, 실패와 [다시] |
 | `/ask[?c=N]` | 조수(웹 채팅). 왼쪽 대화 목록, 가운데 대화, 오른쪽 출처 패널. 위 "조수 — 웹 채팅" 절 |
 

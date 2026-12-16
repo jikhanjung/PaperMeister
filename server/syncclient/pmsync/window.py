@@ -821,7 +821,10 @@ class SyncWindow(QWidget):
         if self.busy():                 # never in the middle of an upload
             self._show_offer(T('올리기가 끝나면 설치합니다'))
             self.update_btn.setEnabled(False)
-            QTimer.singleShot(1000, lambda: self._install_when_idle(path))
+            self._idle_timer = QTimer(self)
+            self._idle_timer.setSingleShot(True)
+            self._idle_timer.timeout.connect(lambda: self._install_when_idle(path))
+            self._idle_timer.start(1000)
             return
         try:
             update.install(path, background=self.isHidden())
