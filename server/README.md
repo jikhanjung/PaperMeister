@@ -137,6 +137,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
 | `PMSERVER_REVIEW` | `off` | `on`이면 OCR 결과를 wrapper의 `/tasks/review`로 검토한 뒤 본문으로 삼는다(아래 OCR 검토) |
+| `PMSERVER_SITE_NOTE` | 없음 | 모든 화면 위에 띄우는 한 줄. 시험 서버임을 알릴 때 쓴다 |
 | `PMSERVER_REVIEW_PROFILE` | `paleo` | 검토 규칙 묶음 |
 | `PMSERVER_REVIEW_HOLD_HOURS` | `6` | 새 문서가 검토를 기다리는 최대 시간. 넘으면 OCR 그대로 진행하고 검토는 백필로 이어 간다. Claude가 멈춰 있으면(로그인 풀림·사용량 한도) 기다리지 않고 바로 진행한다 |
 | `PMSERVER_REVIEW_MAX_JOBS` | `4` | wrapper에 내놓는 검토 수. 새 문서와 백필이 각각 이만큼 |
@@ -322,6 +323,8 @@ docker compose up -d && curl -s http://127.0.0.1:8010/healthz
 ### PostgreSQL로 돌 때 (devlog 156 — 운영은 아직 아니다)
 
 - `db` 서비스는 `.env`에 `COMPOSE_PROFILES=postgres`가 있을 때만 뜬다. `PMSERVER_PG_DATA`(자료, SSD), `PMSERVER_PG_PASSWORD_FILE`도 `.env`에, 앱이 쓰는 `PMSERVER_PG_HOST=db`·`PMSERVER_PG_PASSWORD`는 `.env.django`에 둔다.
+- SQLite에서 옮기기: `manage.py import_sqlite <백업.sqlite3>`(devlog 157, 약 6분). 비어 있는 DB에만 들어가고, 모든 행을 원본과 맞춘 뒤에야 이름을 받는다.
+- PostgreSQL 자료 폴더를 `db/`·`data/` 안에 두지 않는다 — entrypoint가 소유자를 바꿔 DB가 멈춘다.
 - 사본은 `pmserver_<시각>.dump`와 `….dump.json`(줄 수·sha256) **두 파일이 한 벌**이다. 갈래·순환·NAS는 위와 같다. 세션은 들어 있지 않다.
 - 매주 되살리기 연습(`bin/rehearse_restore.sh`): `/healthz`의 `backup.rehearsal`이 9일을 넘기면 degraded다.
 

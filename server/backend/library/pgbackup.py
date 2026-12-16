@@ -174,14 +174,15 @@ def copy_in(name: str, statement: bytes, lines, lanes: int = LANES) -> None:
     errors: list[BaseException] = []
 
     def lane(queue: Queue) -> None:
+        block = b''
         try:
             with connect(name) as con, con.cursor() as cur, cur.copy(statement) as copy:
                 while (block := queue.get()) is not None:
                     copy.write(block)
         except BaseException as exc:  # noqa: BLE001 — raised again by the caller
             errors.append(exc)
-            while queue.get() is not None:      # the feeder must not wait for this lane
-                pass
+            while block is not None:            # the feeder must not wait for this lane; an error
+                block = queue.get()             # at the very end comes after its None
 
     threads = [threading.Thread(target=lane, args=(q,), daemon=True) for q in queues]
     for t in threads:
@@ -203,7 +204,7 @@ def copy_in(name: str, statement: bytes, lines, lanes: int = LANES) -> None:
         for t in threads:
             t.join()
     if errors:
-        raise Failed(f'{PAGES}: {errors[0]}') from errors[0]
+        raise Failed(str(errors[0])) from errors[0]
 
 
 def restore(path: Path, name: str, tell=lambda _msg: None) -> dict:

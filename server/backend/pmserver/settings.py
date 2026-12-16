@@ -57,6 +57,8 @@ if _env_bool('DJANGO_BEHIND_TLS_PROXY'):
 # ── PaperMeister Server ──────────────────────────────────────────────────────
 
 #: web | worker — reported by /healthz so a role mix-up is visible.
+#: A line across the top of every page: which server this is, when it is not the real one.
+PMSERVER_SITE_NOTE = os.environ.get('PMSERVER_SITE_NOTE', '')
 PMSERVER_ROLE = os.environ.get('PMSERVER_ROLE', 'web')
 
 #: PDFs, OCR JSON, crops, worker lock and pause file. A mount in production.

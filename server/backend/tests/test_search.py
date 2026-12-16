@@ -91,6 +91,22 @@ def test_ranking_reads_no_page_and_excerpts_are_made_for_what_is_shown(data_dir,
             assert '**trilobite**' in m['snippet'] and f"page {m['page'] - 1}," in m['snippet'].replace('**', '')
 
 
+def test_the_web_list_makes_excerpts_one_screen_at_a_time(data_dir, users, api, client, monkeypatch):
+    """The whole ranked list (up to 1,000 documents) is kept; reading its pages took 2 to 5 s."""
+    from django.contrib.auth import get_user_model
+
+    from library import fulltext, pages
+    for i in range(3):
+        doc_with(api, 'alice', f'd{i}', ['a trilobite, once'])
+    monkeypatch.setattr(pages, 'SEARCH_PER_PAGE', 2)
+    asked, real = [], fulltext.snippets
+    monkeypatch.setattr(fulltext, 'snippets', lambda q, ids: asked.append(len(ids)) or real(q, ids))
+    client.force_login(get_user_model().objects.get(username='alice'))
+    first = client.get('/search', {'q': 'trilobite', 'scope': 'all'}).content.decode()
+    rest = client.get('/search', {'q': 'trilobite', 'scope': 'all', 'page': 2, 'part': 1}).content.decode()
+    assert asked == [2, 1] and first.count('<mark>') == 2 and rest.count('<mark>') == 1
+
+
 def test_more_excerpts_than_one_query_takes(data_dir, users, api):
     from library import fulltext
     doc = doc_with(api, 'alice', 'long', [f'trilobite page {p} of a long monograph' for p in range(620)])

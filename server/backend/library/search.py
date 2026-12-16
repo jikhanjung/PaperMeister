@@ -47,8 +47,12 @@ def collection_documents(collection: Collection, ids: set[int] | None = None) ->
 
 
 def search(user, query: str, *, scope: str = 'all', collection: Collection | None = None,
-           limit: int = 50, max_passages: int = 200_000) -> list[dict]:
-    """[{'document': Document, 'rank': float, 'matches': [{'page', 'snippet'}]}], best first."""
+           limit: int = 50, max_passages: int = 200_000, snippets: bool = True) -> list[dict]:
+    """[{'document': Document, 'rank': float, 'matches': [{'page', 'snippet'}]}], best first.
+
+    Without `snippets` the matches name their passage instead; give what is shown to
+    `with_snippets`. An excerpt means reading the page it comes from, and a screen shows 50
+    documents of up to 1,000."""
     query = (query or '').strip()
     if not query:
         return []
@@ -76,10 +80,6 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
             entry = found[doc_id] = {'rank': rank, 'matches': []}
         if len(entry['matches']) < SNIPPETS_PER_DOCUMENT:
             entry['matches'].append({'page': page, 'passage': passage_id})
-    snippets = fulltext.snippets(reading, [m['passage'] for e in found.values() for m in e['matches']])
-    for entry in found.values():
-        entry['matches'] = [{'page': m['page'], 'snippet': snippets[m['passage']]} for m in entry['matches']
-                            if m['passage'] in snippets]     # rewritten between the two queries: gone
     # Title/author-only matches (no body hit): no snippet; the title tier places them.
     for doc_id, rank in meta:
         if len(found) >= limit:
@@ -90,4 +90,16 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
     docs = Document.objects.in_bulk(list(found))
     terms = query_terms(query)
     results = [dict(entry, document=docs[doc_id]) for doc_id, entry in found.items() if doc_id in docs]
-    return sorted(results, key=lambda r: (title_tier(r['document'].title, terms), r['rank']))
+    results.sort(key=lambda r: (title_tier(r['document'].title, terms), r['rank']))
+    return with_snippets(query, results) if snippets else results
+
+
+def with_snippets(query: str, results: list[dict]) -> list[dict]:
+    """Results of `search(…, snippets=False)`, with an excerpt for each match."""
+    reading = fulltext.read((query or '').strip())
+    if reading is None:
+        return results
+    made = fulltext.snippets(reading, [m['passage'] for r in results for m in r['matches']])
+    return [dict(r, matches=[{'page': m['page'], 'snippet': made[m['passage']]} for m in r['matches']
+                             if m['passage'] in made])       # rewritten since the search: gone
+            for r in results]

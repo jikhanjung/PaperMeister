@@ -69,7 +69,7 @@ from .queries import (
     visible_collections,
     visible_documents,
 )
-from .search import collection_documents, search, shown_subtree, subtree_ids
+from .search import collection_documents, search, shown_subtree, subtree_ids, with_snippets
 from .snapshot import FOLDER_ROOT
 from .text_view import (
     PAGES_PER_VIEW,
@@ -339,18 +339,19 @@ def search_page(request):
         # Who I share with and what they keep private are part of the key: a change shows at once.
         peers = sorted(peer_ids(request.user))
         sharing = (peers, sorted(hidden_collection_ids(peers)))
-        key = 'search:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk, sharing)).encode()).hexdigest()
+        key = 'search-ranked:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk, sharing)).encode()).hexdigest()
         cached = cache.get(key)
         if cached is None:
             started = time.monotonic()
-            results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP)
+            results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP,
+                             snippets=False)
             took = time.monotonic() - started
             cache.set(key, (results, took), SEARCH_CACHE_SECONDS)
         else:
             results, took = cached
     page = Paginator(results, SEARCH_PER_PAGE).get_page(request.GET.get('page'))
     hits = [dict(r, snippets=[{'page': m['page'], 'html': snippet_html(m['snippet'])} for m in r['matches']])
-            for r in page.object_list]
+            for r in with_snippets(q, page.object_list)]
     selected = request.GET.get('d', '').lower()
     if request.GET.get('part'):
         return render(request, 'library/_hits.html', {'results': hits, 'page': page, 'selected': selected})

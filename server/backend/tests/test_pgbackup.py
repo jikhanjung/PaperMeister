@@ -159,3 +159,11 @@ def test_the_nas_gets_the_archive_and_its_counts(library, tmp_path, monkeypatch)
 def test_search_after_changes_made_in_lanes(library):
     """copy_in takes the rows out of order: the index still finds every one."""
     assert len(fulltext.passages(fulltext.read('삼엽충'), 999)) == 120
+
+
+@pytest.mark.parametrize('lines', [[b'1\tnot a number\n'], [b'1\tnot a number\n' * 100_000] * 40])
+def test_a_refused_row_is_an_error_not_a_wait(library, lines):
+    """PostgreSQL may say so only once the last row is sent."""
+    from library import pgbackup
+    with pytest.raises(pgbackup.Failed, match='invalid input'):
+        pgbackup.copy_in(None, b'COPY library_passage (document_id, page) FROM STDIN', iter(lines), 2)
