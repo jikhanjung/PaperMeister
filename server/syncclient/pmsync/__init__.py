@@ -4,7 +4,7 @@ Each sync: read the source into a full snapshot, PUT it, then upload only the
 files the server says it lacks (devlog 20261207_P01, "동기화"). Knows nothing of
 Django; talks to the server's API v1.
 """
-__version__ = '0.3.0'
+__version__ = '0.4.0'
 
 #: The snapshot protocol (X-PMSync-Version) a full snapshot goes as: every server takes it.
 PROTOCOL = 1

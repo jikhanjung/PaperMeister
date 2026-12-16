@@ -6,15 +6,26 @@ and a log. The sync runs on a worker thread. A source the server refuses because
 the snapshot would remove most of it is asked about afterwards, and sent again
 with allow_mass_removal only if the user says so.
 
+With [새 PDF 지켜보기] on, a Watcher (pmsync.watch) looks at the sources on a thread of
+its own and new PDFs go up by themselves; closing the window then leaves it in the tray.
+The watcher only adds: what went away or changed waits for [지금 동기화]. A second start
+shows the window of the first (one watcher, one tray icon).
+
 Same settings and caches as the CLI (pmsync.config); either can be used.
 """
+import getpass
+import hashlib
+import os
 from datetime import datetime
 from pathlib import Path
 
 import requests
-from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QObject, QRectF, Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -25,20 +36,25 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSystemTrayIcon,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from . import __version__, config, i18n
+from . import __version__, autostart, config, i18n, sent
 from .client import Server, ServerError
 from .hashcache import HashCache
 from .i18n import T
 from .sync import sync_source
+from .watch import Look, Watcher
+
+WATCH_TICK_MS = 15_000      # the watcher itself knows whose turn it is
 
 
 def kind_label(kind: str) -> str:
@@ -124,6 +140,78 @@ class SyncWorker(QObject):
             self.line.emit(line)
         if status:
             self.status.emit(status)
+
+
+class WatchWorker(QObject):
+    """One tick of the watcher, off the GUI thread."""
+
+    status = pyqtSignal(str)
+    looked = pyqtSignal(object)     # list[Look]
+
+    def __init__(self, watcher, server, sources):
+        super().__init__()
+        self.watcher, self.server, self.sources = watcher, server, sources
+
+    def run(self):
+        looks = []
+        try:
+            looks = self.watcher.tick(self.server, self.sources, progress=self._progress)
+        finally:
+            self.looked.emit(looks)
+
+    def _progress(self, name, stage, **info):
+        try:
+            status = progress_text(name, stage, info)[1]
+        except Exception:  # noqa: BLE001 — a progress line must never stop the watching
+            return
+        if status:
+            self.status.emit(status)
+
+
+def look_text(look: Look) -> str:
+    """The log line for what a look at a source found; '' when there is nothing to say."""
+    if look.kind == 'sent':
+        r = look.report
+        line = T('새 PDF {n}편을 보냈습니다 (올림 {uploaded}, {mb} MB)', n=look.new, uploaded=r.uploaded,
+                 mb=f'{r.upload_bytes / 1e6:.1f}')
+        if r.failed:
+            line += T(', 실패 {n}', n=len(r.failed)) + ' — ' + '; '.join(r.failed[:3])
+        if r.not_local:
+            line += T(', 여기에 없음 {n}', n=len(r.not_local))
+        return line
+    if look.kind == 'held':
+        return T('새 PDF {n}편이 한꺼번에 들어와 멈췄습니다. [올리기]를 누르면 올립니다.', n=look.new)
+    if look.kind == 'unsynced':
+        return T('[지금 동기화]를 한 번 하면 그 뒤로 새 PDF를 지켜봅니다.')
+    if look.kind == 'away':
+        return T('닿지 않아 다시 시도합니다: {error}', error=look.error)
+    if look.kind == 'error':
+        return T('지켜보기 오류: {error}', error=look.error)
+    if look.unready:
+        return T('아직 다 받지 않은 것 같아 기다리는 파일 {n}개: {files}', n=len(look.unready),
+                 files=', '.join(look.unready[:3]))
+    if look.gone or look.changed:
+        return T('없어진 파일 {gone}개, 바뀐 파일 {changed}개는 [지금 동기화]를 누르면 반영합니다.',
+                 gone=look.gone, changed=look.changed)
+    return ''
+
+
+def app_icon() -> QIcon:
+    pix = QPixmap(64, 64)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(QColor('#2563a8'))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawRoundedRect(QRectF(2, 2, 60, 60), 12, 12)
+    font = QFont()
+    font.setPixelSize(30)
+    font.setBold(True)
+    p.setFont(font)
+    p.setPen(QColor('white'))
+    p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, 'PM')
+    p.end()
+    return QIcon(pix)
 
 
 def mb(n: float) -> str:
@@ -237,7 +325,8 @@ class ZoteroDialog(QDialog):
 
 
 class SyncWindow(QWidget):
-    def __init__(self, *, server_factory=Server, sync_fn=sync_source, ask=None):
+    def __init__(self, *, server_factory=Server, sync_fn=sync_source, ask=None, background=False,
+                 watcher: Watcher | None = None):
         super().__init__()
         self.server_factory, self.sync_fn = server_factory, sync_fn
         # ask(title, text) -> bool; a dialog by default, a stub in tests.
@@ -249,12 +338,26 @@ class SyncWindow(QWidget):
         self.last_sync: dict[int, str] = {}
         self._thread: QThread | None = None
         self._refused: list[str] = []
+        self.watcher = watcher or Watcher(config.data_dir() / 'hashes.sqlite3')
+        self._watch_thread: QThread | None = None
+        self._after_watch = None        # a sync asked for while the watcher was at work
+        self._held: dict[str, int] = {}             # source → new PDFs waiting for a yes
+        self._said: dict[str, str] = {}             # source → the watcher's last line about it
+        self.tray: QSystemTrayIcon | None = None
+        self._quitting = self._told_of_tray = False
+        self.setWindowIcon(app_icon())
         self.setWindowTitle(f'PaperMeister Sync {__version__}')
         self.resize(760, 560)
         self._build()
         self._fill_sources()
-        if self.prefs.server and self.prefs.user_id:
-            self.check_login()
+        if self.prefs.server and self.prefs.user_id and not background:
+            self.check_login()          # in the background the watcher tries by itself: no network yet, maybe
+        self.watch_timer = QTimer(self)
+        self.watch_timer.setInterval(WATCH_TICK_MS)
+        self.watch_timer.timeout.connect(self.watch_tick)
+        if self.prefs.watch:
+            self.watch_timer.start()
+            QTimer.singleShot(0, self.watch_tick)
 
     # ── layout ──
     def _build(self):
@@ -304,6 +407,26 @@ class SyncWindow(QWidget):
         row.addWidget(self.sync_btn)
         row.addWidget(self.status_label, 1)
         v.addLayout(row)
+        row = QHBoxLayout()
+        self.watch_box = QCheckBox(T('새 PDF 지켜보기'))
+        self.watch_box.setToolTip(T('새 PDF가 들어오면 저절로 올립니다. 지우거나 바꾼 것은 [지금 동기화]를 눌러야 반영합니다.'))
+        self.watch_box.setChecked(self.prefs.watch)
+        self.watch_box.toggled.connect(self.set_watch)
+        self.start_box = QCheckBox(T('Windows를 켤 때 자동으로 시작'))
+        self.start_box.setVisible(autostart.available())
+        if autostart.available():
+            self.start_box.setChecked(autostart.enabled())
+        self.start_box.toggled.connect(self.set_autostart)
+        self.held_label = QLabel('')
+        self.held_btn = QPushButton(T('올리기'))
+        self.held_btn.clicked.connect(self.allow_held)
+        row.addWidget(self.watch_box)
+        row.addWidget(self.start_box)
+        row.addStretch()
+        row.addWidget(self.held_label)
+        row.addWidget(self.held_btn)
+        v.addLayout(row)
+        self._show_held()
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         v.addWidget(self.log, 3)
@@ -374,6 +497,7 @@ class SyncWindow(QWidget):
         config.save(self.prefs)
         self._fill_sources()
         self._update_buttons()
+        self.watcher.look_soon()
         return True
 
     def add_folder(self, path: str, name: str = '') -> bool:
@@ -409,6 +533,10 @@ class SyncWindow(QWidget):
     def start_sync(self, *, only: list[str] | None = None, allow: set[str] = frozenset()):
         if self.server is None or self._thread is not None:
             return
+        if self._watch_thread is not None:      # one at a time: it goes when the watcher is done
+            self._after_watch = lambda: self.start_sync(only=only, allow=allow)
+            self.status_label.setText(T('지켜보기가 올리는 중 — 끝나면 동기화합니다'))
+            return
         sources = [s for s in self.prefs.sources if only is None or s.name in only]
         self._refused = []
         self.say(T('동기화 시작 {time}', time=f'{datetime.now():%H:%M:%S}'))
@@ -432,6 +560,10 @@ class SyncWindow(QWidget):
         self.status_label.setText(T('끝') if ok else T('끝 — 로그를 보세요'))
         self.refresh_last_sync()
         self._update_buttons()
+        self._said.clear()
+        self._held.clear()
+        self._show_held()
+        self.watcher.look_soon()
         refused, self._refused = self._refused, []
         allowed = {n for n in refused if self.ask(
             T('많이 지우는 동기화'),
@@ -443,7 +575,7 @@ class SyncWindow(QWidget):
     def set_language(self, code: str):
         """Switch the window's language now, and remember it. The layout is built again;
         what was typed, the login state and the log stay."""
-        if code == i18n.language() or self._thread is not None:
+        if code == i18n.language() or self.busy():
             return
         self.prefs.language = code
         config.save(self.prefs)
@@ -461,20 +593,209 @@ class SyncWindow(QWidget):
         self.user_edit.setText(user_text)
         self.log.setPlainText(log_text)
         self._fill_sources()
+        self._tray_menu()
         if self.server is not None:
             self.check_login()
 
     def busy(self) -> bool:
-        return self._thread is not None
+        return self._thread is not None or self._watch_thread is not None
+
+    # ── watching ──
+    def set_watch(self, on: bool):
+        self.prefs.watch = on
+        config.save(self.prefs)
+        if not on:
+            self.watch_timer.stop()
+            self._held.clear()
+            self._show_held()
+            return
+        self._said.clear()
+        self.watcher.look_soon()
+        self.watch_timer.start()
+        fresh = [s.name for s in self.prefs.sources if sent.load(self.server, s.server_id) is None]
+        if self.server is not None and fresh and self._thread is None and self.ask(T('새 PDF 지켜보기'), T(
+                '지켜보려면 먼저 한 번 동기화해야 합니다: {names}\n지금 할까요?', names=', '.join(fresh))):
+            self.start_sync(only=fresh)
+        else:
+            self.watch_tick()
+
+    def set_autostart(self, on: bool):
+        try:
+            autostart.set_enabled(on)
+        except OSError as exc:
+            self.say(T('자동 시작을 바꾸지 못했습니다: {error}', error=exc))
+        if on and not self.prefs.watch:
+            self.watch_box.setChecked(True)
+
+    def watch_tick(self):
+        if not self.prefs.watch or self.busy() or not (self.prefs.server and self.prefs.user_id and self.prefs.sources):
+            return
+        server = self.server or self.server_factory(self.prefs.server, self.prefs.user_id)
+        self._watch_thread = QThread(self)
+        self._watch_worker = WatchWorker(self.watcher, server, list(self.prefs.sources))
+        self._watch_worker.moveToThread(self._watch_thread)
+        self._watch_thread.started.connect(self._watch_worker.run)
+        self._watch_worker.status.connect(self.status_label.setText)
+        self._watch_worker.looked.connect(self._looked)
+        self._watch_thread.start()
+
+    def _looked(self, looks: list):
+        self._watch_thread.quit()
+        self._watch_thread.wait()
+        self._watch_thread = None
+        went = 0
+        for look in looks:
+            text = look_text(look)
+            if text and (look.kind == 'sent' or text != self._said.get(look.source)):
+                self.say(f'{datetime.now():%m-%d %H:%M} {look.source}: {text}')
+            self._said[look.source] = text
+            if look.kind == 'sent':
+                went += look.new - len(look.report.failed) - len(look.report.not_local)
+                self.status_label.setText(T('지켜보는 중'))
+            if look.kind == 'held' and look.source not in self._held:
+                self.notify(f'{look.source}: {text}')
+            if look.kind == 'held':
+                self._held[look.source] = look.new
+            else:
+                self._held.pop(look.source, None)
+        self._show_held()
+        if went > 0:
+            self.notify(T('새 PDF {n}편을 올렸습니다.', n=went))
+        if self.server is None and any(k.kind in ('quiet', 'waiting', 'sent', 'held') for k in looks):
+            self.check_login()          # the server answers: fill in the login line and the last syncs
+        after, self._after_watch = self._after_watch, None
+        if after is not None:
+            after()
+
+    def _show_held(self):
+        n = sum(self._held.values())
+        self.held_label.setText(T('새 PDF {n}편이 기다립니다', n=n) if n else '')
+        self.held_label.setVisible(bool(n))
+        self.held_btn.setVisible(bool(n))
+
+    def allow_held(self):
+        for src in self.prefs.sources:
+            if src.name in self._held:
+                self.watcher.allow(src)
+        self._held.clear()
+        self._show_held()
+        self.watch_tick()
+
+    # ── the tray ──
+    def add_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray = QSystemTrayIcon(app_icon(), self)
+        self.tray.setToolTip('PaperMeister Sync')
+        self.tray.activated.connect(lambda why: self.show_up() if why in (
+            QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        self.tray.messageClicked.connect(self.show_up)
+        self._tray_menu()
+        self.tray.show()
+
+    def _tray_menu(self):
+        if self.tray is None:
+            return
+        menu = QMenu(self)
+        menu.addAction(T('열기'), self.show_up)
+        menu.addAction(T('지금 동기화'), self.start_sync)
+        menu.addSeparator()
+        menu.addAction(T('끝내기'), self.quit)
+        self.tray.setContextMenu(menu)
+
+    def notify(self, text: str):
+        if self.tray is not None:
+            self.tray.showMessage('PaperMeister Sync', text, app_icon())
+
+    def show_up(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        if self.server is None and self.prefs.server and self.prefs.user_id and not self.busy():
+            self.check_login()
+
+    def closeEvent(self, event):
+        if self.prefs.watch and self.tray is not None and not self._quitting:
+            event.ignore()
+            self.hide()
+            if not self._told_of_tray:
+                self._told_of_tray = True
+                self.notify(T('계속 지켜봅니다. 끝내려면 이 아이콘의 메뉴에서 [끝내기]를 고르세요.'))
+            return
+        event.accept()
+        if self.tray is not None:
+            self.quit()
+
+    def session_ending(self, *_):
+        """Windows is shutting down, or an installer is replacing us: close for real."""
+        self._quitting = True
+
+    def quit(self):
+        self._quitting = True
+        self.watch_timer.stop()
+        if self.tray is not None:
+            self.tray.hide()
+        if self.busy():
+            # An upload is under way on a thread that can't be stopped half-way. Nothing is lost
+            # by leaving: the file is not in the record of what was sent, so it goes next time.
+            os._exit(0)
+        QApplication.quit()
 
 
-def run(self_test: bool = False) -> int:
-    """The window. `self_test` shows it and quits at once with 0 — the frozen build's smoke
-    test: it proves Qt, its platform plugin and every module the window imports made it in."""
+class OneInstance:
+    """The first window listens on a name of this user's and this settings folder's; a later
+    start tells it to show itself, and ends."""
+
+    def __init__(self):
+        ident = hashlib.sha256(f'{getpass.getuser()}|{config.config_dir()}'.encode()).hexdigest()[:16]
+        self.name = f'pmsync-{ident}'
+        self.listener: QLocalServer | None = None
+
+    def taken(self, *, show: bool) -> bool:
+        sock = QLocalSocket()
+        sock.connectToServer(self.name)
+        if not sock.waitForConnected(500):
+            return False
+        sock.write(b'show' if show else b'-')
+        sock.waitForBytesWritten(500)
+        sock.disconnectFromServer()
+        return True
+
+    def listen(self, on_show) -> None:
+        QLocalServer.removeServer(self.name)        # left by a crash
+        self.listener = QLocalServer()
+        self.listener.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+
+        def incoming():
+            sock = self.listener.nextPendingConnection()
+            if sock is None:
+                return
+            if sock.bytesAvailable() or sock.waitForReadyRead(500):
+                if bytes(sock.readAll()) == b'show':
+                    on_show()
+            sock.deleteLater()
+        self.listener.newConnection.connect(incoming)
+        self.listener.listen(self.name)
+
+
+def run(self_test: bool = False, background: bool = False) -> int:
+    """The window. `background` (the start with Windows) leaves it in the tray. `self_test` shows
+    it and quits at once with 0 — the frozen build's smoke test: it proves Qt, its platform
+    plugin and every module the window imports made it in."""
     app = QApplication.instance() or QApplication([])
-    w = SyncWindow()
-    w.show()
     if self_test:
-        from PyQt6.QtCore import QTimer
+        w = SyncWindow()
+        w.show()
         QTimer.singleShot(0, lambda: app.exit(0 if w.isVisible() else 1))
+        return app.exec()
+    one = OneInstance()
+    if one.taken(show=not background):
+        return 0
+    w = SyncWindow(background=background)
+    w.add_tray()
+    one.listen(w.show_up)
+    app.setQuitOnLastWindowClosed(w.tray is None)
+    app.commitDataRequest.connect(w.session_ending)
+    if not (background and w.prefs.watch and w.tray is not None):
+        w.show()
     return app.exec()

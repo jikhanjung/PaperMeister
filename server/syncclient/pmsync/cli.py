@@ -5,12 +5,15 @@
   add-zotero --library ID --key KEY --name NAME [--zotero-dir DIR] [--collection KEY_OR_NAME ...]
   sources                              list what is configured
   sync [--source NAME] [--dry-run] [--allow-mass-removal] [--workers N]
+  watch [--source NAME] [--every SECONDS] [--max-new N]
+                                       keep running and send new PDFs as they appear (adds only)
   status [--source NAME]               the server's counts for each source
   gui                                  the window (needs PyQt6)
 """
 import argparse
 import logging
 import sys
+import time
 from pathlib import Path
 
 import requests
@@ -19,6 +22,7 @@ from . import __version__, config
 from .client import Server, ServerError
 from .hashcache import HashCache
 from .sync import sync_source
+from .watch import FOLDER_EVERY, MAX_NEW, Look, Watcher
 
 
 def _server(prefs) -> Server:
@@ -111,6 +115,46 @@ def cmd_sync(args, prefs):
     return status
 
 
+def look_text(look: Look) -> str:
+    """One line for what a look at a source found; '' when there is nothing to say."""
+    if look.kind == 'sent':
+        r = look.report
+        return (f'{look.new} new PDFs, uploaded {r.uploaded} ({r.upload_bytes / 1e6:.1f} MB)'
+                + (f', {len(r.failed)} failed (tried again later): ' + '; '.join(r.failed[:3]) if r.failed else '')
+                + (f', {len(r.not_local)} not available here' if r.not_local else ''))
+    if look.kind == 'held':
+        return f'{look.new} new PDFs at once: held. Run `sync`, or `watch` with a larger --max-new (0: no limit)'
+    if look.kind == 'unsynced':
+        return 'not synced from here yet: run `sync` once, then new PDFs go by themselves'
+    if look.kind == 'away':
+        return f'cannot be reached, trying again: {look.error}'
+    if look.kind == 'error':
+        return look.error
+    if look.unready:
+        return f'{len(look.unready)} not complete yet: ' + ', '.join(look.unready[:3])
+    if look.gone or look.changed:
+        return f'{look.gone} files gone and {look.changed} changed since they were sent: run `sync` to send that'
+    return ''
+
+
+def cmd_watch(args, prefs):
+    server, sources = _server(prefs), _chosen(prefs, args.source)
+    watcher = Watcher(config.data_dir() / 'hashes.sqlite3', max_new=args.max_new or sys.maxsize,
+                      folder_every=max(5, args.every))
+    said: dict[str, str] = {}
+    print(f'watching {", ".join(s.name for s in sources)} (Ctrl-C to stop)', flush=True)
+    try:
+        while True:
+            for look in watcher.tick(server, sources):
+                text = look_text(look)
+                if text and (look.kind == 'sent' or text != said.get(look.source)):
+                    print(f'{time.strftime("%m-%d %H:%M")} {look.source}: {text}', flush=True)
+                said[look.source] = text
+            time.sleep(5)
+    except KeyboardInterrupt:
+        return 0
+
+
 def cmd_status(args, prefs):
     server = _server(prefs)
     for src in _chosen(prefs, args.source):
@@ -146,19 +190,25 @@ def main(argv=None) -> int:
     s.add_argument('--dry-run', action='store_true')
     s.add_argument('--allow-mass-removal', action='store_true')
     s.add_argument('--workers', type=int, default=3)
+    s = sub.add_parser('watch')
+    s.add_argument('--source')
+    s.add_argument('--every', type=int, default=FOLDER_EVERY, help='seconds between looks at a folder')
+    s.add_argument('--max-new', type=int, default=MAX_NEW,
+                   help=f'hold more new PDFs at once than this (default {MAX_NEW}; 0: no limit)')
     s = sub.add_parser('status')
     s.add_argument('--source')
     s = sub.add_parser('gui')
     s.add_argument('--self-test', action='store_true', help=argparse.SUPPRESS)
+    s.add_argument('--background', action='store_true', help='start in the tray, with no window')
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format='%(message)s')
     if args.cmd == 'gui':
         from .window import run
-        return run(self_test=args.self_test)
+        return run(self_test=args.self_test, background=args.background)
     prefs = config.load()
     try:
         return {'login': cmd_login, 'add-folder': cmd_add_folder, 'add-zotero': cmd_add_zotero,
-                'sources': cmd_sources, 'sync': cmd_sync, 'status': cmd_status}[args.cmd](args, prefs) or 0
+                'sources': cmd_sources, 'sync': cmd_sync, 'watch': cmd_watch, 'status': cmd_status}[args.cmd](args, prefs) or 0
     except ServerError as exc:
         print(f'server: {exc}', file=sys.stderr)
         return 1

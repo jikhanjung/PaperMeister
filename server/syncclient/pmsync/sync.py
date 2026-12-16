@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import sent
 from .client import Server, ServerError
 from .config import SourceConfig
 from .hashcache import HashCache
@@ -138,9 +139,19 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
     report.summary = merge_summaries(parts, result)
     tell('snapshot', summary=report.summary, missing=len(result['missing']))
 
+    failed = upload_missing(server, cache, scan, result['missing'], report, tell, workers)
+    sent.remember(server, source_id, snap['items'], without=failed)
+    tell('finished', elapsed=time.monotonic() - started)
+    return report
+
+
+def upload_missing(server: Server, cache: HashCache, scan: Scan, missing: list[dict], report: Report,
+                   tell, workers: int = 3) -> set[str]:
+    """Upload the files the server lacks, as its `missing` lists them. Returns the keys of
+    the items with a file that did not go up (failed, or not on this computer)."""
     # One job per distinct file content: the same bytes under two items go up once.
-    jobs, seen = [], set()
-    for m in result['missing']:
+    jobs, seen, lost = [], set(), set()
+    for m in missing:
         ident = m['sha256'] or m['md5'] or f'{m["item"]}/{m["key"]}'
         if ident in seen:
             continue
@@ -148,6 +159,7 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
         local = scan.local.get((m['item'], m['key']))
         if local is None and scan.fetch is None:
             report.not_local.append(f'{m["item"]}/{m["filename"] or m["key"]}')
+            lost.add(ident)
             continue
         jobs.append((m, local))
 
@@ -169,7 +181,7 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
                 path.unlink(missing_ok=True)
 
     tell('uploading', total=len(jobs), bytes=sum(m.get('size') or 0 for m, _ in jobs),
-         duplicates=len(result['missing']) - len(jobs) - len(report.not_local), not_local=len(report.not_local))
+         duplicates=len(missing) - len(jobs) - len(report.not_local), not_local=len(report.not_local))
     up_started = time.monotonic()
     with ThreadPoolExecutor(max_workers=max(1, min(workers, 4))) as pool:
         futures = {pool.submit(upload, m, local): m for m, local in jobs}
@@ -184,9 +196,40 @@ def sync_source(server: Server, cfg: SourceConfig, cache: HashCache, *, dry_run:
                      sent=report.upload_bytes, elapsed=time.monotonic() - up_started)
             except Exception as exc:  # noqa: BLE001 — one bad file must not stop the rest; the next sync retries it
                 report.failed.append(f'{name}: {exc}')
+                lost.add(m['sha256'] or m['md5'] or f'{m["item"]}/{m["key"]}')
                 log.warning('upload failed: %s: %s', name, exc)
                 tell('failed', done=done, total=len(jobs), name=name, size=m.get('size') or 0,
                      sent=report.upload_bytes, elapsed=time.monotonic() - up_started, error=str(exc))
+    return {m['item'] for m in missing if (m['sha256'] or m['md5'] or f'{m["item"]}/{m["key"]}') in lost}
+
+
+def send_new(server: Server, cfg: SourceConfig, cache: HashCache, scan: Scan, *, workers: int = 3,
+             progress=None) -> Report:
+    """Add the items of `scan` to the source and upload their files — and take nothing away:
+    partial snapshots only, which remove nothing they leave out. What the watcher sends
+    (pmsync.watch); the source has been synced whole before (cfg.server_id)."""
+    def tell(stage, **info):
+        if progress is not None:
+            progress(stage, **info)
+
+    started = time.monotonic()
+    items = scan.snapshot['items']
+    report = Report(source=cfg.name, items=len(items), skipped=scan.skipped)
+    for start in range(0, len(items), PARTIAL_ITEMS):
+        piece = items[start:start + PARTIAL_ITEMS]
+        # The guard judges the live keys it isn't told of as leaving; here none is.
+        server.snapshot(cfg.server_id, dict(scan.snapshot, items=piece, partial=True,
+                                            keys=[it['key'] for it in piece], allow_mass_removal=True))
+    files = [dict(f, item=it['key'], sha256=f.get('sha256') or '', md5=f.get('md5') or '')
+             for it in items for f in it['files']]
+    missing = []
+    if files:
+        have = server.lookup(sha256=[f['sha256'] for f in files if f['sha256']],
+                             md5=[f['md5'] for f in files if f['md5'] and not f['sha256']])
+        known = set(have['sha256']) | set(have['md5'])
+        missing = [f for f in files if (f['sha256'] or f['md5']) not in known]
+    failed = upload_missing(server, cache, scan, missing, report, tell, workers)
+    sent.remember(server, cfg.server_id, items, without=failed, add=True)
     tell('finished', elapsed=time.monotonic() - started)
     return report
 

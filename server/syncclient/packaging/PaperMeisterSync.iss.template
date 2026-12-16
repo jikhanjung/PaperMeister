@@ -34,6 +34,10 @@ Source: "{{DIST_PATH}}\PaperMeisterSync\*"; DestDir: "{app}"; Flags: ignoreversi
 Name: "{userprograms}\PaleoBytes\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"
 Name: "{userdesktop}\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"; Tasks: desktopicon
 
+[Registry]
+; The window writes this value itself ("start with Windows", pmsync/autostart.py); an uninstall takes it away.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "PaperMeisterSync"; Flags: uninsdeletevalue dontcreatekey
+
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 

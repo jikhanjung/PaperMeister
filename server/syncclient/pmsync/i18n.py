@@ -65,6 +65,32 @@ EN = {
         '  Items {items} (+{added} ~{updated} -{removed}), uploaded {uploaded} ({mb} MB)',
     ', 실패 {n}': ', failed {n}',
     ', 여기에 없음 {n}': ', not here {n}',
+    # watching
+    '새 PDF 지켜보기': 'Watch for new PDFs',
+    '새 PDF가 들어오면 저절로 올립니다. 지우거나 바꾼 것은 [지금 동기화]를 눌러야 반영합니다.':
+        'New PDFs go up by themselves. What you delete or change waits for [Sync now].',
+    'Windows를 켤 때 자동으로 시작': 'Start with Windows',
+    '올리기': 'Upload',
+    '지켜보는 중': 'Watching',
+    '지켜보기가 올리는 중 — 끝나면 동기화합니다': 'The watcher is uploading — the sync starts after it',
+    '지켜보려면 먼저 한 번 동기화해야 합니다: {names}\n지금 할까요?':
+        'Watching starts after one sync: {names}\nSync now?',
+    '자동 시작을 바꾸지 못했습니다: {error}': 'Could not change the automatic start: {error}',
+    '새 PDF {n}편을 보냈습니다 (올림 {uploaded}, {mb} MB)': 'sent {n} new PDFs (uploaded {uploaded}, {mb} MB)',
+    '새 PDF {n}편이 한꺼번에 들어와 멈췄습니다. [올리기]를 누르면 올립니다.':
+        '{n} new PDFs at once: held. Press [Upload] to send them.',
+    '새 PDF {n}편이 기다립니다': '{n} new PDFs are waiting',
+    '새 PDF {n}편을 올렸습니다.': 'Uploaded {n} new PDFs.',
+    '[지금 동기화]를 한 번 하면 그 뒤로 새 PDF를 지켜봅니다.': 'press [Sync now] once; new PDFs are watched for after that.',
+    '닿지 않아 다시 시도합니다: {error}': 'cannot be reached, trying again: {error}',
+    '지켜보기 오류: {error}': 'watching failed: {error}',
+    '아직 다 받지 않은 것 같아 기다리는 파일 {n}개: {files}': '{n} files not complete yet, waiting: {files}',
+    '없어진 파일 {gone}개, 바뀐 파일 {changed}개는 [지금 동기화]를 누르면 반영합니다.':
+        '{gone} files gone and {changed} changed: press [Sync now] to send that.',
+    '계속 지켜봅니다. 끝내려면 이 아이콘의 메뉴에서 [끝내기]를 고르세요.':
+        "Still watching. To end it, choose [Quit] from this icon's menu.",
+    '열기': 'Open',
+    '끝내기': 'Quit',
     # progress
     '  읽는 중: {where}': '  Reading: {where}',
     '{name}: 읽는 중': '{name}: reading',

@@ -52,6 +52,7 @@ class Preferences:
     user_id: str = ''
     sources: list[SourceConfig] = field(default_factory=list)
     language: str = ''            # the window's: ko | en; '' = the OS locale's (pmsync.i18n)
+    watch: bool = False           # the window's: look for new PDFs by itself (pmsync.watch)
 
     def source(self, name: str) -> SourceConfig | None:
         return next((s for s in self.sources if s.name == name), None)
@@ -68,6 +69,7 @@ def load() -> Preferences:
     raw = json.loads(p.read_text(encoding='utf-8'))
     fields = SourceConfig.__dataclass_fields__
     return Preferences(server=raw.get('server', ''), user_id=raw.get('user_id', ''), language=raw.get('language', ''),
+                       watch=bool(raw.get('watch', False)),
                        sources=[SourceConfig(**{k: v for k, v in s.items() if k in fields})
                                 for s in raw.get('sources', [])])
 

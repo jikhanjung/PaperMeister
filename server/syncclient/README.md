@@ -12,6 +12,7 @@ python -m pmsync add-zotero --library <user id> --key <API key> --name Zotero \
     --zotero-dir ~/Zotero --collection "Earth Science Informatics"   # optional; repeatable
 python -m pmsync sync --dry-run          # what would go up, changes nothing
 python -m pmsync sync                    # all sources, or --source NAME
+python -m pmsync watch                   # keep running: new PDFs go up as they appear
 python -m pmsync status
 python -m pmsync gui                     # the window (needs PyQt6)
 ```
@@ -22,6 +23,25 @@ the ID is registered), the sources with their last sync, [폴더 추가] [Zotero
 [지금 동기화] with an "올림 n / 남음 m" line and a log. The sync runs on a worker thread.
 A source refused for removing most of its items is asked about afterwards and sent again
 only if the user agrees. CLI and window share settings and caches.
+
+**Watching** (`pmsync/watch.py`; the window's [새 PDF 지켜보기], or `pmsync watch`):
+
+- **It only adds.** New PDFs go as partial snapshots, which remove nothing. Files deleted or
+  moved away, and files whose content changed (a PDF saved again with notes in it is another
+  document to the server, read from the start), wait for [지금 동기화]. So a moved file is on
+  the server under both paths until then.
+- A folder is listed every minute (sizes and times, no file read; no change notifications —
+  network drives lose them). A new file goes after 90 s unchanged, and only with a PDF's
+  beginning and end. Zotero is asked its library version every 10 minutes.
+- More than 100 new PDFs at once are held for a yes: [올리기] in the window, `--max-new` on
+  the command line.
+- A source must have been synced once from this computer: `<data>/sent/` records what went,
+  and what isn't in it is new. (Sources synced by 0.3 need one more sync.)
+- A server out of reach is tried again at growing intervals up to 10 minutes; a file that fails,
+  after 5 minutes, then twice as long, up to 6 hours.
+- The window, closed while watching, stays in the tray; a second start shows the first. On
+  Windows the installed program can start with the computer (the user's `Run` key,
+  `--background`: straight to the tray).
 
 - **Needs** `requests` and `platformdirs` (both in the desktop and server environments); the
   window needs PyQt6, the Zotero source pyzotero — the desktop environment has all of them. No Django.
@@ -71,5 +91,5 @@ To offer a release on the server's `/download` page, on paleoserver:
 no deploy needed). The same spec builds on Linux for a local check.
 
 Tests: `server/backend/tests/test_pmsync.py` drives this CLI against a live server;
-`test_pmsync_zotero.py` the Zotero source, with a fake Zotero; the window is tested with the
+`test_pmsync_zotero.py` the Zotero source, with a fake Zotero; `test_pmsync_watch.py` the watching; the window is tested with the
 desktop suite (`tests/test_pmsync_window.py`, where PyQt6 is).

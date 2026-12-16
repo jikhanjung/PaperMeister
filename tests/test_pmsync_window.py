@@ -255,6 +255,142 @@ def test_the_language_box_outlives_its_own_signal(env):
     i18n.set_language('ko')
 
 
+# ── watching ──
+
+class FakeWatcher:
+    def __init__(self, *looks):
+        self.looks, self.allowed, self.ticks, self.soon = list(looks), [], 0, 0
+
+    def tick(self, server, sources, *, progress=None):
+        self.ticks += 1
+        return self.looks.pop(0) if self.looks else []
+
+    def allow(self, cfg):
+        self.allowed.append(cfg.name)
+
+    def look_soon(self):
+        self.soon += 1
+
+
+class FakeTray:
+    def __init__(self):
+        self.said = []
+
+    def showMessage(self, title, text, icon):  # noqa: N802 — Qt's name
+        self.said.append(text)
+
+    def setContextMenu(self, menu):  # noqa: N802
+        pass
+
+
+def watching(SyncWindow, tmp_path, *looks, **kw):
+    w = logged_in(SyncWindow, watcher=FakeWatcher(*looks), ask=lambda *a: False, **kw)
+    w.add_folder(str(tmp_path), 'Papers')
+    w.tray = FakeTray()
+    return w
+
+
+def sent_look(n=3, failed=()):
+    from pmsync.watch import Look
+    return Look('Papers', 'sent', new=n, report=SimpleNamespace(uploaded=n - len(failed), upload_bytes=2_000_000,
+                                                                failed=list(failed), not_local=[]))
+
+
+def test_watching_is_remembered_and_says_what_went(env):
+    SyncWindow, tmp_path = env
+    w = watching(SyncWindow, tmp_path, [sent_look()])
+    assert not w.watch_timer.isActive()
+    w.watch_box.setChecked(True)
+    wait(w)
+    assert config.load().watch and w.watch_timer.isActive()
+    assert '새 PDF 3편을 보냈습니다 (올림 3, 2.0 MB)' in w.log.toPlainText()
+    assert w.tray.said == ['새 PDF 3편을 올렸습니다.']
+    w.watch_box.setChecked(False)
+    assert not config.load().watch and not w.watch_timer.isActive()
+
+
+def test_the_same_trouble_is_said_once(env):
+    from pmsync.watch import Look
+    SyncWindow, tmp_path = env
+    away = [Look('Papers', 'away', error='no route')]
+    w = watching(SyncWindow, tmp_path, away, away, [Look('Papers', 'quiet')], away)
+    w.watch_box.setChecked(True)
+    wait(w)
+    for _ in range(3):
+        w.watch_tick()
+        wait(w)
+    assert w.log.toPlainText().count('닿지 않아') == 2 and w.tray.said == []
+
+
+def test_many_new_pdfs_wait_for_the_button(env):
+    from pmsync.watch import Look
+    SyncWindow, tmp_path = env
+    held = [Look('Papers', 'held', new=340)]
+    w = watching(SyncWindow, tmp_path, held, held, [sent_look(340)])
+    w.watch_box.setChecked(True)
+    wait(w)
+    w.watch_tick()
+    wait(w)
+    assert len(w.tray.said) == 1                              # told once, not every minute
+    assert '340' in w.held_label.text() and not w.held_btn.isHidden()
+    w.held_btn.click()
+    wait(w)
+    assert w.watcher.allowed == ['Papers'] and w.held_btn.isHidden()
+
+
+def test_a_sync_waits_for_the_watcher(env):
+    SyncWindow, tmp_path = env
+    calls = []
+
+    def fake_sync(server, src, cache, *, allow_mass_removal, progress):
+        calls.append(src.name)
+        return report(src.name)
+
+    w = watching(SyncWindow, tmp_path, [sent_look()], sync_fn=fake_sync)
+    w.prefs.watch = True
+    w.watch_tick()
+    assert w.busy()
+    w.start_sync()
+    assert calls == []
+    wait(w)
+    assert calls == ['Papers'] and w.watcher.soon
+
+
+def test_closing_leaves_it_watching_in_the_tray(env, monkeypatch):
+    SyncWindow, tmp_path = env
+    w = watching(SyncWindow, tmp_path)
+    w.show()
+    w.prefs.watch = True
+    w.close()
+    assert w.isHidden() and '계속 지켜봅니다' in w.tray.said[0]
+    w.show_up()
+    assert w.isVisible()
+    quits = []
+    monkeypatch.setattr(w, 'quit', lambda: quits.append(1))
+    w.prefs.watch = False
+    w.close()
+    assert quits == [1]
+
+
+def test_a_second_start_shows_the_first(env):
+    from PyQt6.QtWidgets import QApplication
+
+    from pmsync.window import OneInstance
+    shown = []
+    first, second = OneInstance(), OneInstance()
+    assert not first.taken(show=True)
+    first.listen(lambda: shown.append(1))
+    for show, want in ((True, 1), (False, 1)):
+        assert second.taken(show=show)
+        end = time.monotonic() + 2
+        while time.monotonic() < end and not (shown and show):
+            QApplication.processEvents()
+            if not show and time.monotonic() > end - 1.5:
+                break
+        assert len(shown) == want
+    first.listener.close()
+
+
 def test_every_korean_text_has_english():
     """Every T('…') in the window has an English line (a missing one would show Korean)."""
     import ast
