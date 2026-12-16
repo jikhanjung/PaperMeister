@@ -44,6 +44,14 @@ only if the user agrees. CLI and window share settings and caches.
   Windows the installed program can start with the computer (the user's `Run` key,
   `--background`: straight to the tray).
 
+**Its own update** (`pmsync/update.py`; the installed Windows program only, server 0.30+): when it signs
+in and every 6 hours the window asks `GET /api/v1/sync-client` for the newest installer on the
+server's download page — so `server/deploy/fetch_pmsync.sh X.Y.Z` is what releases a version to
+everyone. [업데이트] downloads it from the server, checks size and sha256, waits for an upload
+under way, installs it silently and starts again. The sum comes from the same server over plain
+http: it shows the file came over whole, not who made it. The release workflow installs the
+build, updates it while it is open, and uninstalls it.
+
 - **Needs** `requests` and `platformdirs` (both in the desktop and server environments); the
   window needs PyQt6, the Zotero source pyzotero — the desktop environment has all of them. No Django.
 - **Settings**: `<OS config>/PaleoBytes/PaperMeisterSync/preferences.json` (server, ID, sources;

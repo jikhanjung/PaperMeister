@@ -101,6 +101,15 @@ EN = {
         "Still watching. To end it, choose [Quit] from this icon's menu.",
     '열기': 'Open',
     '끝내기': 'Quit',
+    # its own update
+    '업데이트': 'Update',
+    '새 버전 {version}이 있습니다 (지금 {now}).': 'Version {version} is available (this is {now}).',
+    '새 버전 {version}이 있습니다. 창에서 [업데이트]를 누르면 설치합니다.':
+        'Version {version} is available. Press [Update] in the window to install it.',
+    '새 버전을 받는 중 {n}%': 'Downloading the new version {n}%',
+    '업데이트를 받지 못했습니다: {error}': 'Could not download the update: {error}',
+    '올리기가 끝나면 설치합니다': 'It is installed when the upload is done',
+    '설치를 시작하지 못했습니다: {error}': 'Could not start the installer: {error}',
     # progress
     '  읽는 중: {where}': '  Reading: {where}',
     '{name}: 읽는 중': '{name}: reading',

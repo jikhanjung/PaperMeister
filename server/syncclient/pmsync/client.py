@@ -80,6 +80,18 @@ class Server:
             return self._check(self.http.put(f'{self.base}/blobs/{sha256}', data=f, timeout=max(self.timeout, 1800),
                                              headers={'Content-Type': 'application/pdf'}))
 
+    # ── this program's own update (server 0.30+) ─────────────────────────────
+
+    def sync_client(self) -> dict:
+        return self._check(self.http.get(f'{self.base}/sync-client', timeout=self.timeout))
+
+    def get_installer(self, version: str) -> requests.Response:
+        """The installer as a streamed response; the caller reads and closes it."""
+        resp = self.http.get(f'{self.base}/sync-client/{version}/installer', timeout=self.timeout, stream=True)
+        if resp.status_code >= 400:
+            self._check(resp)
+        return resp
+
     # ── a desktop's processing results (devlog 139) ─────────────────────────
 
     def results_wanted(self, sha256: list[str]) -> dict[str, list[str]]:

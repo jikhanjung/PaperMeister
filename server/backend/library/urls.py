@@ -4,6 +4,8 @@ from . import api
 
 urlpatterns = [
     path('me', api.MeView.as_view(), name='api-me'),
+    path('sync-client', api.SyncClientView.as_view(), name='api-sync-client'),
+    path('sync-client/<str:version>/installer', api.SyncClientInstallerView.as_view(), name='api-sync-installer'),
     path('blobs/lookup', api.BlobLookupView.as_view(), name='api-blob-lookup'),
     path('blobs/<str:sha256>', api.BlobView.as_view(), name='api-blob'),
     path('uploads', api.UploadView.as_view(), name='api-uploads'),

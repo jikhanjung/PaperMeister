@@ -43,3 +43,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Run]
 Filename: "{app}\PaperMeisterSync.exe"; Description: "Launch PaperMeister Sync"; Flags: postinstall nowait skipifsilent
+; An update the program started itself (pmsync/update.py): silent, and the program comes back.
+Filename: "{app}\PaperMeisterSync.exe"; Parameters: "{param:relaunch|}"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|}') <> '');
+end;

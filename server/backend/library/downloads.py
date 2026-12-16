@@ -13,6 +13,7 @@ the files cannot change under a running image.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import zipfile
@@ -115,6 +116,24 @@ def windows_builds() -> dict:
                     found[kind] = (path.name, version, path.stat().st_size)
     return {kind: {'name': name, 'version': '.'.join(map(str, v)), 'mb': max(1, round(size / 2**20))}
             for kind, (name, v, size) in found.items()}
+
+
+@lru_cache(maxsize=8)
+def _sha256(path: str, _size: int, _mtime_ns: int) -> str:
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def newest_installer() -> dict | None:
+    """What an installed PaperMeister Sync is offered as its update: the newest installer
+    in downloads/ — so putting one there (fetch_pmsync.sh) is what releases it to everyone."""
+    found = windows_builds().get('installer')
+    if found is None:
+        return None
+    path = downloads_dir() / found['name']
+    st = path.stat()
+    return {'version': found['version'], 'name': found['name'], 'size': st.st_size,
+            'sha256': _sha256(str(path), st.st_size, st.st_mtime_ns)}
 
 
 def server_url(request) -> str:

@@ -47,13 +47,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, autostart, config, i18n, sent
+from . import __version__, autostart, config, i18n, sent, update
 from .client import Server, ServerError
 from .hashcache import HashCache
 from .i18n import T
 from .sync import sync_source
 from .watch import Look, Watcher
 
+UPDATE_CHECK_MS = 6 * 3600 * 1000
 WATCH_TICK_MS = 15_000      # the watcher itself knows whose turn it is
 
 
@@ -166,6 +167,32 @@ class WatchWorker(QObject):
             return
         if status:
             self.status.emit(status)
+
+
+class UpdateWorker(QObject):
+    """Asks the server for a newer version, or (with an `offer`) fetches it, off the GUI thread."""
+
+    found = pyqtSignal(object)          # update.Offer | None
+    progress = pyqtSignal(int)          # per cent
+    fetched = pyqtSignal(object, str)   # Path | None, error
+
+    def __init__(self, server, offer=None):
+        super().__init__()
+        self.server, self.offer = server, offer
+
+    def run(self):
+        if self.offer is None:
+            try:
+                self.found.emit(update.look(self.server))
+            except Exception:  # noqa: BLE001 — no answer about updates is no trouble: ask again later
+                self.found.emit(None)
+            return
+        try:
+            path = update.fetch(self.server, self.offer, self.progress.emit)
+        except Exception as exc:  # noqa: BLE001 — said in the window; PyQt aborts on one that escapes
+            self.fetched.emit(None, str(exc))
+            return
+        self.fetched.emit(path, '')
 
 
 def look_text(look: Look) -> str:
@@ -341,6 +368,8 @@ class SyncWindow(QWidget):
         self._refused: list[str] = []
         self.watcher = watcher or Watcher(config.data_dir() / 'hashes.sqlite3')
         self._watch_thread: QThread | None = None
+        self._update_thread: QThread | None = None
+        self.offer: update.Offer | None = None
         self._after_watch = None        # a sync asked for while the watcher was at work
         self._held: dict[str, int] = {}             # source → new PDFs waiting for a yes
         self._changes: dict[str, list] = {}         # source → what waits for a sync (watch.Change)
@@ -354,6 +383,10 @@ class SyncWindow(QWidget):
         self._fill_sources()
         if self.prefs.server and self.prefs.user_id and not background:
             self.check_login()          # in the background the watcher tries by itself: no network yet, maybe
+        self.update_timer = QTimer(self)
+        self.update_timer.setInterval(UPDATE_CHECK_MS)
+        self.update_timer.timeout.connect(self.check_update)
+        self.update_timer.start()
         self.watch_timer = QTimer(self)
         self.watch_timer.setInterval(WATCH_TICK_MS)
         self.watch_timer.timeout.connect(self.watch_tick)
@@ -386,6 +419,14 @@ class SyncWindow(QWidget):
         self.login_label = QLabel('')
         form.addRow('', self.login_label)
         v.addLayout(form)
+        row = QHBoxLayout()
+        self.update_label = QLabel('')
+        self.update_btn = QPushButton(T('업데이트'))
+        self.update_btn.clicked.connect(self.start_update)
+        row.addWidget(self.update_label, 1)
+        row.addWidget(self.update_btn)
+        v.addLayout(row)
+        self._show_offer()
 
         v.addWidget(QLabel(T('소스')))
         self.tree = QTreeWidget()
@@ -491,6 +532,7 @@ class SyncWindow(QWidget):
         self.login_label.setText(T('✓ {user} · 서버 {version}', user=me['id'], version=me['server_version']))
         self.refresh_last_sync()
         self._update_buttons()
+        self.check_update()
         return True
 
     def refresh_last_sync(self):
@@ -593,7 +635,7 @@ class SyncWindow(QWidget):
     def set_language(self, code: str):
         """Switch the window's language now, and remember it. The layout is built again;
         what was typed, the login state and the log stay."""
-        if code == i18n.language() or self.busy():
+        if code == i18n.language() or self.busy() or self._update_thread is not None:
             return
         self.prefs.language = code
         config.save(self.prefs)
@@ -721,6 +763,74 @@ class SyncWindow(QWidget):
         self._show_held()
         self.watch_tick()
 
+    # ── its own update ──
+    def _run_update(self, worker: UpdateWorker):
+        self._update_worker, self._update_thread = worker, QThread(self)
+        worker.moveToThread(self._update_thread)
+        self._update_thread.started.connect(worker.run)
+        self._update_thread.start()
+
+    def _end_update(self):
+        self._update_thread.quit()
+        self._update_thread.wait()
+        self._update_thread = None
+
+    def check_update(self):
+        if not update.supported() or self.server is None or self._update_thread is not None:
+            return
+        worker = UpdateWorker(self.server)
+        worker.found.connect(self._update_found)
+        self._run_update(worker)
+
+    def _update_found(self, offer):
+        self._end_update()
+        if offer is None:
+            return
+        if self.offer is None or self.offer.version != offer.version:
+            self.notify(T('새 버전 {version}이 있습니다. 창에서 [업데이트]를 누르면 설치합니다.', version=offer.version))
+        self.offer = offer
+        self._show_offer()
+
+    def _show_offer(self, text: str = ''):
+        on = self.offer is not None
+        if on and not text:
+            text = T('새 버전 {version}이 있습니다 (지금 {now}).', version=self.offer.version, now=__version__)
+        self.update_label.setText(text)
+        self.update_label.setVisible(on)
+        self.update_btn.setVisible(on)
+        self.update_btn.setEnabled(on and self._update_thread is None)
+
+    def start_update(self):
+        if self.offer is None or self.server is None or self._update_thread is not None:
+            return
+        worker = UpdateWorker(self.server, self.offer)
+        worker.progress.connect(lambda n: self._show_offer(T('새 버전을 받는 중 {n}%', n=n)))
+        worker.fetched.connect(self._update_fetched)
+        self._run_update(worker)
+        self._show_offer(T('새 버전을 받는 중 {n}%', n=0))
+
+    def _update_fetched(self, path, error: str):
+        self._end_update()
+        if path is None:
+            self._show_offer()
+            self.say(T('업데이트를 받지 못했습니다: {error}', error=error))
+            return
+        self._install_when_idle(path)
+
+    def _install_when_idle(self, path):
+        if self.busy():                 # never in the middle of an upload
+            self._show_offer(T('올리기가 끝나면 설치합니다'))
+            self.update_btn.setEnabled(False)
+            QTimer.singleShot(1000, lambda: self._install_when_idle(path))
+            return
+        try:
+            update.install(path, background=self.isHidden())
+        except OSError as exc:
+            self._show_offer()
+            self.say(T('설치를 시작하지 못했습니다: {error}', error=exc))
+            return
+        self.quit()                     # the installer replaces the files and starts us again
+
     # ── the tray ──
     def add_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -775,7 +885,7 @@ class SyncWindow(QWidget):
         self.watch_timer.stop()
         if self.tray is not None:
             self.tray.hide()
-        if self.busy():
+        if self.busy() or self._update_thread is not None:
             # An upload is under way on a thread that can't be stopped half-way. Nothing is lost
             # by leaving: the file is not in the record of what was sent, so it goes next time.
             os._exit(0)

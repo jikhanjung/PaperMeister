@@ -7,6 +7,7 @@ import io
 import json
 
 from django.db.models import Prefetch
+from django.http import FileResponse
 from rest_framework import serializers
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -17,7 +18,7 @@ from pipeline.models import StageRun
 from pipeline.ocr_stage import enqueue
 from pmserver.version import __version__
 
-from . import results
+from . import downloads, results
 from .blobs import CHUNK, BlobError, is_sha256, store
 from .display import format_creators
 from .documents import add_upload, document_for
@@ -87,6 +88,25 @@ class MeView(APIView):
                          'last_snapshot_at': s.last_snapshot_at}
                         for s in user.sources.order_by('id')],
         })
+
+
+class SyncClientView(APIView):
+    """The newest PaperMeister Sync for Windows here: {"version", "name", "size", "sha256"},
+    or {"version": null}. The client asks, and offers itself as an update."""
+
+    def get(self, request):
+        return Response(downloads.newest_installer() or {'version': None})
+
+
+class SyncClientInstallerView(APIView):
+    """Its installer's bytes. By version, so a newer one put here meanwhile is not what comes."""
+
+    def get(self, request, version: str):
+        name = f'PaperMeisterSync_v{version}_Setup.exe'
+        path = downloads.downloads_dir() / name
+        if not downloads.WINDOWS_FILES['installer'].fullmatch(name) or not path.is_file():
+            return Response({'error': 'not_found', 'detail': 'no such version here'}, status=404)
+        return FileResponse(path.open('rb'), as_attachment=True, filename=name)
 
 
 class BlobLookupView(APIView):

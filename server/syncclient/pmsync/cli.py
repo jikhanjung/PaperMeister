@@ -206,6 +206,7 @@ def main(argv=None) -> int:
     s = sub.add_parser('gui')
     s.add_argument('--self-test', action='store_true', help=argparse.SUPPRESS)
     s.add_argument('--background', action='store_true', help='start in the tray, with no window')
+    s.add_argument('--updated', action='store_true', help=argparse.SUPPRESS)   # started by its own update
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format='%(message)s')
     if args.cmd == 'gui':

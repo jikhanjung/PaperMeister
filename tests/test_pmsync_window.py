@@ -397,6 +397,62 @@ def test_closing_leaves_it_watching_in_the_tray(env, monkeypatch):
     assert quits == [1]
 
 
+def updating(env, monkeypatch, fetch):
+    from pmsync import update
+    SyncWindow, tmp_path = env
+    offer, ran = update.Offer('9.9.9', 10, 'x'), []
+    monkeypatch.setattr(update, 'supported', lambda: True)
+    monkeypatch.setattr(update, 'look', lambda server: offer)
+    monkeypatch.setattr(update, 'fetch', fetch)
+    monkeypatch.setattr(update, 'install', lambda path, *, background: ran.append((path, background)))
+    w = SyncWindow(server_factory=FakeServer, watcher=FakeWatcher())
+    w.tray = FakeTray()
+    monkeypatch.setattr(w, 'quit', lambda: ran.append('quit'))
+    w.server_edit.setText('http://x')
+    w.user_edit.setText('alice')
+    assert w.update_btn.isHidden() and w.check_login()
+    wait_update(w)
+    return w, ran
+
+
+def wait_update(w):
+    from PyQt6.QtWidgets import QApplication
+    end = time.monotonic() + 5
+    while w._update_thread is not None and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert w._update_thread is None
+
+
+def test_an_update_is_offered_and_installed_on_a_press(env, monkeypatch):
+    def fetch(server, offer, progress):
+        progress(50)
+        return Path('setup.exe')
+    w, ran = updating(env, monkeypatch, fetch)
+    assert '9.9.9' in w.update_label.text() and not w.update_btn.isHidden() and len(w.tray.said) == 1
+    assert ran == []                                # not by itself
+    w.check_update()
+    wait_update(w)
+    assert len(w.tray.said) == 1                    # told once
+    w.show()
+    w._watch_thread = object()                      # an upload under way
+    w.update_btn.click()
+    wait_update(w)
+    assert ran == [] and '올리기가 끝나면' in w.update_label.text()
+    w._watch_thread = None
+    w._install_when_idle(Path('setup.exe'))
+    assert ran == [(Path('setup.exe'), False), 'quit']
+
+
+def test_an_update_that_fails_leaves_the_program_running(env, monkeypatch):
+    def fetch(server, offer, progress):
+        raise ValueError('the file is not the one the server named')
+    w, ran = updating(env, monkeypatch, fetch)
+    w.update_btn.click()
+    wait_update(w)
+    assert ran == [] and 'not the one' in w.log.toPlainText() and w.update_btn.isEnabled()
+
+
 def test_a_second_start_shows_the_first(env):
     from PyQt6.QtWidgets import QApplication
 

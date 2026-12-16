@@ -77,3 +77,43 @@ def test_the_newest_windows_builds_on_the_server_are_offered(client, users, sett
     assert client.get('/download/windows/PaperMeisterSync_v9.9.9_Setup.exe').status_code == 404
     client.logout()
     assert client.get('/download/windows/PaperMeisterSync_v0.10.0_Setup.exe').status_code == 302
+
+
+# ── PaperMeister Sync's own update (API) ──
+
+def test_the_sync_client_updates_itself_from_here(live_server, transactional_db, settings, tmp_path, monkeypatch):
+    import hashlib
+
+    import pytest
+    import requests
+    from django.core.management import call_command
+
+    from pmsync import update
+    from pmsync.client import Server, ServerError
+
+    settings.PMSERVER_DATA_DIR = tmp_path
+    monkeypatch.setenv('PMSYNC_DATA_DIR', str(tmp_path / 'pc'))
+    call_command('adduser', 'alice', verbosity=0)
+    server = Server(live_server.url, 'alice')
+    assert update.look(server, '0.1.0') is None                     # nothing here yet
+
+    body = b'MZ' + bytes(range(256)) * 5000
+    folder = tmp_path / 'downloads'
+    folder.mkdir()
+    (folder / 'PaperMeisterSync_v0.9.0_Setup.exe').write_bytes(b'old')
+    (folder / 'PaperMeisterSync_v0.10.0_Setup.exe').write_bytes(body)
+    assert update.look(server, '0.10.0') is None and update.look(server, '0.11') is None
+    offer = update.look(server, '0.9.0')
+    assert offer == update.Offer('0.10.0', len(body), hashlib.sha256(body).hexdigest())
+
+    told = []
+    path = update.fetch(server, offer, told.append)
+    assert path.read_bytes() == body and path.name == 'PaperMeisterSync_v0.10.0_Setup.exe' and told[-1] == 100
+    for wrong in (update.Offer('0.10.0', len(body), '0' * 64), update.Offer('0.10.0', 10, offer.sha256)):
+        with pytest.raises(ValueError, match='not the one'):
+            update.fetch(server, wrong)
+        assert list((tmp_path / 'pc' / 'updates').iterdir()) == []
+    with pytest.raises(ServerError, match='404'):
+        update.fetch(server, update.Offer('7.7', 1, ''))
+    assert requests.get(f'{live_server.url}/api/v1/sync-client', timeout=10).status_code == 401
+    assert requests.get(f'{live_server.url}/api/v1/sync-client/0.10.0/installer', timeout=10).status_code == 401

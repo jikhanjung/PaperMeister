@@ -81,6 +81,39 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem "PaperMeisterSync*" -Name
 
+      # What an update does on someone's PC (pmsync/update.py): the installer runs silently over
+      # the program while it is open, and starts it again. Then the uninstaller.
+      - name: Install, update over the running program, uninstall
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          PMSYNC_CONFIG_DIR: ${{ runner.temp }}\pmsync-config2
+          PMSYNC_DATA_DIR: ${{ runner.temp }}\pmsync-data2
+        run: |
+          $setup = (Get-Item "PaperMeisterSync_v*_Setup.exe").FullName
+          $dir = "$env:LOCALAPPDATA\Programs\PaleoBytes\PaperMeisterSync"
+          $flags = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /relaunch=--updated"
+          function Started($not) {
+            foreach ($i in 1..60) {
+              $p = Get-Process PaperMeisterSync -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $not }
+              if ($p) { Start-Sleep 5; if (-not $p[0].HasExited) { return $p[0].Id } }
+              Start-Sleep 1
+            }
+            echo "the program did not start"; exit 1
+          }
+          $s = Start-Process $setup -ArgumentList $flags -Wait:$false -PassThru
+          $first = Started 0
+          if (-not (Test-Path "$dir\unins000.exe")) { echo "no uninstaller beside the program"; exit 1 }
+          Set-Content "$dir\pmsync.exe" "stale"          # must be replaced
+          $s = Start-Process $setup -ArgumentList $flags -Wait:$false -PassThru
+          $second = Started $first
+          if (Get-Process -Id $first -ErrorAction SilentlyContinue) { echo "the old program is still open"; exit 1 }
+          $v = & "$dir\pmsync.exe" --version
+          if ($v -ne "pmsync ${{ steps.v.outputs.VERSION }}") { echo "after the update: $v"; exit 1 }
+          Stop-Process -Id $second -Force
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          echo "install, update and uninstall passed"
+
       - name: Checksums
         shell: bash
         run: sha256sum PaperMeisterSync_v*_Setup.exe PaperMeisterSync-Windows-Portable-v*.zip | tee SHA256SUMS-pmsync.txt
