@@ -232,7 +232,7 @@
       - Windows CI 크래시: 12-13에 작업자를 늦게 놓게 고쳤다(`a478bfe`). 12-14에 두 번째 원인을 고쳤다.
         테스트가 순환 참조에 남긴 Qt 객체를 다음 테스트의 작업자 스레드가 해제할 수 있었다. 이제 Qt 테스트마다 끝에서 메인 스레드로 정리한다(`tests/conftest.py`, 137 "두 번째").
         확인 중에 PaperMeister Sync 창의 진짜 버그도 찾았다. 언어를 바꾸면 신호를 보내던 언어 상자를 그 신호 안에서 지웠다(해제 후 사용). 이제 `deleteLater`로 지운다. pmsync 0.3.0(미릴리스)에 들어간다.
-    - **12-16 서버 0.30.1 — 검색 속도**([154](./devlog/20261216_154_Search_Ranks_Before_It_Reads.md)): 순위 먼저, 발췌문은 보여 줄 쪽만, 색인 `passage_id_doc_page_idx`(검색이 지명해서 쓰므로 지우면 안 됨). `trilobite` 8.5초 → 0.5초. PostgreSQL 검색 비교(P01 1단계)는 `/data/pmserver/pg-trial`·`/data2/pm-trial`에서 진행 중.
+    - **12-16 서버 0.30.1 — 검색 속도**([154](./devlog/20261216_154_Search_Ranks_Before_It_Reads.md)): 순위 먼저, 발췌문은 보여 줄 쪽만, 색인 `passage_id_doc_page_idx`(검색이 지명해서 쓰므로 지우면 안 됨). `trilobite` 8.5초 → 0.5초. PostgreSQL 검색 비교(P01 1단계)는 끝났다 — 권고는 GIN으로 찾고 BM25로 순서, 한자·한글은 한 글자씩. **2단계로 갈지는 사용자 결정**. 시험 자료는 `/data/pmserver/pg-trial`·`/data2/pm-trial`.
     - **12-16 pmsync 0.4.0 — 새 PDF 지켜보기**([153](./devlog/20261216_153_pmsync_Watches_For_New_PDFs.md)): 켜 두면 새 PDF만 저절로 올린다(더하기만; 지운 것·바뀐 것은 [지금 동기화]). 트레이·Windows 자동 시작·`pmsync watch`. 서버 변경 없음. 0.4.0은 릴리스·서버 다운로드 반영 완료, 실제 윈도우 확인 남음. **0.5.0(12-16 릴리스·서버 반영, 서버 0.30.0)**: 없어짐·옮김·내용 바뀜 파일 목록 + 자동 업데이트(서버 다운로드 폴더의 새 버전, [업데이트]를 눌러 설치). 새 버전 내기: 태그 `pmsync-vX.Y.Z` → `fetch_pmsync.sh X.Y.Z`. 남은 것: 실제 윈도우 PC에서 트레이·자동 시작 확인.
     - **12-13 서버 0.23.0 / pmsync 0.3.0**([138](./devlog/20261213_138_Snapshot_In_Pieces.md)):
       - 서버는 바뀌지 않은 항목을 건드리지 않는다. 11,000 항목이 그대로일 때 29.5초가 0.7초가 됐다.
