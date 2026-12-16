@@ -170,7 +170,7 @@ Source (directory|zotero) → Folder (계층구조, zotero_key) → Paper → Pa
 ## 서버 버전 (`server/`, P01 2026-12-07~)
 
 계획은 [`devlog/20261207_P01_Server_Version_Plan.md`](./devlog/20261207_P01_Server_Version_Plan.md), 진행은 HANDOFF.
-Django 5.2 + SQLite 서버(web + `pipeline_worker` 두 컨테이너, 같은 이미지)와 동기화 클라이언트다.
+Django 5.2 + PostgreSQL 18 서버(운영은 12-16부터, devlog 158; 코드는 SQLite에서도 돈다)(web + `pipeline_worker` 두 컨테이너, 같은 이미지)와 동기화 클라이언트다.
 - **운영도 이미지 빌드도 paleoserver**에서 한다(체크아웃 + `server/deploy/build.sh`, 호스트엔 git·docker만). 개발 기계는 코드와 버전(`server/deploy/bump_version.sh X.Y.Z`)을 push한다. 연구소 내부망 전용이며, 인증은 사용자 ID만 받는다(2026-12-08 사용자 결정)
 - 서버는 `papermeister/` 코어를 **복사하지 않고 import**한다. 서버 이미지에는 PyQt6도 peewee도 없다. 서버가 쓰는 코어 모듈이 둘 중 하나를 끌어오면 `server/backend/tests/test_core_imports.py`와 image smoke가 실패한다.
   peewee에 묶인 로직은 순수 함수와 어댑터로 나눈다. 데스크톱 동작은 바꾸지 않는다

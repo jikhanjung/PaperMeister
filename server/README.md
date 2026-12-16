@@ -150,7 +150,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
-  - DB별 질의는 `library/fulltext`에만 있다. `PMSERVER_PG_HOST`(와 `_PORT`·`_NAME`·`_USER`·`_PASSWORD` 또는 `_PASSWORD_FILE`)를 주면 PostgreSQL 17+로 돈다 — **운영은 아직 SQLite다**(devlog 155).
+  - DB별 질의는 `library/fulltext`에만 있다. `PMSERVER_PG_HOST`(와 `_PORT`·`_NAME`·`_USER`·`_PASSWORD` 또는 `_PASSWORD_FILE`)를 주면 PostgreSQL 17+로 돈다 — **운영은 2026-12-16부터 PostgreSQL이다**(devlog 158).
   - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 검색어를 다듬어(`search_rank.repair_query` — `M'Coy`·`Cuen-Romero`에 따옴표, 괄호 옆에 `AND`) 다시 찾고, 그래도 안 되면 전체를 한 구절로 찾는다.
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
@@ -320,7 +320,7 @@ cp /data/pmserver/db/backup/<갈래>/pmserver_<시각>.sqlite3 /data/pmserver/db
 docker compose up -d && curl -s http://127.0.0.1:8010/healthz
 ```
 
-### PostgreSQL로 돌 때 (devlog 156 — 운영은 아직 아니다)
+### PostgreSQL로 돌 때 (운영, devlog 156·158 — 위의 파일 복사 절차는 SQLite일 때만)
 
 - `db` 서비스는 `.env`에 `COMPOSE_PROFILES=postgres`가 있을 때만 뜬다. `PMSERVER_PG_DATA`(자료, SSD), `PMSERVER_PG_PASSWORD_FILE`도 `.env`에, 앱이 쓰는 `PMSERVER_PG_HOST=db`·`PMSERVER_PG_PASSWORD`는 `.env.django`에 둔다.
 - SQLite에서 옮기기: `manage.py import_sqlite <백업.sqlite3>`(devlog 157, 약 6분). 비어 있는 DB에만 들어가고, 모든 행을 원본과 맞춘 뒤에야 이름을 받는다.
