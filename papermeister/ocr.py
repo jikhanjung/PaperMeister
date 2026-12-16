@@ -624,6 +624,13 @@ def wrapper_poll(job_id: str) -> dict:
     return _wrapper_json(resp, f'poll of job {job_id}')
 
 
+#: What the wrapper (0.3.30 on) says about how a page was read, kept beside its text:
+#: `truncated` is True when the model stopped at its limit — the page is 'ok' all the
+#: same, and its end is missing — and None when nobody looked. A page without them was
+#: collected before they were kept.
+PAGE_READ_FIELDS = ('truncated', 'temperature')
+
+
 def wrapper_collect(job: dict) -> tuple[dict, int]:
     """Parse completed job into (raw_pages, total_pages)."""
     total_pages = job.get('total_pages', 0)
@@ -636,7 +643,10 @@ def wrapper_collect(job: dict) -> tuple[dict, int]:
             raw_pages[page_idx] = {
                 'page': page_idx,
                 'markdown': page.get('markdown', ''),
+                **{k: page[k] for k in PAGE_READ_FIELDS if k in page},
             }
+            if page.get('truncated'):
+                logger.warning('Wrapper page %d stopped at the limit: its end is missing', page_idx)
         else:
             logger.warning('Wrapper page %d failed: %s', page.get('page', -1),
                            page.get('error', 'unknown'))

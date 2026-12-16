@@ -44,6 +44,13 @@ def without_review(raw: dict) -> dict:
     return {k: v for k, v in raw.items() if k != 'review'}
 
 
+def to_send(raw: dict) -> dict:
+    """What the wrapper gets to review: the text, not the notes on how it was read."""
+    return {**without_review(raw),
+            'pages': [{k: v for k, v in p.items() if k not in ('truncated', 'temperature')}
+                      for p in raw.get('pages', [])]}
+
+
 def text_digest(raw: dict) -> str:
     """What a review is about: the pages, whatever else the JSON says."""
     pages = [[p.get('page'), p.get('markdown') or ''] for p in raw.get('pages', [])]
@@ -58,7 +65,7 @@ class ReviewClient:
                apply: bool = True) -> dict:
         """{'job_id', 'status', …}. Raises ReviewRejected on a 4xx, requests' errors
         when the wrapper is not there."""
-        body = json.dumps(without_review(raw), ensure_ascii=False).encode('utf-8')
+        body = json.dumps(to_send(raw), ensure_ascii=False).encode('utf-8')
         with open(pdf_path, 'rb') as f:
             resp = self.http.post(
                 f'{self.base}/tasks/review',
