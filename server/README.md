@@ -149,7 +149,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
-  - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 구절로 다시 찾는다.
+  - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 검색어를 다듬어(`search_rank.repair_query` — `M'Coy`·`Cuen-Romero`에 따옴표, 괄호 옆에 `AND`) 다시 찾고, 그래도 안 되면 전체를 한 구절로 찾는다.
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
 

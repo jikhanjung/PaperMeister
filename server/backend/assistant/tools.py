@@ -39,6 +39,7 @@ from library.queries import visible_collections, visible_documents
 from library.text_view import figure_crop, page_texts
 from papermeister import ocr_layout
 from papermeister.figure_store import PAGE
+from papermeister.search_rank import fts_attempts
 from pipeline.ocr_stage import load_json
 
 
@@ -230,11 +231,15 @@ def read_pages(ctx: Context, doc_id, start: int, end: int | None = None, max_cha
 
 def _fts_ids(sql: str, query: str, n: int) -> list[tuple[int, float]]:
     with connection.cursor() as cur:
-        try:
-            cur.execute(sql, [query, n])
-        except Exception:  # noqa: BLE001 — FTS5 syntax: the words as a phrase instead
-            cur.execute(sql, ['"' + query.replace('"', '""') + '"', n])
-        return cur.fetchall()
+        attempts = fts_attempts(query)
+        for attempt in attempts:
+            try:
+                cur.execute(sql, [attempt, n])
+                return cur.fetchall()
+            except Exception:  # noqa: BLE001 — FTS5 syntax: the next reading of it
+                if attempt == attempts[-1]:
+                    raise
+    return []
 
 
 def _figure_url(ctx: Context, fig: Figure) -> str:

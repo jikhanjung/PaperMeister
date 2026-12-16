@@ -108,6 +108,7 @@ def test_find_figures_by_caption_and_by_entry(data_dir, users, api, ctx):
     gone = add_figure(doc, 'Redlichia, a folded duplicate.')
     Figure.objects.filter(pk=gone.pk).update(dismissed=True)
 
+    assert tools.find_figures(ctx, '(Redlichia OR Olenellus) Redlichia')['results']      # AND left out by the parenthesis
     out = tools.find_figures(ctx, 'Redlichia')
     assert {r['figure_id'] for r in out['results']} == {by_caption.pk, by_entry.pk}
     plate = next(r for r in out['results'] if r['figure_id'] == by_entry.pk)

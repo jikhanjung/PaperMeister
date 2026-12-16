@@ -9,7 +9,7 @@ with the collections under it.
 """
 from django.db import connection
 
-from papermeister.search_rank import query_terms, title_tier
+from papermeister.search_rank import fts_attempts, query_terms, title_tier
 
 from .models import Collection, CollectionDocument, Document, ItemFile, Source
 from .queries import ALL, hidden_collection_ids, visible_documents
@@ -80,14 +80,14 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
         allowed = collection_documents(collection, shown_subtree(user, collection)) & set(visible_documents(user, ALL).values_list('pk', flat=True))
     if not allowed:
         return []
-    try:
-        rows, meta = _body(query, max_passages), _meta(query, max_passages)
-    except Exception:  # noqa: BLE001 — FTS5 syntax error: search for the words as a phrase instead
-        phrase = '"' + query.replace('"', '""') + '"'
+    for attempt in fts_attempts(query):
         try:
-            rows, meta = _body(phrase, max_passages), _meta(phrase, max_passages)
-        except Exception:  # noqa: BLE001
-            return []
+            rows, meta = _body(attempt, max_passages), _meta(attempt, max_passages)
+            break
+        except Exception:  # noqa: BLE001, S112 — FTS5 syntax error: the next reading of it
+            continue
+    else:
+        return []
 
     found: dict[int, dict] = {}
     for doc_id, page, snippet, rank in rows:

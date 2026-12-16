@@ -56,6 +56,13 @@ def test_fts_syntax_falls_back_to_a_phrase_and_empty_is_empty(data_dir, users, a
     assert api('alice').get('/api/v1/search', {'q': 'x', 'scope': 'nope'}).status_code == 400
 
 
+def test_words_with_marks_and_parentheses_are_still_words(data_dir, users, api):
+    d = doc_with(api, 'alice', 'marks', ["Lichidae of an unusual kind, after Cuen-Romero and M'Coy, from St. Albans"])
+    doc_with(api, 'alice', 'other', ['Lichidae and nothing else worth a word in this text'])
+    for q in ('Lichidae (peculiar OR unusual)', 'Cuen-Romero Lichidae', "Lichidae M'Coy", 'Lichidae St. Albans'):
+        assert hits(api, 'alice', q=q) == [d.sha256], q
+
+
 def test_snippets_mark_the_match_and_are_capped(data_dir, users, api):
     doc_with(api, 'alice', 'many', [f'paragraph {i} about agnostids and their pygidia ' * 2 for i in range(8)])
     r = api('alice').get('/api/v1/search', {'q': 'agnostids'}).json()['results'][0]
