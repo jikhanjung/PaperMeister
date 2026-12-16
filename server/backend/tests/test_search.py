@@ -67,3 +67,31 @@ def test_snippets_mark_the_match_and_are_capped(data_dir, users, api):
     doc_with(api, 'alice', 'many', [f'paragraph {i} about agnostids and their pygidia ' * 2 for i in range(8)])
     r = api('alice').get('/api/v1/search', {'q': 'agnostids'}).json()['results'][0]
     assert len(r['matches']) == 5 and '**agnostids**' in r['matches'][0]['snippet']   # 8 pages hit, 5 shown
+
+
+def test_ranking_reads_no_page_and_excerpts_are_made_for_what_is_shown(data_dir, users, api, monkeypatch):
+    """A common word matches tens of thousands of pages: reading each took seconds."""
+    from django.db import connection
+
+    from library import search
+    for i in range(4):
+        doc_with(api, 'alice', f'd{i}', [f'trilobite number {i}, page {p}, in the Cambrian of somewhere' for p in range(7)])
+    with connection.cursor() as cur:
+        cur.execute('EXPLAIN QUERY PLAN SELECT p.document_id, p.page, p.id FROM passage_fts JOIN library_passage p '
+                    'INDEXED BY passage_id_doc_page_idx ON p.id = passage_fts.rowid WHERE passage_fts MATCH %s', ['x'])
+        assert 'COVERING INDEX passage_id_doc_page_idx' in str(cur.fetchall())
+    asked, real = [], search._snippets
+    monkeypatch.setattr(search, '_snippets', lambda q, ids: asked.extend(ids) or real(q, ids))
+    found = api('alice').get('/api/v1/search', {'q': 'trilobite', 'limit': 2}).json()['results']
+    assert len(found) == 2 and len(asked) == 2 * search.SNIPPETS_PER_DOCUMENT
+    for r in found:
+        assert len(r['matches']) == search.SNIPPETS_PER_DOCUMENT
+        for m in r['matches']:
+            assert '**trilobite**' in m['snippet'] and f"page {m['page'] - 1}," in m['snippet'].replace('**', '')
+
+
+def test_more_excerpts_than_one_query_takes(data_dir, users, api):
+    from library import search
+    doc = doc_with(api, 'alice', 'long', [f'trilobite page {p} of a long monograph' for p in range(620)])
+    ids = list(Passage.objects.filter(document=doc).values_list('pk', flat=True))
+    assert len(ids) == 620 and len(search._snippets('trilobite', ids)) == 620

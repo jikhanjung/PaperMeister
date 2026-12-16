@@ -54,11 +54,24 @@ def _fetch(sql: str, params: list) -> list[tuple]:
 
 
 def _body(q: str, max_passages: int) -> list[tuple]:
+    """(document, page, passage id, rank) of every matching page, best first — without reading
+    a page's text: the index named here has all three columns (the planner would go to the
+    rows, where document_id lies behind the text). A common word matches 40,000 pages, and
+    reading them took 8 s from a cold disk; excerpts are made afterwards, for what is shown."""
     return _fetch(
-        "SELECT p.document_id, p.page, snippet(passage_fts, 0, '**', '**', '...', 32), "
-        'bm25(passage_fts) AS rank '
-        'FROM passage_fts JOIN library_passage p ON p.id = passage_fts.rowid '
+        'SELECT p.document_id, p.page, p.id, bm25(passage_fts) AS rank '
+        'FROM passage_fts JOIN library_passage p INDEXED BY passage_id_doc_page_idx ON p.id = passage_fts.rowid '
         'WHERE passage_fts MATCH %s ORDER BY rank LIMIT %s', [q, max_passages])
+
+
+def _snippets(q: str, passage_ids: list[int]) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for start in range(0, len(passage_ids), 500):       # SQLite's limit on parameters
+        part = passage_ids[start:start + 500]
+        marks = ', '.join(['%s'] * len(part))
+        out.update(_fetch("SELECT rowid, snippet(passage_fts, 0, '**', '**', '...', 32) FROM passage_fts "
+                          f'WHERE passage_fts MATCH %s AND rowid IN ({marks})', [q, *part]))
+    return out
 
 
 def _meta(q: str, n: int) -> list[tuple]:
@@ -90,7 +103,7 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
         return []
 
     found: dict[int, dict] = {}
-    for doc_id, page, snippet, rank in rows:
+    for doc_id, page, passage_id, rank in rows:
         if doc_id not in allowed:
             continue
         entry = found.get(doc_id)
@@ -99,7 +112,11 @@ def search(user, query: str, *, scope: str = 'all', collection: Collection | Non
                 continue
             entry = found[doc_id] = {'rank': rank, 'matches': []}
         if len(entry['matches']) < SNIPPETS_PER_DOCUMENT:
-            entry['matches'].append({'page': page, 'snippet': snippet})
+            entry['matches'].append({'page': page, 'passage': passage_id})
+    snippets = _snippets(attempt, [m['passage'] for e in found.values() for m in e['matches']])
+    for entry in found.values():
+        entry['matches'] = [{'page': m['page'], 'snippet': snippets[m['passage']]} for m in entry['matches']
+                            if m['passage'] in snippets]     # rewritten between the two queries: gone
     # Title/author-only matches (no body hit): no snippet; the title tier places them.
     for doc_id, rank in meta:
         if len(found) >= limit:

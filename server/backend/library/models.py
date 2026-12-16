@@ -203,7 +203,10 @@ class Passage(models.Model):
     text = models.TextField()
 
     class Meta:
-        indexes = [models.Index(fields=['document', 'page'])]
+        indexes = [models.Index(fields=['document', 'page']),
+                   # Search names it (library/search.py): which document and page a hit is, without
+                   # reading the row — its document_id lies behind the text.
+                   models.Index(fields=['id', 'document', 'page'], name='passage_id_doc_page_idx')]
 
     def __str__(self) -> str:
         return f'{self.document_id} p{self.page}'
