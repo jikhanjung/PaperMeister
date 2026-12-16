@@ -1,6 +1,6 @@
 # 155 — 서버 코드가 SQLite와 PostgreSQL 양쪽에서 돈다 (P01 2단계)
 
-[P01](./20261216_P01_Server_PostgreSQL_Plan.md) 2단계. **운영은 SQLite 그대로이고, 아직 배포하지 않았다.** `PMSERVER_PG_HOST`를 주면 PostgreSQL을 쓴다.
+[P01](./20261216_P01_Server_PostgreSQL_Plan.md) 2단계. **운영은 SQLite 그대로다**(0.31.0으로 배포, 맨 아래). `PMSERVER_PG_HOST`를 주면 PostgreSQL을 쓴다.
 
 ## 검색: 확장 없이 간다 (1단계 권고를 바꿈)
 
@@ -65,3 +65,7 @@ SQLite는 트랜잭션이 파일 전체를 쥐어서 저절로 줄을 섰다. Po
 
 - 3단계(백업·복구): `library/backup.py`·`host/`·`entrypoint.sh`·`/healthz`의 백업은 아직 SQLite 전용이다. **PostgreSQL로 띄우면 백업이 되지 않는다.**
 - 4단계: 이전 명령, 예행. 본문의 생성 열을 채우는 데 한 코어로 약 9분 + 낱말 수 세는 시간(나누어 돌리면 줄어든다), 색인 35초.
+
+## 배포 (12-16 14:18, 서버 0.31.0, 사용자 승인)
+
+DB는 SQLite 그대로(`PMSERVER_PG_HOST` 없음). 전체 99초(백업 78초). 운영 주소에서 `trilobite` 0.54초, `fossil OR formation` 0.52초, `Redlichia` 0.11초, `Cuen-Romero` 0.07초·11편. 세 컨테이너 모두 0.31.0, 로그에 오류 없음.
