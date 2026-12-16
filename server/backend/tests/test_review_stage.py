@@ -370,8 +370,9 @@ def test_items_survive_odd_fields(data_dir, users, api, review, settings):
 
 
 def test_how_each_page_was_read_stays_with_the_document(data_dir, users, api, review, monkeypatch):
-    """The wrapper (0.3.30) says which pages stopped at the limit; a page from before has neither field."""
-    pages = [{'page': 0, 'status': 'ok', 'markdown': TEXT, 'truncated': True, 'temperature': 1.0},
+    """The wrapper says which pages stopped at the limit and which Chandra read them; older ones say nothing."""
+    pages = [{'page': 0, 'status': 'ok', 'markdown': TEXT, 'truncated': True, 'temperature': 1.0,
+              'backend': 'paleoserver', 'model': 'chandra-ocr-2-Q8_0'},
              {'page': 1, 'status': 'ok', 'markdown': '<p>' + 'page two. ' * 10 + '</p>', 'truncated': None}]
     monkeypatch.setattr(ocr, 'wrapper_poll', lambda job: {'status': 'done', 'total_pages': 2, 'pages': pages})
     doc = read(api, 'cut')
@@ -379,4 +380,5 @@ def test_how_each_page_was_read_stays_with_the_document(data_dir, users, api, re
     assert review_stage.run_pass(later())['reviewed'] == 1
     first, second = ocr_stage.load_json(doc)['pages']
     assert (first['truncated'], first['temperature']) == (True, 1.0) and 'Liostracus' in first['markdown']
-    assert second['truncated'] is None and 'temperature' not in second
+    assert (first['backend'], first['model']) == ('paleoserver', 'chandra-ocr-2-Q8_0')
+    assert second['truncated'] is None and 'temperature' not in second and 'backend' not in second

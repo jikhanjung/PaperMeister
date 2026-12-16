@@ -624,11 +624,12 @@ def wrapper_poll(job_id: str) -> dict:
     return _wrapper_json(resp, f'poll of job {job_id}')
 
 
-#: What the wrapper (0.3.30 on) says about how a page was read, kept beside its text:
-#: `truncated` is True when the model stopped at its limit — the page is 'ok' all the
-#: same, and its end is missing — and None when nobody looked. A page without them was
-#: collected before they were kept.
-PAGE_READ_FIELDS = ('truncated', 'temperature')
+#: What the wrapper says about how a page was read, kept beside its text when it is there:
+#: `truncated` (0.3.30 on) is True when the model stopped at its limit — the page is 'ok'
+#: all the same, and its end is missing — and None when nobody looked; `temperature` goes
+#: with it. `backend` and `model` (0.3.31 on) are which Chandra read it: the pages of one
+#: document can come from several. A page without a field was collected before it was kept.
+PAGE_READ_FIELDS = ('truncated', 'temperature', 'backend', 'model')
 
 
 def wrapper_collect(job: dict) -> tuple[dict, int]:

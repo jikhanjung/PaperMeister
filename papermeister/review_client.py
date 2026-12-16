@@ -19,6 +19,8 @@ import re
 
 import requests
 
+from .ocr import PAGE_READ_FIELDS
+
 #: Finished, and there is a review to read.
 DONE = 'done'
 #: Finished without one. `expired`: it was done, but its files are gone (7 days).
@@ -47,7 +49,7 @@ def without_review(raw: dict) -> dict:
 def to_send(raw: dict) -> dict:
     """What the wrapper gets to review: the text, not the notes on how it was read."""
     return {**without_review(raw),
-            'pages': [{k: v for k, v in p.items() if k not in ('truncated', 'temperature')}
+            'pages': [{k: v for k, v in p.items() if k not in PAGE_READ_FIELDS}
                       for p in raw.get('pages', [])]}
 
 

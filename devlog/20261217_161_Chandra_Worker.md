@@ -5,7 +5,7 @@
 ## 정한 것
 
 - wrapper가 우리 HTTP 주소로 쪽을 보낸다. Docker 소켓·SSH는 주지 않는다.
-- 한 문서에 두 모델의 쪽이 섞여도 된다. 쪽마다 `backend`·`model`이 결과 JSON에 온다. **우리 서버가 이 둘을 남기려면 `ocr.PAGE_READ_FIELDS`에 더하고 배포해야 한다**(0.32.1은 `truncated`·`temperature`만).
+- 한 문서에 두 모델의 쪽이 섞여도 된다. 쪽마다 `backend`·`model`이 결과 JSON에 온다. 우리 서버는 0.32.2부터 이 둘도 OCR JSON에 남긴다(`ocr.PAGE_READ_FIELDS`; 검토 서버에는 보내지 않는다).
 - 파일은 [`server/deploy/chandra-worker/`](../server/deploy/chandra-worker/README.md), 도는 곳은 `/data/pmserver/chandra-worker`.
 
 llama.cpp 앞에 nginx를 둔 것은 들어오는 주소를 제한하려는 것이다(호스트 방화벽은 Docker가 연 포트를 막지 못하고, 바꾸려면 sudo가 필요하다).
@@ -30,4 +30,4 @@ ocrserver의 주소에서 `/health`가 200으로 통과하는 것까지 확인�
 
 1. ~~포트 열기~~ — 사용자 승인으로 열었다(`172.16.116.98:8190`, ocrserver 주소만). 키 전달 — 사용자.
 2. ocrserver가 wrapper 0.3.31로 시험.
-3. `backend`·`model` 저장.
+3. 0.32.2 배포(코드·이미지는 됐다; 서버 PostgreSQL 테스트 380 통과) — 사용자 승인.
