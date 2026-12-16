@@ -37,6 +37,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from library import blobs
+from library.locks import lock_document
 from library.models import Document, Figure, OcrReviewItem, Stage
 from papermeister import figure_panels, review_client
 from papermeister.review_client import ReviewClient, ReviewGone, ReviewMismatch, ReviewRejected
@@ -285,6 +286,7 @@ def record(doc: Document, review: dict) -> None:
             setattr(row, name, value[:size] if size else value)
         rows.append(row)
     with transaction.atomic():
+        lock_document(doc.pk)
         OcrReviewItem.objects.filter(document=doc).delete()
         OcrReviewItem.objects.bulk_create(rows, batch_size=1000)
 

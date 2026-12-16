@@ -44,6 +44,7 @@ from pipeline.models import StageRun
 from . import refs
 from .display import refresh_display
 from .importer import child_fields, desktop_time, figure_fields
+from .locks import lock_document
 from .models import Document, Figure, FigureEntry, FigurePanel, InfoExtraction, Reference, Stage
 from .queries import MINE, visible_documents
 
@@ -137,6 +138,7 @@ def apply(doc: Document, payload) -> dict:
     parts = clean(payload)
     out = {}
     with transaction.atomic():
+        lock_document(doc.pk)
         for stage, take in ((StageRun.OCR, _ocr), (StageRun.INFO, _info), (StageRun.REFS, _refs),
                             (StageRun.FIGS, _figs)):
             if stage in parts:

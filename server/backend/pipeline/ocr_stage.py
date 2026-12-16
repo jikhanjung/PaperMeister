@@ -28,6 +28,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from library import blobs
+from library.locks import lock_document
 from library.models import Document, Passage, Stage
 from papermeister import ocr, ocr_text
 
@@ -80,6 +81,7 @@ def _passage_rows(doc: Document, raw: dict) -> list[Passage]:
 
 
 def _replace_passages(doc: Document, rows: list[Passage]) -> None:
+    lock_document(doc.pk)
     Passage.objects.filter(document=doc).delete()
     Passage.objects.bulk_create(rows, batch_size=1000)
 

@@ -193,9 +193,9 @@ class ItemCollection(models.Model):
 class Passage(models.Model):
     """A paragraph-level piece of a document's OCR text (papermeister.ocr_text).
 
-    passage_fts (FTS5, external content over this table) and document_fts (title,
-    authors) are made by migration 0003 and kept in step by triggers — never
-    write to the FTS tables directly.
+    Searched through library.fulltext only. On SQLite passage_fts (FTS5, external content over
+    this table) and document_fts (title, authors) are kept in step by the triggers of migration
+    0003; on PostgreSQL by generated columns (0017). Never write to either directly.
     """
 
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='passages')

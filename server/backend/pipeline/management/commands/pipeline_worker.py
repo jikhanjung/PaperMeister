@@ -17,7 +17,7 @@ import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.db import OperationalError
+from django.db import InterfaceError, OperationalError, close_old_connections
 from django.utils import timezone
 
 from pipeline.models import WorkerHeartbeat
@@ -65,8 +65,9 @@ class Command(BaseCommand):
         try:
             while not stopping:
                 try:
+                    close_old_connections()      # one the database dropped is made anew
                     self.one_pass(data_dir)
-                except OperationalError:
+                except (InterfaceError, OperationalError):
                     log.exception('the database did not answer: next pass')
                 deadline = time.monotonic() + interval
                 while not stopping and time.monotonic() < deadline:

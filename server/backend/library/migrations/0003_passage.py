@@ -3,6 +3,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from library.migration_sql import SQLiteOnly
+
 # Full-text search, the desktop's P13 shape: passage_fts indexes passage text as
 # external content (no second copy of the text); document_fts indexes the display
 # bibliography (title, authors) so a word only in a title or an author list is
@@ -59,5 +61,5 @@ class Migration(migrations.Migration):
                 'indexes': [models.Index(fields=['document', 'page'], name='library_pas_documen_211f32_idx')],
             },
         ),
-        migrations.RunSQL(FTS, UNDO),
+        SQLiteOnly(FTS, UNDO),
     ]

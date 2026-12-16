@@ -19,11 +19,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from django.db import connection
 from django.db.models import Count, Q
 from django.urls import reverse
 
-from library import recon, recon_views
+from library import fulltext, recon, recon_views
 from library import search as library_search
 from library.models import (
     Collection,
@@ -39,7 +38,6 @@ from library.queries import visible_collections, visible_documents
 from library.text_view import figure_crop, page_texts
 from papermeister import ocr_layout
 from papermeister.figure_store import PAGE
-from papermeister.search_rank import fts_attempts
 from pipeline.ocr_stage import load_json
 
 
@@ -229,19 +227,6 @@ def read_pages(ctx: Context, doc_id, start: int, end: int | None = None, max_cha
 
 # ── figures ─────────────────────────────────────────────────────────────────
 
-def _fts_ids(sql: str, query: str, n: int) -> list[tuple[int, float]]:
-    with connection.cursor() as cur:
-        attempts = fts_attempts(query)
-        for attempt in attempts:
-            try:
-                cur.execute(sql, [attempt, n])
-                return cur.fetchall()
-            except Exception:  # noqa: BLE001 — FTS5 syntax: the next reading of it
-                if attempt == attempts[-1]:
-                    raise
-    return []
-
-
 def _figure_url(ctx: Context, fig: Figure) -> str:
     box = json.loads(fig.bbox_page_1000)
     return ctx.url(reverse('web-figure', args=[fig.document.sha256, fig.page, *box]))
@@ -265,11 +250,9 @@ def find_figures(ctx: Context, query: str, collection_id=None, year_from=None, y
         raise ToolError('empty query')
     limit = max(1, min(int(limit or 20), 60))
     pool = 4000
-    by_caption = _fts_ids('SELECT rowid, bm25(figure_fts) FROM figure_fts WHERE figure_fts MATCH %s '
-                          'ORDER BY bm25(figure_fts) LIMIT %s', query, pool)
-    by_entry = _fts_ids('SELECT e.figure_id, e.id, bm25(figure_entry_fts) FROM figure_entry_fts '
-                        'JOIN library_figureentry e ON e.id = figure_entry_fts.rowid '
-                        'WHERE figure_entry_fts MATCH %s ORDER BY bm25(figure_entry_fts) LIMIT %s', query, pool)
+    reading = fulltext.read(query)
+    by_caption = fulltext.figures(reading, pool) if reading else []
+    by_entry = fulltext.entries(reading, pool) if reading else []
     rank: dict[int, float] = {}
     for fid, r in by_caption:
         rank[fid] = min(rank.get(fid, 0.0), r)

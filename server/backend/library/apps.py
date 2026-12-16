@@ -6,6 +6,8 @@ class LibraryConfig(AppConfig):
     verbose_name = 'Library'
 
     def ready(self):
+        from . import dbtext
+        dbtext.install()
         # Django writes multipart uploads here before a view sees them; it must exist.
         from pathlib import Path
 

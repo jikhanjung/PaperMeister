@@ -132,6 +132,24 @@ DATABASES = {
         },
     },
 }
+#: PostgreSQL instead, when its host is named (devlog 20261216_P01). Version 17 or later, made with
+#: LOCALE_PROVIDER builtin and the C.UTF-8 locale, so text sorts as it does on SQLite.
+if os.environ.get('PMSERVER_PG_HOST'):
+    _pg_password = os.environ.get('PMSERVER_PG_PASSWORD', '')
+    if os.environ.get('PMSERVER_PG_PASSWORD_FILE'):
+        _pg_password = Path(os.environ['PMSERVER_PG_PASSWORD_FILE']).read_text(encoding='utf-8').strip()
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'HOST': os.environ['PMSERVER_PG_HOST'],
+            'PORT': os.environ.get('PMSERVER_PG_PORT', '5432'),
+            'NAME': os.environ.get('PMSERVER_PG_NAME', 'pmserver'),
+            'USER': os.environ.get('PMSERVER_PG_USER', 'pmserver'),
+            'PASSWORD': _pg_password,
+            'CONN_MAX_AGE': 60,
+            'CONN_HEALTH_CHECKS': True,
+        },
+    }
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # ── Django ───────────────────────────────────────────────────────────────────

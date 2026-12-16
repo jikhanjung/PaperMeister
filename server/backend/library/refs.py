@@ -17,6 +17,7 @@ from django.db.models import Max
 
 from papermeister import ref_match
 
+from .locks import lock_document
 from .models import Document, InfoExtraction, Item, ItemFile, Reference
 
 _cache: dict = {'key': None, 'index': None}
@@ -101,6 +102,7 @@ def save(doc: Document, entries: list, *, source: str, model_version: str,
             parse_confidence=_text(e.get('parse_confidence'), 8),
             source=source, model_version=model_version, origin=origin))
     with transaction.atomic():
+        lock_document(doc.pk)
         Reference.objects.filter(citing=doc).delete()
         Reference.objects.bulk_create(rows, batch_size=1000)
     if rows:

@@ -1,5 +1,7 @@
 from django.db import migrations
 
+from library.migration_sql import SQLiteOnly
+
 # Full-text search over figures for the assistant (devlog 20261209_P01): a taxon or a
 # specimen number is in a figure's caption or in one of its entries far more reliably
 # than near it in the body text. Same shape as 0003: external content (no copy of the
@@ -50,5 +52,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunSQL(FTS, UNDO),
+        SQLiteOnly(FTS, UNDO),
     ]

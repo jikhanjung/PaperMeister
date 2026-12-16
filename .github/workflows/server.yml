@@ -18,6 +18,16 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The server runs on SQLite and is made to run on PostgreSQL too (devlog 20261216_P01, stage 2).
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_INITDB_ARGS: --locale-provider=builtin --locale=C.UTF-8
+        ports: [ '5432:5432' ]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -28,6 +38,14 @@ jobs:
       - run: pip install --require-hashes -r server/requirements-dev.lock
       - name: pytest
         working-directory: server/backend
+        run: python -m pytest -q
+      - name: pytest on PostgreSQL
+        working-directory: server/backend
+        env:
+          PMSERVER_PG_HOST: localhost
+          PMSERVER_PG_NAME: postgres
+          PMSERVER_PG_USER: postgres
+          PMSERVER_PG_PASSWORD: test
         run: python -m pytest -q
       - name: No missing migrations
         working-directory: server/backend

@@ -22,5 +22,9 @@ STORAGES = {
 # server whose threads write at once (parallel uploads), and in-memory shared-cache
 # SQLite answers "table is locked" at once instead of waiting — production's WAL
 # and busy timeout only apply to a file.
-DATABASES['default']['TEST'] = {  # noqa: F405
-    'NAME': os.path.join(tempfile.mkdtemp(prefix='pmserver-testdb-'), 'test.sqlite3')}
+# With PMSERVER_PG_HOST the same tests run on PostgreSQL, in a database of their own.
+if 'sqlite3' in DATABASES['default']['ENGINE']:  # noqa: F405
+    DATABASES['default']['TEST'] = {  # noqa: F405
+        'NAME': os.path.join(tempfile.mkdtemp(prefix='pmserver-testdb-'), 'test.sqlite3')}
+else:
+    DATABASES['default'].update(CONN_MAX_AGE=0, TEST={'TEMPLATE': 'template0'})  # noqa: F405

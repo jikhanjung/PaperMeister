@@ -14,6 +14,7 @@ import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
 from django.utils import timezone
 from django.utils.translation import gettext_noop
 
@@ -62,6 +63,7 @@ class Command(BaseCommand):
                  __version__, ','.join(settings.ASSISTANT_BACKENDS), pool.size, settings.ASSISTANT_TOOL_BUDGET)
         last_beat = 0.0
         while not stopping:
+            close_old_connections()      # one the database dropped is made anew
             pool.fill()
             if time.monotonic() - last_beat > 30:
                 self.beat(WorkerHeartbeat.RUNNING)

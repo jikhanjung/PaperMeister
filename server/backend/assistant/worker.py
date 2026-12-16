@@ -11,7 +11,7 @@ import logging
 import threading
 
 from django.conf import settings
-from django.db import close_old_connections
+from django.db import connection
 from django.utils import timezone
 from django.utils.translation import gettext_noop
 
@@ -128,4 +128,4 @@ class Pool:
         try:
             run_turn(turn)
         finally:
-            close_old_connections()
+            connection.close()               # this thread's own, and the thread ends here

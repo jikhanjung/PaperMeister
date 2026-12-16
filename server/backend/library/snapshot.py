@@ -25,6 +25,8 @@ fast. One request each stays well inside the web worker's timeout (devlog 138).
 Serialising: the database runs every transaction IMMEDIATE (settings), so the
 write lock is taken at the start and two snapshots never interleave.
 """
+import logging
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -33,7 +35,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .display import refresh_display
+from .locks import lock_documents, lock_source
 from .models import Collection, Document, Item, ItemCollection, ItemFile, Source
+
+log = logging.getLogger('library')
 
 #: Below this many removals the half-of-the-source guard stays quiet: deleting 3
 #: of 4 papers from a small folder is ordinary.
@@ -189,9 +194,10 @@ def apply(source: Source, payload) -> dict:
     now = timezone.now()
     summary = Summary()
     touched_docs: set[int] = set()
+    started = time.monotonic()
 
     with transaction.atomic():
-        source = Source.objects.get(pk=source.pk)      # re-read inside the write lock
+        source = lock_source(source.pk)      # as it is now: one sync of it at a time
 
         # Guard first, before anything changes: what the whole snapshot takes away (left
         # out or trashed). A partial reads only the items it carries, and the whole's keys.
@@ -300,12 +306,20 @@ def apply(source: Source, payload) -> dict:
             source.last_snapshot_at = now
             source.save(update_fields=['source_version', 'last_snapshot_at'])
 
-        for doc in Document.objects.filter(pk__in=touched_docs):
+        lock_documents(touched_docs)
+        for doc in Document.objects.filter(pk__in=touched_docs).order_by('pk'):
             refresh_display(doc)
 
-        if not partial:
-            summary.missing = missing_files(source)
-            summary.files['missing'] = len(summary.missing)
+    took = time.monotonic() - started
+    if took > 5:        # on SQLite nobody else wrote meanwhile
+        log.warning('sync of source %s held the database for %.1f s (%d items)', source.pk, took, len(incoming))
+
+    # A PDF that arrived while this ran could not see these files, nor this the PDF.
+    _attach_arrived(source)
+
+    if not partial:
+        summary.missing = missing_files(source)
+        summary.files['missing'] = len(summary.missing)
     return summary.as_dict()
 
 
@@ -351,6 +365,15 @@ def _apply_files(item: Item, files: list[dict], summary: Summary, touched_docs: 
             touched_docs.add(row.document_id)
         row.delete()
         summary.files['removed'] += 1
+
+
+def _attach_arrived(source: Source) -> None:
+    waiting = ItemFile.objects.filter(item__source=source, document__isnull=True)
+    shas = waiting.exclude(sha256='').values('sha256')
+    md5s = waiting.filter(sha256='').exclude(md5='').values('md5')
+    for doc in Document.objects.filter(Q(sha256__in=shas) | Q(md5__in=md5s)).order_by('pk'):
+        if _find_document('', doc.md5) or waiting.filter(sha256=doc.sha256).exists():
+            attach_waiting_files(doc)
 
 
 def missing_files(source: Source) -> list[dict]:
