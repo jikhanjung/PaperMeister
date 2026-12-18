@@ -30,12 +30,13 @@ docker push koprifossillab/chandra-ocr-worker:X.Y.Z && docker push koprifossilla
 ## 띄우기
 
 ```bash
-R=/data/pmserver/chandra-worker        # .env(BIND·PORT·ALLOW), api_key(600), models/(uid 1000) 도 여기
+R=/srv/chandra-ocr-worker             # .env(BIND·PORT·ALLOW·MODELS_DIR), api_key(600)도 여기
 cp docker-compose.yml gate.conf.template $R/
 cd $R && docker compose up -d          # 처음엔 모델 받기(수 분), 그다음 10초 안쪽
 docker compose stop                    # 언제든 된다: 읽던 쪽은 wrapper가 다시 읽는다
 ```
 
+- 모델은 `MODELS_DIR`(이 서버는 `/data/chandra-ocr-worker/models`, uid 1000 소유)에 받는다 — 루트 디스크가 좁아서.
 - `BIND=127.0.0.1`이면 이 서버 안에서만 열린다. 내주려면 `172.16.116.98`.
 - `ALLOW`의 주소만 들어온다(다른 곳은 403). `/health`·`/v1/models`·`/v1/chat/completions`만 있고, `/health` 말고는 키가 있어야 한다.
 - 다른 기계: 이 폴더의 compose·gate 설정을 복사하고 `.env`·`api_key`를 만든다. 필요한 것은 NVIDIA GPU(남은 메모리 7 GiB 이상), Docker, NVIDIA Container Toolkit. ocrserver에 그 주소와 키를 등록한다.

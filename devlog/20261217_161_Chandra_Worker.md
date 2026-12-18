@@ -6,7 +6,7 @@
 
 - wrapper가 우리 HTTP 주소로 쪽을 보낸다. Docker 소켓·SSH는 주지 않는다.
 - 한 문서에 두 모델의 쪽이 섞여도 된다. 쪽마다 `backend`·`model`이 결과 JSON에 온다. 우리 서버는 0.32.2부터 이 둘도 OCR JSON에 남긴다(`ocr.PAGE_READ_FIELDS`; 검토 서버에는 보내지 않는다).
-- 파일은 [`server/deploy/chandra-worker/`](../server/deploy/chandra-worker/README.md), 도는 곳은 `/data/pmserver/chandra-worker`.
+- 파일은 [`server/deploy/chandra-worker/`](../server/deploy/chandra-worker/README.md), 도는 곳은 `/srv/chandra-ocr-worker`(12-18부터; 전에는 `/data/pmserver/chandra-worker`).
 
 llama.cpp 앞에 nginx를 둔 것은 들어오는 주소를 제한하려는 것이다(호스트 방화벽은 Docker가 연 포트를 막지 못하고, 바꾸려면 sudo가 필요하다).
 
@@ -58,7 +58,7 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 - ocrserver는 `/health` 502를 보고 쪽을 보내지 않는다. 그 뒤로도 OCR은 그쪽 혼자 계속했고, 실패한 문서는 없다.
 - 원인은 모른다. 흔한 것은 전원 부족·보조전원 접촉, 카드 접촉, 과열이다. 05:00에는 71도·96%였다. 30쪽 시험 때는 이런 일이 없었다 — 쉬지 않고 두 시간 돌린 것은 처음이다.
 - 사용자 결정으로 컨테이너 둘을 내리고 재시작 정책을 `no`로 바꿨다. 재부팅해도 저절로 뜨지 않는다.
-- 다시 쓸 때: 전원을 끄고 보조전원·카드를 확인 → `sudo nvidia-smi -pl 150`(재부팅하면 풀린다) → `cd /data/pmserver/chandra-worker && docker compose up -d --force-recreate`(재시작 정책도 compose 값으로 돌아온다) → ocrserver에 알림.
+- 다시 쓸 때: 전원을 끄고 보조전원·카드를 확인 → `sudo nvidia-smi -pl 150`(재부팅하면 풀린다) → `cd /srv/chandra-ocr-worker && docker compose up -d` → ocrserver에 알림.
 
 ## 이미지로 (12-18)
 
@@ -69,3 +69,7 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 - 기관망이 HTTPS를 다시 서명해 컨테이너의 curl이 거부한다 → 호스트 CA 묶음을 붙이고 `CURL_CA_BUNDLE`. 확인을 끄지는 않았다.
 - 모델 라이선스(modified OpenRAIL-M: 연구·개인, 또는 200만 달러 이하 조직; Datalab과 경쟁 금지)는 README와 이미지 라벨에 적었다.
 - compose는 이 이미지를 쓴다. 모델 컨테이너는 받기 위해 바깥으로 나갈 수 있게 바뀌었다(전에는 막혀 있었다). 이 서버에서는 GPU가 돌아온 뒤 새 compose로 띄운다.
+
+## 자리를 옮김 (12-18)
+
+사용자 결정: 설정은 `/srv/chandra-ocr-worker`(compose, gate 설정, `.env`, `api_key`), 모델은 `/data/chandra-ocr-worker/models`(`.env`의 `MODELS_DIR`). 루트 디스크가 좁아 모델은 `/data`에 둔다. 옛 `/data/pmserver/chandra-worker`는 지웠다. 컨테이너는 아직 만들지 않았다(GPU 고장). 다시 띄울 때: `cd /srv/chandra-ocr-worker && docker compose up -d`.

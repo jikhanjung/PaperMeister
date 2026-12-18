@@ -6,7 +6,8 @@
 #   BIND   the address the port is opened on (default 127.0.0.1: this host only)
 #   PORT   default 8190
 #   ALLOW  the one address that may connect; anyone else gets 403
-#   api_key (a file, mode 600) and models/ (owned by uid 1000) are there too.
+#   MODELS_DIR  where the model files go (default ./models; owned by uid 1000)
+#   api_key (a file, mode 600) is there too.
 # The image is koprifossillab/chandra-ocr-worker (Dockerfile here); it brings no model and
 # fetches the one that fits the GPU into models/ on the first start (entrypoint.sh).
 name: chandra-worker
@@ -20,7 +21,7 @@ services:
       CURL_CA_BUNDLE: /etc/ssl/host-ca.crt     # the institute re-signs HTTPS
     user: "1000:1000"
     volumes:
-      - ./models:/models                       # fetched here on the first start
+      - ${MODELS_DIR:-./models}:/models        # fetched here on the first start
       - ./api_key:/run/secrets/api_key:ro
       - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/host-ca.crt:ro
     tmpfs: [/tmp]
