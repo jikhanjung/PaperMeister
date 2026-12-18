@@ -64,7 +64,7 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 
 사용자 요청: worker를 이미지로 만들어 Docker Hub에 올린다. 모델은 넣지 않고(라이선스상 재배포가 되고, 이미지가 커진다), **처음 시작할 때 GPU의 남은 메모리를 보고 F16(≥12 GiB) 또는 Q8_0(≥7 GiB)을 받는다**(사용자 제안). vLLM이 쓰는 원본 가중치는 실행기가 달라 고르지 않는다 — F16 GGUF가 같은 정밀도다.
 
-- `honestjung/chandra-ocr-worker:0.1.0`: llama.cpp 공식 이미지(digest 고정) + `entrypoint.sh` + `models.txt`(리비전·sha256 고정).
+- `koprifossillab/chandra-ocr-worker:0.1.0`(Docker Hub 공개, 압축 2.66 GB; 이 서버의 로그인이 연구실 계정이라 그 이름으로 올렸다 — 사용자 결정): llama.cpp 공식 이미지(digest 고정) + `entrypoint.sh` + `models.txt`(리비전·sha256 고정).
 - 시험(이 서버 GPU는 고장이라 GPU 없이): GPU가 없으면 69로 멈춤, 틀린 값·키 없음은 64, 받기 18초(0.7 GB)·sha256 확인·두 번째 시작은 받지 않음, 틀린 파일은 `.bad`로 치우고 65, CPU로 떠서 키 있으면 답하고 없으면 401. **GPU로 모델을 고르는 부분과 F16은 돌려 보지 못했다.**
 - 기관망이 HTTPS를 다시 서명해 컨테이너의 curl이 거부한다 → 호스트 CA 묶음을 붙이고 `CURL_CA_BUNDLE`. 확인을 끄지는 않았다.
 - 모델 라이선스(modified OpenRAIL-M: 연구·개인, 또는 200만 달러 이하 조직; Datalab과 경쟁 금지)는 README와 이미지 라벨에 적었다.

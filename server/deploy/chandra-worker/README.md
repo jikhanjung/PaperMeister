@@ -2,7 +2,7 @@
 
 Chandra OCR 2를 GPU 하나로 한 쪽씩 읽는 worker. ocrserver wrapper가 HTTP로 부른다. pmserver와 별개인 compose 프로젝트다.
 
-## 이미지 `honestjung/chandra-ocr-worker`
+## 이미지 `koprifossillab/chandra-ocr-worker`
 
 이 폴더의 `Dockerfile`로 만든다. llama.cpp 공식 이미지(digest 고정)에 시작 스크립트만 얹었고, **모델은 들어 있지 않다.** 처음 시작할 때 GPU의 남은 메모리를 보고 하나를 `/models`에 받는다.
 
@@ -23,8 +23,8 @@ Chandra OCR 2를 GPU 하나로 한 쪽씩 읽는 worker. ocrserver wrapper가 HT
 빌드·올리기(paleoserver):
 
 ```bash
-docker build -t honestjung/chandra-ocr-worker:X.Y.Z -t honestjung/chandra-ocr-worker:latest server/deploy/chandra-worker
-docker push honestjung/chandra-ocr-worker:X.Y.Z && docker push honestjung/chandra-ocr-worker:latest
+docker build -t koprifossillab/chandra-ocr-worker:X.Y.Z -t koprifossillab/chandra-ocr-worker:latest server/deploy/chandra-worker
+docker push koprifossillab/chandra-ocr-worker:X.Y.Z && docker push koprifossillab/chandra-ocr-worker:latest
 ```
 
 ## 띄우기
