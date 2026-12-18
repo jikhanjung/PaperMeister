@@ -73,3 +73,7 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 ## 자리를 옮김 (12-18)
 
 사용자 결정: 설정은 `/srv/chandra-ocr-worker`(compose, gate 설정, `.env`, `api_key`), 모델은 `/data/chandra-ocr-worker/models`(`.env`의 `MODELS_DIR`). 루트 디스크가 좁아 모델은 `/data`에 둔다. 옛 `/data/pmserver/chandra-worker`는 지웠다. 컨테이너는 아직 만들지 않았다(GPU 고장). 다시 띄울 때: `cd /srv/chandra-ocr-worker && docker compose up -d`.
+
+## ocrserver로 넘기자고 제안 (12-18)
+
+사용자 판단: worker는 ocrserver wrapper가 쓰고 제어하니 이미지·설명서·등록 목록은 그쪽이 맡는 게 낫다. 각 GPU 기계는 띄우기만 한다. ocrserver 세션에 넘길 내용과 아직 시험 못 한 것(GPU로 고르기, F16)을 보냈다. 그쪽 사용자가 받으면 이 폴더는 안내만 남긴다.
