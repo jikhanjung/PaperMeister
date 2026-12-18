@@ -77,3 +77,5 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 ## ocrserver로 넘기자고 제안 (12-18)
 
 사용자 판단: worker는 ocrserver wrapper가 쓰고 제어하니 이미지·설명서·등록 목록은 그쪽이 맡는 게 낫다. 각 GPU 기계는 띄우기만 한다. ocrserver 세션에 넘길 내용과 아직 시험 못 한 것(GPU로 고르기, F16)을 보냈다. 그쪽 사용자가 받으면 이 폴더는 안내만 남긴다.
+
+ocrserver 사용자가 받았다: 소스는 `jikhanjung/ocrserver`의 `worker/`(그쪽 commit c4899ad, devlog 077). 우리와 다른 것은 주석과 이미지 source 라벨뿐이고 동작은 같다. 이미지 이름은 그대로(`koprifossillab/chandra-ocr-worker`), 0.1.0은 다시 빌드하지 않았다. 이 저장소의 복사본은 지우고 [안내](../server/deploy/chandra-worker/README.md)만 남겼다. GPU가 돌아오면 `/srv/chandra-ocr-worker`에서 띄우고 ocrserver에 알린다 — 첫 쪽과 `GPU 0: … → Q8_0` 로그 확인.
