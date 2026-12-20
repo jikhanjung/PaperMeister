@@ -79,3 +79,10 @@ worker는 알리지 않고 내려도 된다(그쪽이 그 쪽을 다시 읽는�
 사용자 판단: worker는 ocrserver wrapper가 쓰고 제어하니 이미지·설명서·등록 목록은 그쪽이 맡는 게 낫다. 각 GPU 기계는 띄우기만 한다. ocrserver 세션에 넘길 내용과 아직 시험 못 한 것(GPU로 고르기, F16)을 보냈다. 그쪽 사용자가 받으면 이 폴더는 안내만 남긴다.
 
 ocrserver 사용자가 받았다: 소스는 `jikhanjung/ocrserver`의 `worker/`(그쪽 commit c4899ad, devlog 077). 우리와 다른 것은 주석과 이미지 source 라벨뿐이고 동작은 같다. 이미지 이름은 그대로(`koprifossillab/chandra-ocr-worker`), 0.1.0은 다시 빌드하지 않았다. 이 저장소의 복사본은 지우고 [안내](../server/deploy/chandra-worker/README.md)만 남겼다. GPU가 돌아오면 `/srv/chandra-ocr-worker`에서 띄우고 ocrserver에 알린다 — 첫 쪽과 `GPU 0: … → Q8_0` 로그 확인.
+
+## 재부팅 (12-18 ~ 12-20)
+
+- **종료가 43시간 멈춰 있었다.** 12-18 21:41:05에 `sudo reboot`, 1초 뒤 systemd의 기록이 끊겼다. 21:44에 커널이 `systemd:1`, `plymouthd`, `setfont`, `Xwayland`가 122초 넘게 막혔다고 남겼고, `nvidia-modeset: Error while waiting for GPU progress`가 5초마다 12-20 16:30:38까지 이어졌다. 버스에서 떨어진 GPU를 화면 코드가 기다리면서 systemd(PID 1)까지 막힌 것으로 본다. 서비스는 그동안 꺼져 있었다.
+- **부팅은 2분 9초.** 그중 80초가 `/data`(8 TB HDD)의 fsck다(저널 복구). 정상 종료 뒤의 부팅(12-08)에서는 바로 끝났고, 비정상 종료 뒤의 11-17에도 65초 걸렸다. chkrootkit 20초, 펌웨어 19초, docker 10초.
+- 다음에 GPU가 떨어지면 보통의 `reboot`는 멈출 수 있다. 서비스를 먼저 내리고(`docker compose stop`), `sync` 뒤 `sudo systemctl reboot --force --force`나 SysRq(REISUB)를 쓴다.
+- 새 이미지가 실제 GPU에서 고른 것: 남은 7,651 MiB → Q8_0(12-20). 전력 한도 150 W로 16:37에 띄워 실제 쪽 2개를 읽었고(최고 63도), 사용자 지시로 16:41쯤 내렸다. 재시작 정책은 `no`.
