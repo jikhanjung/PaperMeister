@@ -85,4 +85,4 @@ ocrserver 사용자가 받았다: 소스는 `jikhanjung/ocrserver`의 `worker/`(
 - **종료가 43시간 멈춰 있었다.** 12-18 21:41:05에 `sudo reboot`, 1초 뒤 systemd의 기록이 끊겼다. 21:44에 커널이 `systemd:1`, `plymouthd`, `setfont`, `Xwayland`가 122초 넘게 막혔다고 남겼고, `nvidia-modeset: Error while waiting for GPU progress`가 5초마다 12-20 16:30:38까지 이어졌다. 버스에서 떨어진 GPU를 화면 코드가 기다리면서 systemd(PID 1)까지 막힌 것으로 본다. 서비스는 그동안 꺼져 있었다.
 - **부팅은 2분 9초.** 그중 80초가 `/data`(8 TB HDD)의 fsck다(저널 복구). 정상 종료 뒤의 부팅(12-08)에서는 바로 끝났고, 비정상 종료 뒤의 11-17에도 65초 걸렸다. chkrootkit 20초, 펌웨어 19초, docker 10초.
 - 다음에 GPU가 떨어지면 보통의 `reboot`는 멈출 수 있다. 서비스를 먼저 내리고(`docker compose stop`), `sync` 뒤 `sudo systemctl reboot --force --force`나 SysRq(REISUB)를 쓴다.
-- 새 이미지가 실제 GPU에서 고른 것: 남은 7,651 MiB → Q8_0(12-20). 전력 한도 150 W로 16:37에 띄워 실제 쪽 2개를 읽었고(최고 63도), 사용자 지시로 16:41쯤 내렸다. 재시작 정책은 `no`.
+- 새 이미지가 실제 GPU에서 고른 것: 남은 7,651 MiB → Q8_0(12-20). 전력 한도 150 W로 16:37에 띄워 실제 쪽 2개를 읽었고(최고 63도), 사용자 지시로 16:39쯤 내렸다. 재시작 정책은 `no`.
