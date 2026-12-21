@@ -18,8 +18,9 @@ server/
 ## 개발
 
 ```bash
-python3.12 -m venv ~/venv/pmserver && . ~/venv/pmserver/bin/activate
-pip install --require-hashes -r server/requirements-dev.lock
+# 개발 venv는 저장소 하나에 하나: ~/venv/PaperMeister (CLAUDE.md "Commands" — 데스크톱 lock도 함께)
+uv venv --seed --python 3.12 ~/venv/PaperMeister && . ~/venv/PaperMeister/bin/activate
+uv pip install -r requirements-dev.lock && uv pip install -r server/requirements-dev.lock
 
 cd server/backend
 python -m pytest                                   # 테스트 (in-memory DB)

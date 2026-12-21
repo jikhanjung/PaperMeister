@@ -38,6 +38,9 @@ PaperMeister transforms a user's academic paper (PDF) collection into a searchab
 
 ## Commands
 
+**개발 venv는 `~/venv/PaperMeister` 하나**(2026-12-21 사용자 결정, 저장소 안 `.venv`는 쓰지 않는다) — uv가 받은 Python 3.12로 `uv venv --seed --python 3.12 ~/venv/PaperMeister`,
+켠 뒤 `uv pip install -r requirements-dev.lock` 그리고 `uv pip install -r server/requirements-dev.lock`(데스크톱·서버 시험이 같은 venv에서 돈다. 두 lock은 작은 판 차이뿐이라 서버 쪽이 이긴다).
+
 ```bash
 pip install -r requirements.txt                  # Python 3.12+
 pip install --require-hashes -r requirements.lock  # CI와 동일한 재현 환경
