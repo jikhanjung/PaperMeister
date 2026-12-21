@@ -5,17 +5,18 @@
 
 ---
 
-## 현재 상태 (2026-12-20)
+## 현재 상태 (2026-12-21)
 
 ### 서버 (paleoserver, `http://paleolab/PaperMeister/`)
 
 - **0.32.2 운영 중**, DB는 PostgreSQL 18(12-16부터, [158](./devlog/20261216_158_Production_Runs_On_PostgreSQL.md)). 계약은 `server/README.md`
-- **PDF 처리**(12-20 21:15): 문서 18,953편 중 14,532편이 도판까지 끝남. **OCR 대기 4,418편 75,180쪽**(멈추기 전 하루 8,000~10,000쪽이었으니 8~9일 어림).
+- **PDF 처리**(12-21 09:56): 문서 18,953편 중 14,790편이 도판까지 끝남. **OCR 대기 4,159편 70,601쪽**(ocrserver 한 대로 하루 8,000~8,700쪽 → 12-29 전후).
   Info·도판은 밀린 것 없음. 포기: References 35(28편은 데스크톱에서 PARTIAL로 넘어온 것), OCR 1(doc 90 Pillet 1972), 검토 1(doc 12921, ocrserver 자르기 좌표 오류)
-- **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 그래서 NAS 백업이 두 번 빠져 `/healthz`가 `degraded`(`offsite_stale`)다.
-  다음 01:20에 돌면 풀려야 한다 — **확인할 것**. 일요일 되살리기 연습도 빠졌다(마지막 12-16, 9일을 넘기는 12-25부터 `rehearsal_stale`, 다음 차례 12-27 02:50)
+- **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 빠진 NAS 백업은 12-21 01:20에 돌아 `/healthz`는 `ok`로 돌아왔다.
+  일요일 되살리기 연습도 빠졌다(마지막 12-16, 9일을 넘기는 12-25부터 `rehearsal_stale`, 다음 차례 12-27 02:50)
 - **새 문서는 OCR review를 거친다**(`PMSERVER_REVIEW=on`, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md)). **옛 문서 백필은 12-16에 멈췄다** — 다시 읽을 문서라서다. 멈춤 파일 `/srv/pmserver/review_backfill.stop`
-- **이 서버 GPU의 Chandra worker는 내려 두었다**(12-20 사용자 지시, 재시작 정책 `no`). 띄우는 순서: `sudo nvidia-smi -pl 150` → `cd /srv/chandra-ocr-worker && docker compose up -d` → ocrserver에 알림. 소스는 ocrserver 저장소 `worker/`
+- **이 서버 GPU의 Chandra worker는 내려 두었다**(12-20 사용자 지시, 재시작 정책 `no`). 설치된 것은 ocrserver 저장소 `worker/`와 같은 compose·이미지 0.1.0이다.
+  **ocrserver의 "GPU 양보 모드"를 기다린다**([163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)) — 12-21 "ocrserver - ocrserver" 세션에 요청(읽음 확인 없음). 그 전에 손으로 띄우지 말 것: DiaRUGA가 GPU를 쓰는 중이면 둘 다 8 GB에 안 들어간다
 - pmsync **0.5.0** 릴리스·서버 반영 완료([153](./devlog/20261216_153_pmsync_Watches_For_New_PDFs.md))
 
 ### 데스크톱 (kopridesktop)
@@ -31,7 +32,6 @@
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다
 - **다시 읽기 3단계를 어디까지**([P02](./devlog/20261216_P02_Reread_Old_OCR.md)) — 순서는 정해졌다(새 PDF → 끊긴 쪽 → temperature 1.0 문서). 키릴·한중일을 먼저 하고, 나머지 40만 쪽은 그 결과를 보고 다시 묻는다
-- **이 서버를 둘째 OCR로 계속 쓸지** — GPU가 두 시간 만에 떨어졌고 원인은 모른다(161). 쓰면 하루 ~2,800쪽
 - **백필 때 100쪽 초과 722편**을 야간에만 돌릴지 뺄지(149) / OCR review의 하루 상한(P03)
 - **글자층 교정을 다른 출판사 PDF로 넓힐지** — 판별 기준부터, P 문서 먼저([147](./devlog/20261215_147_OCR_Words_From_The_Text_Layer.md))
 - **`seal impression` 예외를 좁힐지** — 지금은 쪽에 찍힌 붉은 소장 도장도 도판으로 남긴다([144](./devlog/20261214_144_Logo_Library.md) 끝)
@@ -62,6 +62,7 @@
 - **논문 라이선스 데이터는 figsplit이 관리한다**(10-22, [R04](./devlog/20261021_R04_Paper_License_Survey.md))
 - **서버: 연구소 내부망 전용, 인증은 사용자 ID만, 운영·빌드는 paleoserver**(12-08). 관리자는 jikhanjung만. 서버 컬렉션의 AI 정리는 계획만(12-10, 착수분은 로컬 브랜치 `wip/ai-organize`)
 - **OCR 판정 규칙은 wrapper가 모두 갖는다**(12-15) — 이 저장소는 부르기·검사·백업·되돌리기만. 결정 기록은 [P03](./devlog/20261215_P03_OCR_Review_Design.md)
+- **이 서버 GPU: DiaRUGA가 먼저, Chandra worker는 DiaRUGA가 안 돌 때만**(12-21). 양보 기능은 이 서버 전용 스크립트가 아니라 **ocrserver가 준비하는 worker 이미지에** 넣는다([163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md))
 
 ## 사용자 액션 대기
 
@@ -85,6 +86,7 @@
 - **References 구간 판정**이 표·도판 캡션까지 LLM에 보내는 경우가 있다(bad JSON의 원인)
 - 데스크톱 검색에도 FTS5 문법 고치기([152](./devlog/20261216_152_Queries_FTS5_Cannot_Read.md), 지금은 서버만)
 - 3D: 자리를 못 찾은 분할 그림(차이 > 40)의 수를 보고 기준 다듬기([142](./devlog/20261214_142_Segmentation_And_3D_Overlays.md))
+- **양보 모드 worker가 오면**(163): 새 태그로 `/srv/chandra-ocr-worker` 갱신(.env·신호 경로는 ocrserver 안내대로) → DiaRUGA `poll_nas.sh`의 GPU 단계 직전에 양보 신호 + 메모리가 빌 때까지 기다리기(DiaRUGA 저장소에서, `sync_to_srv.sh`로) → 첫 슬라이드 때 worker가 내려가고 끝난 뒤 다시 올라오는지 확인. 재부팅 뒤에는 전력 한도(`sudo nvidia-smi -pl 150`)부터
 - 정리: `/srv/pmserver/db.moved-20261208`은 지워도 된다
 
 **서버 운영에서 지킬 것**
@@ -173,5 +175,6 @@
 | 12-15 ~ 12-16 | 글자층으로 OCR 교정(Treatise O), OCR review, 멈춤에 견디는 워커 | P02·P03(12-15) · 147~152 |
 | 12-16 | pmsync 새 PDF 지켜보기·자동 업데이트, 검색 속도, PostgreSQL 전환 | P01(12-16) · 153~158 |
 | 12-16 ~ 12-20 | OCR temperature·끊긴 쪽, 다시 읽기 계획, 이 서버의 Chandra worker, GPU 고장과 재부팅 | P02(12-16) · 159~161 |
+| 12-20 ~ 12-21 | HANDOFF 정리, 이 서버 GPU를 DiaRUGA와 나누기(양보 모드 요청) | 162 · 163 |
 
 릴리스별 변경은 `CHANGELOG.md`, 결정된 설계·규약은 CLAUDE.md와 각 P 문서.
