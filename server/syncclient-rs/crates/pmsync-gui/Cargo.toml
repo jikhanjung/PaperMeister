@@ -10,22 +10,22 @@ publish.workspace = true
 name = "PaperMeisterSync"
 path = "src/main.rs"
 
-# The renderer. glow (OpenGL 2.0+) is the smallest, but a PC with no GPU driver — a CI
-# runner, some virtual machines and remote sessions — has only OpenGL 1.1 and the window
-# does not open. `wgpu` draws with Direct3D 12 instead (and falls back to WARP, the
-# software renderer, where there is no GPU). With both, eframe picks wgpu. R0 measures both.
+# The renderer: wgpu, drawing with Direct3D 12 (WARP, the software renderer, where there
+# is no GPU) — chosen in R1 (devlog 164/165). glow (OpenGL 2.0+) is smaller but does not
+# open where there is only OpenGL 1.1: CI runners, some VMs and remote sessions. It stays
+# as a feature for comparing; with both, eframe picks wgpu.
 [features]
-default = ["glow"]
+default = ["wgpu"]
 glow = ["eframe/glow"]
 wgpu = ["eframe/wgpu_no_default_features", "dep:wgpu"]
 
 [dependencies]
 pmsync = { path = "../pmsync" }
-# No accesskit, no system_fonts provider — the Korean font is read by pmsync::fonts.
-eframe = { version = "0.38", default-features = false, features = ["default_fonts"] }
+# No accesskit, no system_fonts provider, no default_fonts: every font is the OS's (pmsync::fonts).
+eframe = { version = "0.38", default-features = false }
 # Only the Direct3D 12 backend (eframe's own default brings Vulkan, GL, Metal and WebGPU too).
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"], optional = true }
 
 # winit needs a display backend on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["x11"] }

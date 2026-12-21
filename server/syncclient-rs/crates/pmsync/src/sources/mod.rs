@@ -1,6 +1,7 @@
 //! Readers that turn a source into a snapshot. Each returns a [`Scan`].
 
 pub mod directory;
+pub mod zotero;
 
 use std::collections::HashMap;
 use std::io;

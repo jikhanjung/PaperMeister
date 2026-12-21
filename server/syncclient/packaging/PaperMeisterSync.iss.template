@@ -18,8 +18,9 @@ DefaultDirName={userpf}\PaleoBytes\PaperMeisterSync
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir={{OUTPUT_DIR}}
-Compression=lzma/normal
-SolidCompression=no
+; Smallest installer (devlog 166): one solid LZMA2 stream over every file.
+Compression=lzma2/ultra64
+SolidCompression=yes
 OutputBaseFilename=PaperMeisterSync_v{#AppVersion}_Setup
 UninstallDisplayIcon={app}\PaperMeisterSync.exe
 ; A sync running from the window holds files in {app}: ask to close it first.

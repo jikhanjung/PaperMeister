@@ -168,9 +168,7 @@ pub fn scan_source(
     match cfg.kind.as_str() {
         "directory" => directory::scan(Path::new(&cfg.path), cache, on_read)
             .map_err(|e| SyncError::Source(e.to_string())),
-        "zotero" => Err(SyncError::Source(
-            "Zotero sources are not in this build yet".to_owned(),
-        )),
+        "zotero" => crate::sources::zotero::scan(cfg, cache, on_read).map_err(SyncError::Source),
         other => Err(SyncError::Source(format!("unknown source kind {other}"))),
     }
 }

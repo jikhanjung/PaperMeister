@@ -175,15 +175,15 @@ def test_rust_carries_on_from_python(env, papers, snapshots):
     assert py_main(['sync']) == 0
     source_id = config.load().source('Papers').server_id
     sent_dir = Path(os.environ['PMSYNC_DATA_DIR']) / 'sent'
-    py_sent = {p.name: json.loads(p.read_text()) for p in sent_dir.iterdir()}
+    py_sent = {p.name: p.read_bytes() for p in sent_dir.iterdir()}
 
     out = rs('sync').stdout
     assert 'hash cache: 3 known, 0 hashed' in out                 # Python's hash cache, read as it is
     assert '(+0 ~0 -0)' in out and 'uploaded 0' in out
     assert config.load().source('Papers').server_id == source_id  # no new source
-    # The same snapshot from both, and the same record of what was sent.
+    # The same snapshot from both, and the same record of what was sent, byte for byte.
     assert _normal(snapshots[1]) == _normal(snapshots[0])
-    assert {p.name: json.loads(p.read_text()) for p in sent_dir.iterdir()} == py_sent
+    assert {p.name: p.read_bytes() for p in sent_dir.iterdir()} == py_sent
 
 
 def test_python_carries_on_from_rust(logged_in, papers, snapshots, capsys):

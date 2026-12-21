@@ -141,6 +141,36 @@ pub fn save_to(prefs: &Preferences, path: &Path) -> io::Result<()> {
     write_replace(path, text.as_bytes())
 }
 
+/// JSON as Python's `json.dumps(value, ensure_ascii=False)` writes it: `", "` and `": "`
+/// between, keys in the order they came. The `sent/` records and the Zotero cache are
+/// written so, byte for byte the files the Python pmsync 0.5 writes.
+pub fn python_json<T: Serialize + ?Sized>(value: &T) -> io::Result<Vec<u8>> {
+    struct Py;
+    impl serde_json::ser::Formatter for Py {
+        fn begin_array_value<W: ?Sized + io::Write>(
+            &mut self,
+            w: &mut W,
+            first: bool,
+        ) -> io::Result<()> {
+            if first { Ok(()) } else { w.write_all(b", ") }
+        }
+        fn begin_object_key<W: ?Sized + io::Write>(
+            &mut self,
+            w: &mut W,
+            first: bool,
+        ) -> io::Result<()> {
+            if first { Ok(()) } else { w.write_all(b", ") }
+        }
+        fn begin_object_value<W: ?Sized + io::Write>(&mut self, w: &mut W) -> io::Result<()> {
+            w.write_all(b": ")
+        }
+    }
+    let mut out = Vec::new();
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, Py);
+    value.serialize(&mut ser).map_err(io::Error::other)?;
+    Ok(out)
+}
+
 /// Write `<path minus extension>.tmp`, then rename it over `path` (Python's
 /// `p.with_suffix('.tmp')` + `os.replace`).
 pub fn write_replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -206,6 +236,16 @@ mod tests {
         expected["sources"][1]["server_id"] = Value::from(13);
         assert_eq!(written, expected);
         assert!(!path.with_extension("tmp").exists());
+    }
+
+    #[test]
+    fn json_is_written_as_python_writes_it() {
+        let v: Value =
+            serde_json::from_str(r#"{"b": [1, "한", null], "a": {"x": 1.5, "y": true}}"#).unwrap();
+        assert_eq!(
+            String::from_utf8(python_json(&v).unwrap()).unwrap(),
+            r#"{"b": [1, "한", null], "a": {"x": 1.5, "y": true}}"#
+        );
     }
 
     #[test]

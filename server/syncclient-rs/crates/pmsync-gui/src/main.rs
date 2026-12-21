@@ -1,5 +1,6 @@
-//! `PaperMeisterSync` — the window. R0: an empty window with the version, and the Korean
-//! font read from the operating system (devlog P01, "한글 글꼴").
+//! `PaperMeisterSync` — the window. Still the R0 placeholder (R4 builds the real one): the
+//! version and the fonts it found. All its fonts come from the operating system
+//! (`pmsync::fonts`); egui's own are left out of the program.
 //!
 //! `--self-test` opens the window and closes it at once with 0 — the build's smoke test,
 //! as in the Python 0.5 window: it proves the renderer starts on that machine.
@@ -8,42 +9,46 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use eframe::egui;
+use pmsync::fonts::{FontFile, UiFonts};
 
 struct App {
     self_test: bool,
-    korean: Option<String>,
+    fonts: String,
 }
 
-impl App {
-    fn new(cc: &eframe::CreationContext<'_>, self_test: bool) -> Self {
-        let korean = pmsync::fonts::load_korean_font().map(|(name, bytes, index)| {
-            let mut data = egui::FontData::from_owned(bytes);
-            data.index = index;
-            let families = [egui::FontFamily::Proportional, egui::FontFamily::Monospace]
-                .into_iter()
-                .map(|family| egui::InsertFontFamily {
-                    family,
-                    priority: egui::FontPriority::Lowest,
-                })
-                .collect();
-            cc.egui_ctx
-                .add_font(egui::FontInsert::new(&name, data, families));
-            name
-        });
-        Self { self_test, korean }
+fn font_data(f: &FontFile) -> Arc<egui::FontData> {
+    let mut data = egui::FontData::from_owned(f.bytes.clone());
+    data.index = f.index;
+    Arc::new(data)
+}
+
+/// egui's font table from the OS fonts: text fonts, then symbols; fixed width first for code.
+fn definitions(fonts: &UiFonts) -> egui::FontDefinitions {
+    let mut defs = egui::FontDefinitions::empty();
+    let text: Vec<String> = fonts.text.iter().map(|f| f.name.clone()).collect();
+    let symbols: Vec<String> = fonts.symbols.iter().map(|f| f.name.clone()).collect();
+    let mono: Vec<String> = fonts.mono.iter().map(|f| f.name.clone()).collect();
+    for f in fonts.text.iter().chain(&fonts.mono).chain(&fonts.symbols) {
+        defs.font_data.insert(f.name.clone(), font_data(f));
     }
+    defs.families.insert(
+        egui::FontFamily::Proportional,
+        [text.clone(), symbols.clone()].concat(),
+    );
+    defs.families
+        .insert(egui::FontFamily::Monospace, [mono, text, symbols].concat());
+    defs
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(format!("PaperMeister Sync {}", pmsync::VERSION));
-            match &self.korean {
-                Some(name) => ui.label(format!("한글 글꼴: {name}")),
-                None => ui.label("No Korean font found; the window will be in English."),
-            };
+            ui.label(format!("글꼴 (fonts): {}", self.fonts));
+            ui.monospace("pmsync ✔ ⏷ → 한글");
         });
         if self.self_test {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -51,8 +56,49 @@ impl eframe::App for App {
     }
 }
 
+/// Said where it can be seen: a message box on Windows (the program has no console).
+fn tell_and_stop(text: &str) -> ExitCode {
+    eprintln!("PaperMeisterSync: {text}");
+    #[cfg(windows)]
+    message_box(text);
+    ExitCode::from(2)
+}
+
+#[cfg(windows)]
+fn message_box(text: &str) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            kind: u32,
+        ) -> i32;
+    }
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, caption) = (wide(text), wide("PaperMeister Sync"));
+    // SAFETY: two NUL-terminated UTF-16 strings that outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            0x10, /* MB_ICONERROR */
+        );
+    }
+}
+
 fn main() -> ExitCode {
     let self_test = std::env::args().skip(1).any(|a| a == "--self-test");
+    let fonts = pmsync::fonts::ui_fonts();
+    if fonts.text.is_empty() {
+        return tell_and_stop(
+            "No usable font was found on this computer (Malgun Gothic, Segoe UI, Arial or Tahoma).",
+        );
+    }
+    let names = fonts.names().join(", ");
+    let defs = definitions(&fonts);
+    drop(fonts);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(format!("PaperMeister Sync {}", pmsync::VERSION))
@@ -62,12 +108,15 @@ fn main() -> ExitCode {
     match eframe::run_native(
         "PaperMeister Sync",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, self_test)))),
+        Box::new(move |cc| {
+            cc.egui_ctx.set_fonts(defs);
+            Ok(Box::new(App {
+                self_test,
+                fonts: names,
+            }))
+        }),
     ) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            eprintln!("PaperMeisterSync: {err}");
-            ExitCode::FAILURE
-        }
+        Err(err) => tell_and_stop(&format!("the window could not open: {err}")),
     }
 }

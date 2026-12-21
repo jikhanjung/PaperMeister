@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::config::{data_dir, write_replace};
+use crate::config::{data_dir, python_json, write_replace};
 use crate::snapshot::Item;
 
 pub type Record = Map<String, Value>;
@@ -62,7 +62,8 @@ pub fn remember(
     let written = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| write_replace(&path, Value::Object(record).to_string().as_bytes()));
+        .and_then(|()| python_json(&record))
+        .and_then(|bytes| write_replace(&path, &bytes));
     if let Err(e) = written {
         // The sync itself went through.
         eprintln!("could not write {}: {e}", path.display());
