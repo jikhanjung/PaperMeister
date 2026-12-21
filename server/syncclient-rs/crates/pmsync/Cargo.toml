@@ -16,7 +16,15 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
-ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# Windows: the OS's own TLS (SChannel) with the OS trust store — KOPRI re-signs HTTPS with a
+# root only the OS trusts (devlog 093) — and much smaller than rustls + aws-lc.
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
+
+# Elsewhere rustls with the platform verifier (OS trust store too): no OpenSSL to build against.
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }

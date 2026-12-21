@@ -102,6 +102,14 @@ impl From<std::io::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Windows: SChannel and its built-in roots. Elsewhere: rustls with the platform verifier.
+pub(crate) fn tls_config() -> TlsConfig {
+    let builder = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
+    #[cfg(windows)]
+    let builder = builder.provider(ureq::tls::TlsProvider::NativeTls);
+    builder.build()
+}
+
 /// What the server has of some hashes: the sha256s, and md5 → sha256.
 #[derive(Debug, Default)]
 pub struct Have {
@@ -130,12 +138,9 @@ impl Server {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .user_agent(format!("PaperMeisterSync/{VERSION}"))
-            // TLS-intercepting networks (KOPRI) sign with a root that only the OS trusts (devlog 093).
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
+            // The OS trust store: TLS-intercepting networks (KOPRI) sign with a root that
+            // only the OS trusts (devlog 093).
+            .tls_config(tls_config())
             .build();
         Self {
             base: format!("{}/api/v1", base_url.trim_end_matches('/')),
