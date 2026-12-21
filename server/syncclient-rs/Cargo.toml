@@ -1,0 +1,22 @@
+# PaperMeister Sync in Rust (devlog 20261221_P01). One library, two programs:
+# `pmsync` (the command line) and `PaperMeisterSync` (the window). Same behaviour as the
+# Python pmsync 0.5 in server/syncclient, which stays for the desktop app.
+[workspace]
+resolver = "3"
+members = ["crates/pmsync", "crates/pmsync-cli", "crates/pmsync-gui"]
+
+[workspace.package]
+# The version both programs report (`pmsync --version` → "pmsync X.Y.Z"). It follows the
+# Python 0.5.x line: the first release of this one is 0.6.0, so 0.5 installs update to it.
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The point of this rewrite is the installer size (41.6 MB in 0.5.0; goal ≤ 8 MB).
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

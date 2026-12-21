@@ -1,0 +1,144 @@
+name: PaperMeister Sync (Rust)
+
+permissions:
+  contents: read
+
+# The Rust rewrite of the sync client (server/syncclient-rs, devlog 20261221_P01).
+# R0: build and test on Linux and Windows, check `pmsync --version`, and measure what
+# the Windows programs and their installer weigh (goal: installer ≤ 8 MB). Nothing is
+# released from here yet — that is R5 (tag pmsync-v0.6.0). The Python client's
+# workflow (pmsync.yml) stays for 0.5.x fixes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'server/syncclient-rs/**'
+      - '.github/workflows/pmsync-rs.yml'
+  pull_request:
+    paths:
+      - 'server/syncclient-rs/**'
+      - '.github/workflows/pmsync-rs.yml'
+
+defaults:
+  run:
+    working-directory: server/syncclient-rs
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # winit/glutin open X11 and GL at run time, but some crates want the headers to build.
+      - name: System libraries for the window
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build (release)
+        run: cargo build --workspace --release
+
+      - name: pmsync --version
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          OUT=$(target/release/pmsync --version)
+          echo "$OUT"
+          [ "$OUT" = "pmsync $VERSION" ] || { echo "::error::expected 'pmsync $VERSION', got '$OUT'"; exit 1; }
+
+      - name: Sizes
+        shell: bash
+        run: |
+          {
+            echo "### Linux release build"
+            echo '```'
+            ls -l target/release/pmsync target/release/PaperMeisterSync
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # No lock is committed yet (R0 was written without a local toolchain): keep the one CI resolved.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cargo-lock
+          retention-days: 14
+          path: server/syncclient-rs/Cargo.lock
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build (release)
+        run: cargo build --workspace --release
+
+      - name: Get version
+        id: v
+        shell: bash
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: pmsync --version
+        shell: pwsh
+        run: |
+          $out = & "target\release\pmsync.exe" --version
+          echo $out
+          if ($out -ne "pmsync ${{ steps.v.outputs.VERSION }}") { echo "::error::expected 'pmsync ${{ steps.v.outputs.VERSION }}', got '$out'"; exit 1 }
+
+      # Whether the OpenGL window starts on a runner with no GPU is not known yet: report, don't fail.
+      - name: Window self-test
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          echo "window self-test exit: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      # The same Inno template and AppId as 0.5, so the number is the installer's real size.
+      # R0 only measures it; [InstallDelete] for 0.5's _internal\ comes in R5.
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\inno.exe"
+          Start-Process -FilePath "$env:RUNNER_TEMP\inno.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+
+      - name: Installer and portable zip
+        shell: pwsh
+        run: |
+          $dist = "$PWD\dist"
+          New-Item -ItemType Directory -Force "$dist\PaperMeisterSync" | Out-Null
+          Copy-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe" "$dist\PaperMeisterSync"
+          $tpl = Get-Content "..\syncclient\packaging\PaperMeisterSync.iss.template" -Raw
+          $tpl = $tpl.Replace("{{VERSION}}", "${{ steps.v.outputs.VERSION }}").Replace("{{DIST_PATH}}", $dist).Replace("{{OUTPUT_DIR}}", "$PWD\out")
+          Set-Content -Path "PaperMeisterSync.iss" -Value $tpl
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "PaperMeisterSync.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path "$dist\PaperMeisterSync" -DestinationPath "out\PaperMeisterSync-Windows-Portable-v${{ steps.v.outputs.VERSION }}.zip"
+
+      - name: Sizes
+        shell: pwsh
+        run: |
+          $rows = @(Get-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe") + @(Get-ChildItem out)
+          $lines = $rows | ForEach-Object { "{0,-50} {1,12:N0} B  {2,6:N2} MB" -f $_.Name, $_.Length, ($_.Length / 1MB) }
+          $lines | ForEach-Object { echo $_ }
+          "### Windows release build (goal: installer ≤ 8 MB)`n``````n$($lines -join "`n")`n``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: papermeister-sync-rs-windows
+          retention-days: 14
+          path: |
+            server/syncclient-rs/out/*

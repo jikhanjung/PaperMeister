@@ -1,0 +1,21 @@
+[package]
+name = "pmsync-gui"
+description = "PaperMeister Sync: the window (PaperMeisterSync)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "PaperMeisterSync"
+path = "src/main.rs"
+
+[dependencies]
+pmsync = { path = "../pmsync" }
+# glow (OpenGL) rather than eframe's default wgpu: much smaller. No accesskit, no
+# system_fonts provider — the Korean font is read by pmsync::fonts.
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+
+# winit needs a display backend on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
