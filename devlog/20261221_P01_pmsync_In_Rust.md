@@ -73,6 +73,12 @@ Rust + egui 한 실행 파일이면 설치 파일 **약 4~6 MB**를 예상한다
 
 R5의 태그와 서버 반영은 사용자 확인 뒤에 한다(서버에 올리면 0.5 사용자에게 업데이트가 뜬다).
 
+## 개발 기계 (12-21 추가)
+
+paleoserver에서 R0을 시작했다가 멈췄다. KOPRI 웹 필터가 `sh.rustup.rs`, `index.crates.io`, `static.crates.io`를 막는다(분류 "자료실" — 200으로 412바이트 경고 페이지를 준다. cargo는 `expected value at line 1 column 1`). `static.rust-lang.org`, Docker Hub의 `rust` 이미지(cargo 1.100.1), github.com은 열려 있다. 컨테이너에서 TLS는 호스트 CA 묶음을 `CARGO_HTTP_CAINFO`로 주면 된다.
+
+**사용자 결정: 개발은 KOPRI 망 밖의 m710q에서 한다.** 연구소 서버에 붙는 시험(R1·R2의 "Python 판과 같은 결과", 서버 계약)은 이 망 안에서 한다 — 그때는 빌드한 실행 파일을 가져오거나, CI artifact를 `gh`로 받는다.
+
 ## 정하지 않은 것
 
 - 실행 파일 하나로 합칠지(창 + `--cli`) — R0 크기를 보고.

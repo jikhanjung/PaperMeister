@@ -86,7 +86,8 @@
 - **References 구간 판정**이 표·도판 캡션까지 LLM에 보내는 경우가 있다(bad JSON의 원인)
 - 데스크톱 검색에도 FTS5 문법 고치기([152](./devlog/20261216_152_Queries_FTS5_Cannot_Read.md), 지금은 서버만)
 - 3D: 자리를 못 찾은 분할 그림(차이 > 40)의 수를 보고 기준 다듬기([142](./devlog/20261214_142_Segmentation_And_3D_Overlays.md))
-- **pmsync를 Rust로**([P01](./devlog/20261221_P01_pmsync_In_Rust.md), 12-21 사용자 결정 — 동기는 설치 파일 41.6 MB): egui 창, `server/syncclient-rs/`, 0.6.0으로 0.5 위에 업그레이드. Python pmsync는 데스크톱용으로 남는다. R0부터
+- **pmsync를 Rust로**([P01](./devlog/20261221_P01_pmsync_In_Rust.md), 12-21 사용자 결정 — 동기는 설치 파일 41.6 MB): egui 창, `server/syncclient-rs/`, 0.6.0으로 0.5 위에 업그레이드. Python pmsync는 데스크톱용으로 남는다. R0부터.
+  **개발은 m710q에서**(12-21 사용자 결정): KOPRI 웹 필터가 `sh.rustup.rs`·`index.crates.io`·`static.crates.io`를 막는다(분류 "자료실", 412바이트 경고 페이지). paleoserver에선 crate를 못 받는다 — Docker `rust` 이미지와 `static.rust-lang.org`은 열려 있다. 실제 서버(연구소 내부망)에 붙는 시험만 여기서
 - **이 서버 worker를 며칠 지켜볼 것**(163): 12-17에는 전부하 약 2시간 뒤 GPU가 버스에서 떨어졌다(그때는 전력 한도 없음). `journalctl -k | grep -i xid`, worker 로그(`docker compose logs model`), DiaRUGA 검출이 양보 뒤 제대로 끝나는지. DiaRUGA 쪽 코드는 `work/20261221-paleoadmin`(main 병합 전)
 - 정리: `/srv/pmserver/db.moved-20261208`은 지워도 된다
 
