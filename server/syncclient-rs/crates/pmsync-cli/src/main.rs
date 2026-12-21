@@ -89,6 +89,9 @@ fn main() -> ExitCode {
         Command::Watch { .. } => "watch",
         Command::Status { .. } => "status",
     };
-    eprintln!("{}: '{name}' is not in this build yet", pmsync::version_line());
+    eprintln!(
+        "{}: '{name}' is not in this build yet",
+        pmsync::version_line()
+    );
     ExitCode::from(2)
 }

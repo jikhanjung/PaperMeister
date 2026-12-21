@@ -11,13 +11,16 @@ use std::path::PathBuf;
 pub fn korean_font_candidates() -> Vec<(PathBuf, u32)> {
     let mut out = Vec::new();
     if cfg!(windows) {
-        let windir = std::env::var_os("WINDIR")
-            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+        let windir =
+            std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         let fonts = windir.join("Fonts");
         out.push((fonts.join("malgun.ttf"), 0)); // Malgun Gothic, on every Windows since Vista
         out.push((fonts.join("gulim.ttc"), 0));
     } else if cfg!(target_os = "macos") {
-        out.push((PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"), 0));
+        out.push((
+            PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+            0,
+        ));
     } else {
         for p in [
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -32,11 +35,13 @@ pub fn korean_font_candidates() -> Vec<(PathBuf, u32)> {
 
 /// The first candidate that can be read: its name, bytes and face index.
 pub fn load_korean_font() -> Option<(String, Vec<u8>, u32)> {
-    korean_font_candidates().into_iter().find_map(|(path, index)| {
-        let bytes = std::fs::read(&path).ok()?;
-        let name = path.file_stem()?.to_string_lossy().into_owned();
-        Some((name, bytes, index))
-    })
+    korean_font_candidates()
+        .into_iter()
+        .find_map(|(path, index)| {
+            let bytes = std::fs::read(&path).ok()?;
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            Some((name, bytes, index))
+        })
 }
 
 #[cfg(test)]

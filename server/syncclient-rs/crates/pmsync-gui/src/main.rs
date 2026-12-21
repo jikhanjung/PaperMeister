@@ -28,7 +28,8 @@ impl App {
                     priority: egui::FontPriority::Lowest,
                 })
                 .collect();
-            cc.egui_ctx.add_font(egui::FontInsert::new(&name, data, families));
+            cc.egui_ctx
+                .add_font(egui::FontInsert::new(&name, data, families));
             name
         });
         Self { self_test, korean }

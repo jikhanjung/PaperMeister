@@ -102,8 +102,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: |
-          $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          # A windows-subsystem program has no console; its stderr still goes where it is sent.
+          $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\gui-err.txt"
           echo "window self-test exit: $($p.ExitCode)"
+          Get-Content "$env:RUNNER_TEMP\gui-err.txt" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { exit 1 }
 
       # The same Inno template and AppId as 0.5, so the number is the installer's real size.
