@@ -67,22 +67,22 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # No lock is committed yet (R0 was written without a local toolchain): keep the one CI resolved.
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cargo-lock
-          retention-days: 14
-          path: server/syncclient-rs/Cargo.lock
 
+  # Both renderers until R4 picks one (pmsync-gui/Cargo.toml): glow is smaller, wgpu
+  # (Direct3D 12, WARP without a GPU) also opens where there is no OpenGL 2.0.
   windows:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [glow, wgpu]
     steps:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build (release)
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --no-default-features --features pmsync-gui/${{ matrix.renderer }}
 
       - name: Get version
         id: v
@@ -96,7 +96,8 @@ jobs:
           echo $out
           if ($out -ne "pmsync ${{ steps.v.outputs.VERSION }}") { echo "::error::expected 'pmsync ${{ steps.v.outputs.VERSION }}', got '$out'"; exit 1 }
 
-      # Whether the OpenGL window starts on a runner with no GPU is not known yet: report, don't fail.
+      # The runner has no GPU and only OpenGL 1.1, so glow cannot open a window here (R0 found
+      # "egui_glow requires opengl 2.0+"): report, don't fail.
       - name: Window self-test
         shell: pwsh
         continue-on-error: true
@@ -136,11 +137,11 @@ jobs:
           $rows = @(Get-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe") + @(Get-ChildItem out)
           $lines = $rows | ForEach-Object { "{0,-50} {1,12:N0} B  {2,6:N2} MB" -f $_.Name, $_.Length, ($_.Length / 1MB) }
           $lines | ForEach-Object { echo $_ }
-          "### Windows release build (goal: installer ≤ 8 MB)`n``````n$($lines -join "`n")`n``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "### Windows release build, ${{ matrix.renderer }} (goal: installer ≤ 8 MB)`n``````n$($lines -join "`n")`n``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v7
         with:
-          name: papermeister-sync-rs-windows
+          name: papermeister-sync-rs-windows-${{ matrix.renderer }}
           retention-days: 14
           path: |
             server/syncclient-rs/out/*
