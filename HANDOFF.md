@@ -15,8 +15,8 @@
 - **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 빠진 NAS 백업은 12-21 01:20에 돌아 `/healthz`는 `ok`로 돌아왔다.
   일요일 되살리기 연습도 빠졌다(마지막 12-16, 9일을 넘기는 12-25부터 `rehearsal_stale`, 다음 차례 12-27 02:50)
 - **새 문서는 OCR review를 거친다**(`PMSERVER_REVIEW=on`, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md)). **옛 문서 백필은 12-16에 멈췄다** — 다시 읽을 문서라서다. 멈춤 파일 `/srv/pmserver/review_backfill.stop`
-- **이 서버 GPU의 Chandra worker는 내려 두었다**(12-20 사용자 지시, 재시작 정책 `no`). 설치된 것은 ocrserver 저장소 `worker/`와 같은 compose·이미지 0.1.0이다.
-  **ocrserver의 "GPU 양보 모드"를 기다린다**([163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)) — 12-21 "ocrserver - ocrserver" 세션에 요청(읽음 확인 없음). 그 전에 손으로 띄우지 말 것: DiaRUGA가 GPU를 쓰는 중이면 둘 다 8 GB에 안 들어간다
+- **이 서버 GPU의 Chandra worker 0.2.0이 DiaRUGA에 양보하며 돈다**(12-21~, [163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)). DiaRUGA 검출이 `gpu_lock()` 직후 `/srv/chandra-ocr-worker/signal/yield`를 세우면 worker가 1~2초 안에 모델을 내리고, 신호가 걷히고 GPU가 300초 비면 다시 올라온다(DiaRUGA devlog 356).
+  `.env`의 `POWER_MAX_W=150` — 재부팅으로 전력 한도가 풀리면 올라오지 않는다: `sudo nvidia-smi -pl 150`. 재시작 정책은 `unless-stopped`. 손으로 멈추기는 `cd /srv/chandra-ocr-worker && docker compose stop`(또는 `signal/yield`를 만든다). 옛 compose는 `docker-compose.yml.0.1.0`
 - pmsync **0.5.0** 릴리스·서버 반영 완료([153](./devlog/20261216_153_pmsync_Watches_For_New_PDFs.md))
 
 ### 데스크톱 (kopridesktop)
@@ -86,7 +86,7 @@
 - **References 구간 판정**이 표·도판 캡션까지 LLM에 보내는 경우가 있다(bad JSON의 원인)
 - 데스크톱 검색에도 FTS5 문법 고치기([152](./devlog/20261216_152_Queries_FTS5_Cannot_Read.md), 지금은 서버만)
 - 3D: 자리를 못 찾은 분할 그림(차이 > 40)의 수를 보고 기준 다듬기([142](./devlog/20261214_142_Segmentation_And_3D_Overlays.md))
-- **양보 모드 worker가 오면**(163): 새 태그로 `/srv/chandra-ocr-worker` 갱신(.env·신호 경로는 ocrserver 안내대로) → DiaRUGA `poll_nas.sh`의 GPU 단계 직전에 양보 신호 + 메모리가 빌 때까지 기다리기(DiaRUGA 저장소에서, `sync_to_srv.sh`로) → 첫 슬라이드 때 worker가 내려가고 끝난 뒤 다시 올라오는지 확인. 재부팅 뒤에는 전력 한도(`sudo nvidia-smi -pl 150`)부터
+- **이 서버 worker를 며칠 지켜볼 것**(163): 12-17에는 전부하 약 2시간 뒤 GPU가 버스에서 떨어졌다(그때는 전력 한도 없음). `journalctl -k | grep -i xid`, worker 로그(`docker compose logs model`), DiaRUGA 검출이 양보 뒤 제대로 끝나는지. DiaRUGA 쪽 코드는 `work/20261221-paleoadmin`(main 병합 전)
 - 정리: `/srv/pmserver/db.moved-20261208`은 지워도 된다
 
 **서버 운영에서 지킬 것**
@@ -175,6 +175,6 @@
 | 12-15 ~ 12-16 | 글자층으로 OCR 교정(Treatise O), OCR review, 멈춤에 견디는 워커 | P02·P03(12-15) · 147~152 |
 | 12-16 | pmsync 새 PDF 지켜보기·자동 업데이트, 검색 속도, PostgreSQL 전환 | P01(12-16) · 153~158 |
 | 12-16 ~ 12-20 | OCR temperature·끊긴 쪽, 다시 읽기 계획, 이 서버의 Chandra worker, GPU 고장과 재부팅 | P02(12-16) · 159~161 |
-| 12-20 ~ 12-21 | HANDOFF 정리, 이 서버 GPU를 DiaRUGA와 나누기(양보 모드 요청) | 162 · 163 |
+| 12-20 ~ 12-21 | HANDOFF 정리, 이 서버 GPU를 DiaRUGA와 나누기(worker 0.2.0 양보) | 162 · 163 |
 
 릴리스별 변경은 `CHANGELOG.md`, 결정된 설계·규약은 CLAUDE.md와 각 P 문서.

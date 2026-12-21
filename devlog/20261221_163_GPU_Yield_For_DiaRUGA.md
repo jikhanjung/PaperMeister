@@ -42,6 +42,33 @@ SAM2가 메모리 부족으로 죽는다. 그래서 켜지 않았고, 사용자�
 
 이 서버가 둘째 OCR로 돌면 하루 약 2,800쪽을 더 읽는다(161).
 
+## 그 뒤 같은 날 — 0.2.0이 와서 띄웠다
+
+- ocrserver가 worker 0.2.0을 만들었다(ocrserver 3459418, 그쪽 devlog 078). yield 파일, 다른 프로그램(메모리 +1,024 MiB), 전력 한도(`POWER_MAX_W`)로 내려가고,
+  셋이 모두 풀린 상태가 300초 이어지면 다시 올라온다. 컨테이너 안에서는 `nvidia-smi`가 프로세스를 보여 주지 않아 다른 프로그램은 메모리로만 안다.
+  wrapper는 하루 몇 번 오르내려도 등록·알림 없이 다시 붙잡는다(그쪽 답).
+- **이미지는 여기서 빌드·push했다**(이 서버만 koprifossillab에 로그인돼 있다, 사용자 승인): `koprifossillab/chandra-ocr-worker:0.2.0`·`latest`,
+  digest `sha256:3ae178cec33d1c5196ef81f98f36166f2da15c286f8ee786a73a6d278862c479`.
+- **DiaRUGA 쪽은 따로 띄운 세션이 했다**(tmux `DiaRUGA`, DiaRUGA devlog 356, 브랜치 `work/20261221-paleoadmin` 8dcf582). `poll_nas.sh`가 아니라
+  `segment_diatoms.py`의 `gpu_lock()` 직후에 신호를 세운다 — 손으로 돌린 검출도 덮는다. 메모리가 SAM2 6,144 / YOLO 2,048 MiB 빌 때까지 최대 60초 기다리고,
+  끝·실패·SIGTERM에 걷는다. SIGKILL로 남으면 폴러가 GPU 잠금이 비어 있을 때 걷는다. 합성은 CPU라 다른 GPU 단계는 없다.
+- `/srv/chandra-ocr-worker`: compose 0.2.0(옛것 `docker-compose.yml.0.1.0`), `.env`에 `POWER_MAX_W=150`, `signal/`(paleoadmin 755).
+  재시작 정책은 `unless-stopped`로 두었다 — 이제 스스로 비키고, 재부팅으로 한도가 풀리면 올라오지 않으므로 12-20의 `no`가 지키던 것을 worker가 지킨다.
+
+실제로 본 것(KST):
+
+| 시각 | 일 |
+|---|---|
+| 11:42 | 0.2.0 시작. 옛 코드 SAM2(90cm)가 돌던 중이라 `not serving: … 2999 MiB free` |
+| 13:09:01 | 90cm 검출 끝 |
+| 13:09:02 | 7,719 MiB 비어 Q8_0 올리기 시작 — 처음 시작은 300초를 기다리지 않는다 |
+| 13:09:06 | DiaRUGA가 100cm SAM2를 시작하며 yield를 세움 → 0.6초 뒤 모델을 내림. SAM2는 메모리를 기다렸다가 정상으로 돌았다 |
+| 15:52 | 100cm 검출 끝, 신호 걷힘 → `waiting until the GPU has been free for 300 s` |
+| 15:57:41 | `serving chandra-ocr-2-Q8_0; GPU 0 uses 6125 MiB` |
+| 15:58:38 | wrapper(172.16.112.150)의 첫 쪽 200. 생성 약 78 t/s, GPU 96%, 149.5 W(한도 150), 67도 |
+
+남은 걱정: 12-17의 Xid 79는 전부하 약 2시간 뒤였다. 그때는 한도가 없었고 지금은 150 W다. 며칠 `journalctl -k`의 Xid와 worker 로그를 본다.
+
 ## 그때의 처리 상태 (12-21 09:56)
 
 OCR 완료 14,791편(461,552쪽), 대기 4,159편(70,601쪽). 07:39 이후 2시간 17분에 47편 831쪽, 최근 6시간에 115편 1,992쪽.
