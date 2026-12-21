@@ -86,6 +86,7 @@
 - **References 구간 판정**이 표·도판 캡션까지 LLM에 보내는 경우가 있다(bad JSON의 원인)
 - 데스크톱 검색에도 FTS5 문법 고치기([152](./devlog/20261216_152_Queries_FTS5_Cannot_Read.md), 지금은 서버만)
 - 3D: 자리를 못 찾은 분할 그림(차이 > 40)의 수를 보고 기준 다듬기([142](./devlog/20261214_142_Segmentation_And_3D_Overlays.md))
+- **pmsync를 Rust로**([P01](./devlog/20261221_P01_pmsync_In_Rust.md), 12-21 사용자 결정 — 동기는 설치 파일 41.6 MB): egui 창, `server/syncclient-rs/`, 0.6.0으로 0.5 위에 업그레이드. Python pmsync는 데스크톱용으로 남는다. R0부터
 - **이 서버 worker를 며칠 지켜볼 것**(163): 12-17에는 전부하 약 2시간 뒤 GPU가 버스에서 떨어졌다(그때는 전력 한도 없음). `journalctl -k | grep -i xid`, worker 로그(`docker compose logs model`), DiaRUGA 검출이 양보 뒤 제대로 끝나는지. DiaRUGA 쪽 코드는 `work/20261221-paleoadmin`(main 병합 전)
 - 정리: `/srv/pmserver/db.moved-20261208`은 지워도 된다
 
@@ -175,6 +176,6 @@
 | 12-15 ~ 12-16 | 글자층으로 OCR 교정(Treatise O), OCR review, 멈춤에 견디는 워커 | P02·P03(12-15) · 147~152 |
 | 12-16 | pmsync 새 PDF 지켜보기·자동 업데이트, 검색 속도, PostgreSQL 전환 | P01(12-16) · 153~158 |
 | 12-16 ~ 12-20 | OCR temperature·끊긴 쪽, 다시 읽기 계획, 이 서버의 Chandra worker, GPU 고장과 재부팅 | P02(12-16) · 159~161 |
-| 12-20 ~ 12-21 | HANDOFF 정리, 이 서버 GPU를 DiaRUGA와 나누기(worker 0.2.0 양보) | 162 · 163 |
+| 12-20 ~ 12-21 | HANDOFF 정리, 이 서버 GPU를 DiaRUGA와 나누기(worker 0.2.0 양보), pmsync Rust 계획 | 162 · 163 · P01(12-21) |
 
 릴리스별 변경은 `CHANGELOG.md`, 결정된 설계·규약은 CLAUDE.md와 각 P 문서.
