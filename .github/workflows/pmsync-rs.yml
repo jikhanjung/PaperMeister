@@ -173,12 +173,19 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "PaperMeisterSync.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path "$dist\PaperMeisterSync" -DestinationPath "out\PaperMeisterSync-Windows-Portable-v${{ steps.v.outputs.VERSION }}.zip"
+          # For the record only: the same with 0.5's compression (lzma/normal, not solid).
+          $old = $tpl.Replace("Compression=lzma2/ultra64", "Compression=lzma/normal").Replace("SolidCompression=yes", "SolidCompression=no").Replace("{{OUTPUT_DIR}}", "$PWD\cmp").Replace("$PWD\out", "$PWD\cmp")
+          Set-Content -Path "PaperMeisterSync-old.iss" -Value $old
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /Q "PaperMeisterSync-old.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Sizes
         shell: pwsh
         run: |
           $rows = @(Get-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe") + @(Get-ChildItem out)
-          $lines = $rows | ForEach-Object { "{0,-50} {1,12:N0} B  {2,6:N2} MB" -f $_.Name, $_.Length, ($_.Length / 1MB) }
+          $cmp = Get-ChildItem cmp
+          $rows += $cmp | ForEach-Object { $_ | Add-Member -NotePropertyName Note -NotePropertyValue x -PassThru }
+          $lines = $rows | ForEach-Object { "{0,-50} {1,12:N0} B  {2,6:N2} MB" -f ($(if ($_.Note) { "(0.5 compression) " } else { "" }) + $_.Name), $_.Length, ($_.Length / 1MB) }
           $lines | ForEach-Object { echo $_ }
           "### Windows release build, ${{ matrix.renderer }} (goal: installer ≤ 8 MB)`n``````n$($lines -join "`n")`n``````" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
