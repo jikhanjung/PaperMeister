@@ -88,6 +88,15 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # For trying against the lab's server from inside its network (paleoserver), where
+      # crates cannot be fetched to build it: `gh run download <run> -n pmsync-linux`.
+      # Built on ubuntu-latest: needs that glibc or newer.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pmsync-linux
+          retention-days: 14
+          path: server/syncclient-rs/target/release/pmsync
+
 
   # Both renderers until R4 picks one (pmsync-gui/Cargo.toml): glow is smaller, wgpu
   # (Direct3D 12, WARP without a GPU) also opens where there is no OpenGL 2.0.
