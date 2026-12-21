@@ -13,10 +13,14 @@ on:
   push:
     paths:
       - 'server/syncclient-rs/**'
+      - 'server/syncclient/**'
+      - 'server/backend/tests/test_pmsync_rs.py'
       - '.github/workflows/pmsync-rs.yml'
   pull_request:
     paths:
       - 'server/syncclient-rs/**'
+      - 'server/syncclient/**'
+      - 'server/backend/tests/test_pmsync_rs.py'
       - '.github/workflows/pmsync-rs.yml'
 
 defaults:
@@ -56,6 +60,20 @@ jobs:
           OUT=$(target/release/pmsync --version)
           echo "$OUT"
           [ "$OUT" = "pmsync $VERSION" ] || { echo "::error::expected 'pmsync $VERSION', got '$OUT'"; exit 1; }
+
+      # The server's contract with the client: the same cases as the Python client's tests, and
+      # the two taking over from each other (preferences, hash cache, records). SQLite is enough.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Server contract tests
+        working-directory: server/backend
+        env:
+          PMSYNC_RS_BIN: ${{ github.workspace }}/server/syncclient-rs/target/release/pmsync
+        run: |
+          pip install --require-hashes -r ../requirements-dev.lock
+          python -m pytest -q tests/test_pmsync_rs.py
 
       - name: Sizes
         shell: bash
