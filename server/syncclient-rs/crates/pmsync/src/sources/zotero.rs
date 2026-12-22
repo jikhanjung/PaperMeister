@@ -17,7 +17,7 @@
 //! pages of 100 followed by the `Link` header, `Backoff` and `Retry-After` waited out, a
 //! 429 asked again up to three times.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -619,6 +619,67 @@ pub fn collection_tree(collections: &[Value]) -> Vec<CollectionNode> {
     build("", &below, &mut HashSet::new())
 }
 
+/// How a collection's box shows. Only collections with none below them are ticked for
+/// themselves; one with some below shows what is ticked there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tick {
+    Off,
+    /// Some of those below, not all: neither ticked nor not.
+    Part,
+    On,
+}
+
+/// `ticked`: the keys of the ticked collections that have none below them.
+pub fn tick(node: &CollectionNode, ticked: &BTreeSet<String>) -> Tick {
+    if node.children.is_empty() {
+        return if ticked.contains(&node.key) {
+            Tick::On
+        } else {
+            Tick::Off
+        };
+    }
+    let first = tick(&node.children[0], ticked);
+    if node.children[1..].iter().all(|c| tick(c, ticked) == first) {
+        first
+    } else {
+        Tick::Part
+    }
+}
+
+/// Tick (or not) these collections and all below them.
+pub fn set_ticks(nodes: &[CollectionNode], ticked: &mut BTreeSet<String>, on: bool) {
+    for n in nodes {
+        if !n.children.is_empty() {
+            set_ticks(&n.children, ticked, on);
+        } else if on {
+            ticked.insert(n.key.clone());
+        } else {
+            ticked.remove(&n.key);
+        }
+    }
+}
+
+/// What the ticks mean for `SourceConfig.collections`, as (key, name): empty for all of them
+/// (the whole library), else each wholly ticked collection without those below it, which go
+/// with it. None when nothing is ticked — an empty list would send everything.
+pub fn choice(tree: &[CollectionNode], ticked: &BTreeSet<String>) -> Option<Vec<(String, String)>> {
+    fn walk(nodes: &[CollectionNode], ticked: &BTreeSet<String>, out: &mut Vec<(String, String)>) {
+        for n in nodes {
+            match tick(n, ticked) {
+                Tick::On => out.push((n.key.clone(), n.name.clone())),
+                Tick::Part => walk(&n.children, ticked, out),
+                Tick::Off => {}
+            }
+        }
+    }
+    if tree.iter().all(|n| tick(n, ticked) == Tick::On) {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::new();
+    walk(tree, ticked, &mut out);
+    (!out.is_empty()).then_some(out)
+}
+
 /// The collections of a user library, straight from the Web API (no cache: the dialog asks
 /// before there is a source).
 pub fn list_collections(library_id: &str, api_key: &str) -> ZResult<Vec<Value>> {
@@ -881,6 +942,48 @@ pub fn scan_with(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_ticks_say_what_goes() {
+        let cols = [
+            json!({"key": "P", "name": "Palaeozoic", "parentCollection": false}),
+            json!({"key": "C", "name": "Cambrian", "parentCollection": "P"}),
+            json!({"key": "O", "name": "Ordovician", "parentCollection": "P"}),
+            json!({"key": "O1", "name": "Early", "parentCollection": "O"}),
+            json!({"key": "O2", "name": "Late", "parentCollection": "O"}),
+            json!({"key": "A", "name": "Algae", "parentCollection": false}),
+        ];
+        let tree = collection_tree(&cols);
+        let (algae, palaeozoic) = (&tree[0], &tree[1]);
+        let keys = |t: &BTreeSet<String>| {
+            choice(&tree, t).map(|c| c.into_iter().map(|(k, _)| k).collect::<Vec<_>>())
+        };
+        let mut on = BTreeSet::new();
+        assert_eq!(keys(&on), None); // nothing: not the empty list, which is everything
+        set_ticks(&tree, &mut on, true);
+        assert_eq!(
+            (tick(algae, &on), tick(palaeozoic, &on)),
+            (Tick::On, Tick::On)
+        );
+        assert_eq!(keys(&on), Some(vec![])); // all: the whole library
+
+        on.remove("O2");
+        let ordovician = &palaeozoic.children[1];
+        assert_eq!(tick(ordovician, &on), Tick::Part);
+        assert_eq!(tick(palaeozoic, &on), Tick::Part); // and so all the way up
+        assert_eq!(keys(&on), Some(vec!["A".into(), "C".into(), "O1".into()]));
+        // What the sync then takes is just what is ticked.
+        let wanted = keys(&on).unwrap();
+        let taken = chosen_collections(&cols, &wanted).unwrap();
+        assert_eq!(taken, HashSet::from(["A".into(), "C".into(), "O1".into()]));
+
+        set_ticks(std::slice::from_ref(ordovician), &mut on, true);
+        set_ticks(std::slice::from_ref(algae), &mut on, false);
+        assert_eq!(tick(palaeozoic, &on), Tick::On);
+        assert_eq!(keys(&on), Some(vec!["P".into()])); // those below go with it
+        set_ticks(&tree, &mut on, false);
+        assert!(on.is_empty());
+    }
 
     #[test]
     fn the_collections_make_a_tree_sorted_by_name() {

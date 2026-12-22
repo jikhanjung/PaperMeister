@@ -48,6 +48,16 @@ pub fn kind_label(kind: &str) -> String {
 }
 
 pub fn describe(src: &SourceConfig) -> String {
+    describe_with(src, usize::MAX)
+}
+
+/// As `describe`, with the first few collections only: all but one of a large library is a
+/// long list.
+pub fn describe_short(src: &SourceConfig) -> String {
+    describe_with(src, 3)
+}
+
+fn describe_with(src: &SourceConfig, most: usize) -> String {
     if src.kind == "directory" {
         return src.path.clone();
     }
@@ -57,7 +67,11 @@ pub fn describe(src: &SourceConfig) -> String {
     } else {
         &src.collections
     };
-    if !shown.is_empty() {
+    if shown.len() > most {
+        let names = shown[..most].join(", ");
+        let more = shown.len() - most;
+        where_ += &t(" · {names} 외 {n}개", &[("names", &names), ("n", &more)]);
+    } else if !shown.is_empty() {
         where_ += &format!(" · {}", shown.join(", "));
     }
     where_

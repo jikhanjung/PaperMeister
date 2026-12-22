@@ -742,6 +742,7 @@ fn an_update_checked_by_hand_says_what_it_found() {
 
 #[test]
 fn a_zotero_source_shows_its_collections_by_name() {
+    let _env = env();
     let mut src = SourceConfig {
         name: "Zotero".into(),
         kind: "zotero".into(),
@@ -752,6 +753,15 @@ fn a_zotero_source_shows_its_collections_by_name() {
     assert_eq!(describe(&src), "library 6518039 · TRIL, DIAT"); // as 0.5 wrote them
     src.collection_names = vec!["Trilobites".into(), "Diatoms".into()];
     assert_eq!(describe(&src), "library 6518039 · Trilobites, Diatoms");
+    let mut many = src.clone();
+    many.collections = (0..40).map(|i| format!("K{i}")).collect();
+    many.collection_names = (0..40).map(|i| format!("C{i}")).collect();
+    i18n::set_language("ko");
+    assert_eq!(
+        describe_short(&many),
+        "library 6518039 · C0, C1, C2 외 37개"
+    );
+    assert!(describe(&many).ends_with("C38, C39"));
     // Written only when there are names: 0.5's files stay as they were.
     let plain = serde_json::to_value(SourceConfig::default()).unwrap();
     assert!(plain.get("collection_names").is_none());

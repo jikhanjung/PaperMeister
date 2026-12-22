@@ -260,10 +260,25 @@ pub const EN: &[(&str, &str)] = &[
         "컬렉션을 불러오지 못했습니다: {error}",
         "Could not load the collections: {error}",
     ),
+    ("전체 선택", "Check all"),
+    ("전체 해제", "Uncheck all"),
     (
-        "고르지 않으면 라이브러리 전체를 보냅니다. 고른 컬렉션은 그 아래 컬렉션도 함께 갑니다.",
-        "With none chosen the whole library goes. A chosen collection takes the ones below it along.",
+        "불러오지 않고 OK를 누르면 라이브러리 전체를 보냅니다.",
+        "OK without loading them sends the whole library.",
     ),
+    (
+        "라이브러리 전체를 보냅니다. 컬렉션에 들지 않은 항목도 갑니다.",
+        "The whole library goes, items in no collection too.",
+    ),
+    (
+        "체크한 컬렉션에 든 항목만 보냅니다. 회색 컬렉션에 바로 든 항목과 컬렉션에 들지 않은 항목은 가지 않습니다.",
+        "Only items in the checked collections go. Items directly in a grey collection, or in no collection, do not.",
+    ),
+    (
+        "컬렉션을 하나 이상 체크하세요.",
+        "Check at least one collection.",
+    ),
+    (" · {names} 외 {n}개", " · {names} and {n} more"),
     (
         "이 라이브러리에는 컬렉션이 없습니다.",
         "This library has no collections.",

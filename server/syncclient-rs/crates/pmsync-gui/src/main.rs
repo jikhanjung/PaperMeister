@@ -30,7 +30,7 @@ use pmsync::app::{self, App, Hooks, Model};
 use pmsync::config::{self, SourceConfig};
 use pmsync::fonts::{FontFile, UiFonts};
 use pmsync::i18n::{self, t, tr};
-use pmsync::sources::zotero::{self, CollectionNode};
+use pmsync::sources::zotero::{self, CollectionNode, Tick};
 use pmsync::watch::Watcher;
 
 /// Show the window at the next pass (the tray, a second start).
@@ -101,8 +101,8 @@ struct ZoteroForm {
     library: String,
     key: String,
     folder: String,
-    /// The chosen collections' keys; none is the whole library.
-    chosen: BTreeSet<String>,
+    /// The ticked collections (`zotero::tick`): all of them when they are loaded.
+    ticked: BTreeSet<String>,
     tree: Option<Vec<CollectionNode>>,
     loading: Option<Loading>,
     load_error: String,
@@ -121,7 +121,7 @@ impl Default for ZoteroForm {
             key: String::new(),
             found: found.is_some(),
             folder: found.map(|d| d.display().to_string()).unwrap_or_default(),
-            chosen: BTreeSet::new(),
+            ticked: BTreeSet::new(),
             tree: None,
             loading: None,
             load_error: String::new(),
@@ -149,6 +149,15 @@ impl ZoteroForm {
         self.load_error.clear();
     }
 
+    /// The collections to send, as (key, name): empty is the whole library (also when they
+    /// were not loaded); None when they were and none is ticked.
+    fn choice(&self) -> Option<Vec<(String, String)>> {
+        match &self.tree {
+            Some(tree) => zotero::choice(tree, &self.ticked),
+            None => Some(Vec::new()),
+        }
+    }
+
     /// The answer, if it has come.
     fn poll(&mut self) {
         let Some(slot) = &self.loading else { return };
@@ -158,10 +167,8 @@ impl ZoteroForm {
         self.loading = None;
         match got {
             Ok(tree) => {
-                // Keep only choices that are still collections of this library.
-                let mut keys = BTreeSet::new();
-                collect_keys(&tree, &mut keys);
-                self.chosen.retain(|k| keys.contains(k));
+                self.ticked.clear();
+                zotero::set_ticks(&tree, &mut self.ticked, true);
                 self.tree = Some(tree);
             }
             Err(e) => {
@@ -171,46 +178,28 @@ impl ZoteroForm {
     }
 }
 
-fn name_of<'a>(nodes: &'a [CollectionNode], key: &str) -> Option<&'a str> {
-    nodes.iter().find_map(|n| {
-        if n.key == key {
-            Some(n.name.as_str())
-        } else {
-            name_of(&n.children, key)
-        }
-    })
-}
-
-fn collect_keys(nodes: &[CollectionNode], into: &mut BTreeSet<String>) {
-    for n in nodes {
-        into.insert(n.key.clone());
-        collect_keys(&n.children, into);
-    }
-}
-
-/// The self-test's Zotero dialog: filled in, with collections as if loaded, one chosen.
+/// The self-test's Zotero dialog: filled in, with collections as if loaded, all ticked but one.
 fn sample_zotero_form() -> ZoteroForm {
     let node = |key: &str, name: &str, children: Vec<CollectionNode>| CollectionNode {
         key: key.into(),
         name: name.into(),
         children,
     };
-    ZoteroForm {
+    let mut form = ZoteroForm {
         library: "6518039".into(),
         key: "abcdefghijklmnopqrstuvwx".into(),
         folder: r"C:\Users\someone\Zotero".into(),
         found: true,
-        chosen: ["TRIL".to_owned()].into(),
         tree: Some({
             // As many as a real library shows, so the picture shows how many fit.
             let mut top = vec![
-                node("DIAT", "Diatoms", vec![]),
+                node("ALGA", "Algae", vec![node("DIAT", "Diatoms", vec![])]),
                 node(
-                    "TRIL",
-                    "Trilobites",
+                    "ARTH",
+                    "Arthropods",
                     vec![
-                        node("CAMB", "Cambrian", vec![]),
-                        node("ORDO", "Ordovician", vec![]),
+                        node("EURY", "Eurypterids", vec![]),
+                        node("TRIL", "Trilobites", vec![]),
                     ],
                 ),
                 node("ZZZZ", "기타 문헌", vec![]),
@@ -243,45 +232,51 @@ fn sample_zotero_form() -> ZoteroForm {
             top
         }),
         ..ZoteroForm::default()
+    };
+    if let Some(tree) = &form.tree {
+        zotero::set_ticks(tree, &mut form.ticked, true);
     }
+    form.ticked.remove("EURY");
+    form
 }
 
-/// A collection with a box, and those below it (folded). A chosen one takes all below it
-/// along (as the sync does), so their boxes show ticked and cannot be changed.
-fn collection_rows(
-    ui: &mut egui::Ui,
-    nodes: &[CollectionNode],
-    chosen: &mut BTreeSet<String>,
-    taken: bool,
-) {
+/// A collection with a box, and those below it (folded). The box of one with some below
+/// ticks them all, or none; it is grey when only some are ticked.
+fn collection_rows(ui: &mut egui::Ui, nodes: &[CollectionNode], ticked: &mut BTreeSet<String>) {
     for n in nodes {
-        let mut on = taken || chosen.contains(&n.key);
-        let mut row = |ui: &mut egui::Ui| {
+        let state = zotero::tick(n, ticked);
+        let row = |ui: &mut egui::Ui, ticked: &mut BTreeSet<String>| {
+            let mut on = state == Tick::On;
+            let part = state == Tick::Part;
             let changed = ui
-                .add_enabled(!taken, egui::Checkbox::new(&mut on, &n.name))
-                .changed();
+                .scope(|ui| {
+                    if part {
+                        // A grey box (with egui's dash in it): neither ticked nor not.
+                        let w = &mut ui.visuals_mut().widgets;
+                        for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+                            v.bg_fill = egui::Color32::from_gray(150);
+                        }
+                    }
+                    ui.add(egui::Checkbox::new(&mut on, &n.name).indeterminate(part))
+                        .changed()
+                })
+                .inner;
             if changed {
-                if on {
-                    // The ones below go with it; no need to keep them chosen too.
-                    let mut below = BTreeSet::new();
-                    collect_keys(&n.children, &mut below);
-                    chosen.retain(|k| !below.contains(k));
-                    chosen.insert(n.key.clone());
-                } else {
-                    chosen.remove(&n.key);
-                }
+                zotero::set_ticks(std::slice::from_ref(n), ticked, on);
             }
         };
         if n.children.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(ui.spacing().indent);
-                row(ui);
+                row(ui, ticked);
             });
         } else {
             let id = ui.make_persistent_id(("collection", &n.key));
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
-                .show_header(ui, |ui| row(ui))
-                .body(|ui| collection_rows(ui, &n.children, chosen, on));
+            // Folded; open to start with only where some are ticked (the self-test's sample).
+            let open = state == Tick::Part;
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+                .show_header(ui, |ui| row(ui, ticked))
+                .body(|ui| collection_rows(ui, &n.children, ticked));
         }
     }
 }
@@ -293,6 +288,8 @@ struct Gui {
     /// Zotero dialog's user ID and API key.
     paste: Option<String>,
     frames: u32,
+    /// The pass whose picture is taken (`PMSYNC_SELF_TEST_FRAMES`; more leave time to click).
+    shot_at: u32,
     shot: Option<std::path::PathBuf>,
     shot_done: Arc<AtomicBool>,
     has_tray: bool,
@@ -448,7 +445,7 @@ impl Gui {
                             self.selected = Some(s.name.clone());
                         }
                         ui.label(app::kind_label(&s.kind));
-                        ui.label(app::describe(s)).on_hover_text(app::describe(s));
+                        ui.label(app::describe_short(s)).on_hover_text(app::describe(s));
                         let last = s.server_id.and_then(|id| m.last_sync.get(&id)).map(String::as_str);
                         ui.label(app::short_time(last));
                         ui.end_row();
@@ -668,6 +665,15 @@ impl Gui {
                         if form.loading.is_some() {
                             ui.spinner();
                             ui.label(tr("컬렉션을 불러오는 중…"));
+                        } else if let Some(tree) = form.tree.as_ref().filter(|t| !t.is_empty()) {
+                            if ui.button(tr("전체 선택")).clicked() {
+                                zotero::set_ticks(tree, &mut form.ticked, true);
+                            }
+                            if ui.button(tr("전체 해제")).clicked() {
+                                form.ticked.clear();
+                            }
+                        } else if form.tree.is_none() {
+                            ui.weak(tr("불러오지 않고 OK를 누르면 라이브러리 전체를 보냅니다."));
                         }
                     });
                     ui.end_row();
@@ -686,7 +692,7 @@ impl Gui {
                 // Another account's collections are not this one's.
                 if account_changed {
                     form.tree = None;
-                    form.chosen.clear();
+                    form.ticked.clear();
                     form.load_error.clear();
                 }
                 if !form.load_error.is_empty() {
@@ -702,13 +708,24 @@ impl Gui {
                                 .id_salt("zotero collections")
                                 // All the height the dialog's other rows leave (a large
                                 // library has hundreds), never under 240.
-                                .max_height((ui.ctx().content_rect().height() - 330.0).max(240.0))
+                                .max_height((ui.ctx().content_rect().height() - 350.0).max(240.0))
                                 .auto_shrink([false, true])
-                                .show(ui, |ui| collection_rows(ui, tree, &mut form.chosen, false));
+                                .show(ui, |ui| collection_rows(ui, tree, &mut form.ticked));
                         });
-                        ui.label(tr(
-                            "고르지 않으면 라이브러리 전체를 보냅니다. 고른 컬렉션은 그 아래 컬렉션도 함께 갑니다.",
-                        ));
+                        // What the ticks send, in words: an item in no collection, or
+                        // directly in a part-ticked one, is easily missed.
+                        match zotero::choice(tree, &form.ticked) {
+                            None => ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                tr("컬렉션을 하나 이상 체크하세요."),
+                            ),
+                            Some(c) if c.is_empty() => {
+                                ui.label(tr("라이브러리 전체를 보냅니다. 컬렉션에 들지 않은 항목도 갑니다."))
+                            }
+                            Some(_) => ui.label(tr(
+                                "체크한 컬렉션에 든 항목만 보냅니다. 회색 컬렉션에 바로 든 항목과 컬렉션에 들지 않은 항목은 가지 않습니다.",
+                            )),
+                        };
                     }
                     None => {}
                 }
@@ -716,7 +733,8 @@ impl Gui {
                 ui.horizontal(|ui| {
                     let ready = [&form.name, &form.library, &form.key]
                         .iter()
-                        .all(|s| !s.trim().is_empty());
+                        .all(|s| !s.trim().is_empty())
+                        && form.choice().is_some();
                     ok = ui.add_enabled(ready, egui::Button::new("OK")).clicked();
                     cancel = ui.button(tr("취소")).clicked();
                 });
@@ -724,7 +742,8 @@ impl Gui {
             if load {
                 form.load(ctx.clone());
             }
-            if ok {
+            if ok && let Some(choice) = form.choice() {
+                let (collections, collection_names) = choice.into_iter().unzip();
                 let src = SourceConfig {
                     name: form.name.trim().to_owned(),
                     kind: "zotero".into(),
@@ -733,18 +752,8 @@ impl Gui {
                     zotero_dir: form.folder.trim().to_owned(),
                     // Keys, not names: two collections may share a name, and a key outlives
                     // a rename. The names are kept beside them for the table.
-                    collections: form.chosen.iter().cloned().collect(),
-                    collection_names: form
-                        .chosen
-                        .iter()
-                        .map(|k| {
-                            form.tree
-                                .as_deref()
-                                .and_then(|t| name_of(t, k))
-                                .unwrap_or(k)
-                                .to_owned()
-                        })
-                        .collect(),
+                    collections,
+                    collection_names,
                     ..SourceConfig::default()
                 };
                 act.push(Action::AddZotero(Box::new(src)));
@@ -868,7 +877,7 @@ impl eframe::App for Gui {
             }
             match &self.shot {
                 // A few passes first, so the fonts are laid out and the login answered.
-                Some(path) if self.frames == 30 => {
+                Some(path) if self.frames == self.shot_at => {
                     let (path, done, wake) = (path.clone(), self.shot_done.clone(), ctx.clone());
                     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
                         egui::ScreenshotCallback::new(move |image| {
@@ -1067,6 +1076,10 @@ fn main() -> ExitCode {
                     .ok()
                     .filter(|_| self_test && dialog == "paste"),
                 frames: 0,
+                shot_at: std::env::var("PMSYNC_SELF_TEST_FRAMES")
+                    .ok()
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(30),
                 shot: std::env::var_os("PMSYNC_SCREENSHOT")
                     .filter(|_| self_test)
                     .map(Into::into),
