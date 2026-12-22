@@ -4,10 +4,10 @@ permissions:
   contents: read
 
 # The Rust rewrite of the sync client (server/syncclient-rs, devlog 20261221_P01).
-# R0: build and test on Linux and Windows, check `pmsync --version`, and measure what
-# the Windows programs and their installer weigh (goal: installer ≤ 8 MB). Nothing is
-# released from here yet — that is R5 (tag pmsync-v0.6.0). The Python client's
-# workflow (pmsync.yml) stays for 0.5.x fixes.
+# Every push: build and test on Linux and Windows, check `pmsync --version`, open the window
+# (and keep a picture of it), and measure what the Windows programs and their installer
+# weigh. Nothing is released from here: a tag `pmsync-vX.Y.Z` (0.6+) goes to
+# pmsync-rs-release.yml. The Python client's workflow (pmsync.yml) stays for 0.5.x fixes.
 on:
   workflow_dispatch:
   push:
@@ -196,7 +196,7 @@ jobs:
           $dist = "$PWD\dist"
           New-Item -ItemType Directory -Force "$dist\PaperMeisterSync" | Out-Null
           Copy-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe" "$dist\PaperMeisterSync"
-          $tpl = Get-Content "..\syncclient\packaging\PaperMeisterSync.iss.template" -Raw
+          $tpl = Get-Content "packaging\PaperMeisterSync.iss.template" -Raw
           $tpl = $tpl.Replace("{{VERSION}}", "${{ steps.v.outputs.VERSION }}").Replace("{{DIST_PATH}}", $dist).Replace("{{OUTPUT_DIR}}", "$PWD\out")
           Set-Content -Path "PaperMeisterSync.iss" -Value $tpl
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "PaperMeisterSync.iss"

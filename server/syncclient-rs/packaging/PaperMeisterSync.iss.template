@@ -1,0 +1,65 @@
+; Inno Setup script template for PaperMeister Sync 0.6+ (the Rust programs, Windows installer).
+; .github/workflows/pmsync-rs-release.yml (and pmsync-rs.yml, to measure) fills {{VERSION}} /
+; {{DIST_PATH}} / {{OUTPUT_DIR}} and runs ISCC. Per-user install (no admin), beside PaperMeister
+; under PaleoBytes.
+;
+; The same program as 0.5 (server/syncclient/packaging/PaperMeisterSync.iss.template): the
+; same AppId, folder and file names, so it installs over 0.5 as an upgrade — and 0.5's own
+; update (pmsync/update.py) runs this installer exactly as it ran its own.
+;
+; Settings and the hash cache are NOT installed or removed here — they live in
+; <OS config>\PaleoBytes\PaperMeisterSync and ~\PaleoBytes\PaperMeisterSync and must
+; survive an uninstall (the sources, the server ids, the Zotero keys).
+#define AppVersion "{{VERSION}}"
+
+[Setup]
+; Stable identity for upgrades and uninstall — generated once, never change it.
+; The doubled brace is Inno's escape for a literal `{`, not a CI placeholder.
+AppId={{90F526AF-48D5-4E27-9A05-A65E0A61126D}
+AppName=PaperMeister Sync
+AppVersion={#AppVersion}
+AppPublisher=PaleoBytes
+DefaultDirName={userpf}\PaleoBytes\PaperMeisterSync
+PrivilegesRequired=lowest
+DisableProgramGroupPage=yes
+OutputDir={{OUTPUT_DIR}}
+; Smallest installer (devlog 166): one solid LZMA2 stream over every file.
+Compression=lzma2/ultra64
+SolidCompression=yes
+OutputBaseFilename=PaperMeisterSync_v{#AppVersion}_Setup
+UninstallDisplayIcon={app}\PaperMeisterSync.exe
+; A sync running from the window holds files in {app}: ask to close it first.
+CloseApplications=yes
+
+; 0.5 was PyInstaller's onedir: two exes over an _internal\ folder (Python, Qt, ~100 MB).
+; 0.6 is the two exes alone, so the folder would only be left behind.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
+[Files]
+; ignoreversion: the exes carry no version resource, so without it an upgrade would
+; keep the installed copies (Modan2 devlog 285; same note in PaperMeister.iss.template).
+Source: "{{DIST_PATH}}\PaperMeisterSync\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{userprograms}\PaleoBytes\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"
+Name: "{userdesktop}\PaperMeister Sync"; Filename: "{app}\PaperMeisterSync.exe"; Tasks: desktopicon
+
+[Registry]
+; The window writes this value itself ("start with Windows", crates/pmsync/src/autostart.rs); an uninstall takes it away.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "PaperMeisterSync"; Flags: uninsdeletevalue dontcreatekey
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
+
+[Run]
+Filename: "{app}\PaperMeisterSync.exe"; Description: "Launch PaperMeister Sync"; Flags: postinstall nowait skipifsilent
+; An update the program started itself (crates/pmsync/src/update.rs, or 0.5's pmsync/update.py):
+; silent, and the program comes back.
+Filename: "{app}\PaperMeisterSync.exe"; Parameters: "{param:relaunch|}"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|}') <> '');
+end;

@@ -4,7 +4,8 @@
 #   server/deploy/fetch_pmsync.sh 0.1.0
 #
 # Downloads the installer, the portable zip and SHA256SUMS-pmsync.txt from the GitHub
-# release `pmsync-v<version>` (built by .github/workflows/pmsync.yml), checks the sums,
+# release `pmsync-v<version>` (built by .github/workflows/pmsync.yml for 0.5 and before,
+# pmsync-rs-release.yml for 0.6 and after — the same file names), checks the sums,
 # and moves them into ${PMSERVER_STORAGE}/data/downloads/, where the web's /download
 # page offers the newest. No deploy or restart needed. Older builds stay until removed.
 set -eu

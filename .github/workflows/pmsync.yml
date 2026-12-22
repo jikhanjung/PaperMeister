@@ -8,11 +8,12 @@ permissions:
 # pmsync/__init__.py's __version__; a tag also publishes a GitHub release that is NOT
 # marked latest, so the desktop app's release stays the repository's latest.
 # Separate from release.yml: its `v*.*.*` tags don't match `pmsync-v*`.
+# Only 0.5 and before: from 0.6 PaperMeister Sync is the Rust one (pmsync-rs-release.yml).
 on:
   workflow_dispatch:
   push:
     tags:
-      - 'pmsync-v*.*.*'
+      - 'pmsync-v0.[0-5].*'
 
 jobs:
   build-windows:

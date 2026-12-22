@@ -1,0 +1,180 @@
+name: PaperMeister Sync release (Rust)
+
+permissions:
+  contents: write
+
+# PaperMeister Sync 0.6+ (server/syncclient-rs): the Windows installer, the portable zip and
+# their sums, on a `pmsync-vX.Y.Z` tag (0.6 and after; 0.5 and before are pmsync.yml's) or by
+# hand. The tag must match the workspace version (Cargo.toml). A tag publishes a GitHub
+# release that is NOT marked latest — the desktop app's stays the repository's latest — and
+# server/deploy/fetch_pmsync.sh takes the files from it by these same names.
+#
+# Before anything is published it does on the runner what happens on a user's PC: 0.5.0 (the
+# Python one) is installed and running, and its update runs this installer over it; then the
+# new one updates itself the same way, and is uninstalled.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'pmsync-v*.*.*'
+      - '!pmsync-v0.[0-5].*'
+
+defaults:
+  run:
+    working-directory: server/syncclient-rs
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Get version
+        id: v
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "pmsync-v$VERSION" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $VERSION"; exit 1
+          fi
+
+      - name: Test
+        env:
+          PMSYNC_PYTHON: python
+        run: cargo test --workspace
+
+      - name: Build (release)
+        run: cargo build --workspace --release
+
+      - name: Smoke test
+        shell: pwsh
+        timeout-minutes: 2
+        env:
+          PMSYNC_CONFIG_DIR: ${{ runner.temp }}\pmsync-config
+          PMSYNC_DATA_DIR: ${{ runner.temp }}\pmsync-data
+        run: |
+          $out = & "target\release\pmsync.exe" --version
+          if ($out -ne "pmsync ${{ steps.v.outputs.VERSION }}") { echo "::error::pmsync --version: '$out'"; exit 1 }
+          $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { echo "::error::window self-test: exit $($p.ExitCode)"; exit 1 }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\inno.exe"
+          Start-Process -FilePath "$env:RUNNER_TEMP\inno.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+
+      - name: Installer and portable zip
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.VERSION }}"
+          $dist = "$PWD\dist"
+          New-Item -ItemType Directory -Force "$dist\PaperMeisterSync", "out" | Out-Null
+          Copy-Item "target\release\pmsync.exe", "target\release\PaperMeisterSync.exe" "$dist\PaperMeisterSync"
+          $tpl = Get-Content "packaging\PaperMeisterSync.iss.template" -Raw
+          $tpl = $tpl.Replace("{{VERSION}}", $v).Replace("{{DIST_PATH}}", $dist).Replace("{{OUTPUT_DIR}}", "$PWD\out")
+          Set-Content -Path "PaperMeisterSync.iss" -Value $tpl
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "PaperMeisterSync.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path "$dist\PaperMeisterSync" -DestinationPath "out\PaperMeisterSync-Windows-Portable-v$v.zip"
+          Get-ChildItem out | ForEach-Object { "{0,-50} {1,6:N2} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      # What an update does on someone's PC: the installer runs silently over the program while
+      # it is open (/CLOSEAPPLICATIONS — Restart Manager), and starts it again (/relaunch).
+      - name: Upgrade a running 0.5.0, update over itself, uninstall
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PMSYNC_CONFIG_DIR: ${{ runner.temp }}\pmsync-config2
+          PMSYNC_DATA_DIR: ${{ runner.temp }}\pmsync-data2
+        run: |
+          $v = "${{ steps.v.outputs.VERSION }}"
+          $setup = (Get-Item "out\PaperMeisterSync_v${v}_Setup.exe").FullName
+          gh release download pmsync-v0.5.0 -R "${{ github.repository }}" -p "PaperMeisterSync_v0.5.0_Setup.exe" -D "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $old = "$env:RUNNER_TEMP\PaperMeisterSync_v0.5.0_Setup.exe"
+          $dir = "$env:LOCALAPPDATA\Programs\PaleoBytes\PaperMeisterSync"
+          $flags = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /relaunch=--updated"
+          function Started($not) {
+            foreach ($i in 1..60) {
+              $p = Get-Process PaperMeisterSync -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $not }
+              if ($p) { Start-Sleep 5; if (-not $p[0].HasExited) { return $p[0].Id } }
+              Start-Sleep 1
+            }
+            echo "::error::the program did not start (or a later start found the old one still open)"; exit 1
+          }
+          function Gone($id) {
+            foreach ($i in 1..30) { if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return }; Start-Sleep 1 }
+            echo "::error::the old program is still open"; exit 1
+          }
+
+          Start-Process $old -ArgumentList $flags | Out-Null
+          $p05 = Started 0
+          if (-not (Test-Path "$dir\_internal")) { echo "::error::0.5.0 has no _internal\ — not the install this test means"; exit 1 }
+          echo "0.5.0 running: $p05"
+
+          Start-Process $setup -ArgumentList $flags | Out-Null
+          $p06 = Started $p05
+          Gone $p05
+          if (Test-Path "$dir\_internal") { echo "::error::_internal\ is left behind"; exit 1 }
+          $got = & "$dir\pmsync.exe" --version
+          if ($got -ne "pmsync $v") { echo "::error::after the upgrade: $got"; exit 1 }
+          if (-not (Test-Path "$dir\unins000.exe")) { echo "::error::no uninstaller beside the program"; exit 1 }
+          echo "0.5.0 -> $v passed: $p06"
+
+          Set-Content "$dir\pmsync.exe" "stale"          # must be replaced
+          Start-Process $setup -ArgumentList $flags | Out-Null
+          $again = Started $p06
+          Gone $p06
+          $got = & "$dir\pmsync.exe" --version
+          if ($got -ne "pmsync $v") { echo "::error::after the update over itself: $got"; exit 1 }
+          echo "$v -> $v passed: $again"
+
+          Stop-Process -Id $again -Force
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\PaperMeisterSync.exe") { echo "::error::the uninstall left the program"; exit 1 }
+          if (-not (Test-Path "$env:PMSYNC_CONFIG_DIR")) { echo "::warning::no settings folder was made" }
+          echo "uninstall passed; settings kept: $(Test-Path "$env:PMSYNC_CONFIG_DIR")"
+
+      - name: Checksums
+        shell: bash
+        working-directory: server/syncclient-rs/out
+        run: sha256sum PaperMeisterSync_v*_Setup.exe PaperMeisterSync-Windows-Portable-v*.zip | tee SHA256SUMS-pmsync.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: papermeister-sync-windows-${{ steps.v.outputs.VERSION }}
+          retention-days: 14
+          path: |
+            server/syncclient-rs/out/PaperMeisterSync_v*_Setup.exe
+            server/syncclient-rs/out/PaperMeisterSync-Windows-Portable-v*.zip
+            server/syncclient-rs/out/SHA256SUMS-pmsync.txt
+
+      - name: Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/pmsync-v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PaperMeister Sync ${{ steps.v.outputs.VERSION }}
+          make_latest: false
+          body: |
+            PaperMeister Sync ${{ steps.v.outputs.VERSION }} — sends PDF folders and Zotero libraries to a PaperMeister Server.
+            Windows installer (per-user, no admin) and portable zip. Rewritten in Rust (devlog 20261221_P01): the same window,
+            settings and files as 0.5, installed over it as an upgrade. Built from ${{ github.sha }}.
+          files: |
+            server/syncclient-rs/out/PaperMeisterSync_v*_Setup.exe
+            server/syncclient-rs/out/PaperMeisterSync-Windows-Portable-v*.zip
+            server/syncclient-rs/out/SHA256SUMS-pmsync.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
