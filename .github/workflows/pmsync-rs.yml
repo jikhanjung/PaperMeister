@@ -98,8 +98,7 @@ jobs:
           path: server/syncclient-rs/target/release/pmsync
 
 
-  # Both renderers until R4 picks one (pmsync-gui/Cargo.toml): glow is smaller, wgpu
-  # (Direct3D 12, WARP without a GPU) also opens where there is no OpenGL 2.0.
+  # wgpu is the renderer (R1); glow is built beside it only to see what it would save.
   windows:
     runs-on: windows-latest
     strategy:
@@ -111,6 +110,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: actions/setup-python@v7
         if: matrix.renderer == 'wgpu'
@@ -123,6 +124,11 @@ jobs:
         env:
           PMSYNC_PYTHON: python
         run: cargo test --workspace
+
+      # The Windows-only code (the tray, the Run value, the update) is linted only here.
+      - name: Clippy
+        if: matrix.renderer == 'wgpu'
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build (release)
         run: cargo build --workspace --release --no-default-features --features pmsync-gui/${{ matrix.renderer }}
@@ -146,11 +152,34 @@ jobs:
         continue-on-error: ${{ matrix.renderer == 'glow' }}
         timeout-minutes: 2
         run: |
-          # A windows-subsystem program has no console; its stderr still goes where it is sent.
-          $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\gui-err.txt"
-          echo "window self-test exit: $($p.ExitCode)"
-          Get-Content "$env:RUNNER_TEMP\gui-err.txt" -ErrorAction SilentlyContinue
-          if ($p.ExitCode -ne 0) { exit 1 }
+          # Settings of its own (two sources, watching on, no server to reach), and what it
+          # drew saved, in both languages — to see the window with this Windows' fonts.
+          New-Item -ItemType Directory -Force "shots" | Out-Null
+          foreach ($lang in "ko", "en") {
+            $cfg = "$env:RUNNER_TEMP\gui-$lang"
+            New-Item -ItemType Directory -Force "$cfg\config", "$cfg\papers" | Out-Null
+            $prefs = @{ server = "http://127.0.0.1:9/PaperMeister"; user_id = "alice"; language = $lang; watch = $true;
+              sources = @(@{ name = "Papers"; kind = "directory"; path = "$cfg\papers" },
+                          @{ name = "Zotero"; kind = "zotero"; library_id = "123456"; api_key = "k"; collections = @("Trilobites") }) }
+            $prefs | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$cfg\config\preferences.json"
+            $env:PMSYNC_CONFIG_DIR = "$cfg\config"
+            $env:PMSYNC_DATA_DIR = "$cfg\data"
+            $env:PMSYNC_SCREENSHOT = "$PWD\shots\window-${{ matrix.renderer }}-$lang.png"
+            # A windows-subsystem program has no console; its stderr still goes where it is sent.
+            $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\gui-err.txt"
+            echo "window self-test ($lang) exit: $($p.ExitCode)"
+            Get-Content "$env:RUNNER_TEMP\gui-err.txt" -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { exit 1 }
+            if (-not (Test-Path $env:PMSYNC_SCREENSHOT)) { echo "::error::no screenshot"; exit 1 }
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-${{ matrix.renderer }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: server/syncclient-rs/shots/*
 
       # The same Inno template and AppId as 0.5, so the number is the installer's real size.
       # R0 only measures it; [InstallDelete] for 0.5's _internal\ comes in R5.

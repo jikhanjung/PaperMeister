@@ -1,23 +1,41 @@
-//! `PaperMeisterSync` — the window. Still the R0 placeholder (R4 builds the real one): the
-//! version and the fonts it found. All its fonts come from the operating system
-//! (`pmsync::fonts`); egui's own are left out of the program.
+//! `PaperMeisterSync` — the window. The same screen and behaviour as the Python pmsync 0.5
+//! window (`pmsync/window.py`); its logic is `pmsync::app`, this draws it.
 //!
-//! `--self-test` opens the window and closes it at once with 0 — the build's smoke test,
-//! as in the Python 0.5 window: it proves the renderer starts on that machine.
+//!   PaperMeisterSync [--background] [--self-test]
+//!
+//! `--background` (the start with Windows, and an update that started in the tray) leaves it
+//! in the tray when watching is on. A second start shows the window of the first. Closing the
+//! window while watching leaves it in the tray; [끝내기] in the tray's menu ends it.
+//! `--self-test` opens the window and closes it at once with 0 — the build's smoke test; with
+//! `PMSYNC_SCREENSHOT=<file.png>` it first saves what it drew there (CI keeps it, to be seen).
+//!
+//! All its fonts come from the operating system (`pmsync::fonts`).
 
 // No console window behind the program on Windows (release builds).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod icon;
+mod png;
+mod single;
+#[cfg(windows)]
+mod tray;
+
+use std::collections::HashSet;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
+use pmsync::app::{self, App, Hooks, Model};
+use pmsync::config::{self, SourceConfig};
 use pmsync::fonts::{FontFile, UiFonts};
+use pmsync::i18n::{self, t, tr};
+use pmsync::watch::Watcher;
 
-struct App {
-    self_test: bool,
-    fonts: String,
-}
+/// Show the window at the next pass (the tray, a second start).
+static SHOW: AtomicBool = AtomicBool::new(false);
+/// Ending for real: a close is not a hide.
+static QUITTING: AtomicBool = AtomicBool::new(false);
 
 fn font_data(f: &FontFile) -> Arc<egui::FontData> {
     let mut data = egui::FontData::from_owned(f.bytes.clone());
@@ -43,17 +61,559 @@ fn definitions(fonts: &UiFonts) -> egui::FontDefinitions {
     defs
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading(format!("PaperMeister Sync {}", pmsync::VERSION));
-            ui.label(format!("글꼴 (fonts): {}", self.fonts));
-            ui.monospace("pmsync ✔ ⏷ → 한글");
-        });
-        if self.self_test {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+/// What a click asks for; done once the model is no longer locked for drawing.
+enum Action {
+    Login,
+    Language(String),
+    Update,
+    PickFolder,
+    AddFolder(String, String),
+    AddZotero(Box<SourceConfig>),
+    Remove(String),
+    Sync,
+    Watch(bool),
+    Autostart(bool),
+    AllowHeld,
+    Answer(bool),
+}
+
+#[derive(Default)]
+struct FolderForm {
+    path: String,
+    name: String,
+}
+
+struct ZoteroForm {
+    name: String,
+    library: String,
+    key: String,
+    folder: String,
+    collections: String,
+}
+
+impl Default for ZoteroForm {
+    fn default() -> Self {
+        Self {
+            name: "Zotero".into(),
+            library: String::new(),
+            key: String::new(),
+            folder: String::new(),
+            collections: String::new(),
         }
     }
+}
+
+struct Gui {
+    app: App,
+    self_test: bool,
+    frames: u32,
+    shot: Option<std::path::PathBuf>,
+    shot_done: Arc<AtomicBool>,
+    has_tray: bool,
+    told_of_tray: bool,
+    server_text: String,
+    user_text: String,
+    selected: Option<String>,
+    folder: Option<FolderForm>,
+    zotero: Option<ZoteroForm>,
+    warning: Option<String>,
+    quit: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// A folder from the OS's own dialog (Windows); elsewhere it is typed.
+fn pick_folder(title: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new()
+            .set_title(title)
+            .pick_folder()
+            .map(|p| p.display().to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        None
+    }
+}
+
+impl Gui {
+    fn draw(&mut self, ui: &mut egui::Ui, m: &Model) -> Vec<Action> {
+        let mut act = Vec::new();
+        let busy = m.busy();
+        egui::Panel::top("login").show(ui, |ui| {
+            ui.add_space(6.0);
+            egui::Grid::new("login grid")
+                .num_columns(2)
+                .spacing([8.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label(tr("서버"));
+                    ui.horizontal(|ui| {
+                        let wide = (ui.available_width() - 160.0).max(200.0);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.server_text).desired_width(wide),
+                        );
+                        ui.label(tr("언어"));
+                        let now = i18n::language();
+                        let label = i18n::LANGUAGES
+                            .iter()
+                            .find(|(c, _)| *c == now)
+                            .map_or("", |(_, l)| l);
+                        ui.add_enabled_ui(!busy && !m.updating, |ui| {
+                            egui::ComboBox::from_id_salt("language")
+                                .selected_text(label)
+                                .show_ui(ui, |ui| {
+                                    for (code, name) in i18n::LANGUAGES {
+                                        if ui.selectable_label(code == now, name).clicked()
+                                            && code != now
+                                        {
+                                            act.push(Action::Language(code.to_owned()));
+                                        }
+                                    }
+                                });
+                        });
+                    });
+                    ui.end_row();
+                    ui.label(tr("사용자 ID"));
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.user_text).desired_width(200.0),
+                        );
+                        let checking = m.login == app::Login::Checking;
+                        if ui
+                            .add_enabled(!m.syncing && !checking, egui::Button::new(tr("확인")))
+                            .clicked()
+                        {
+                            act.push(Action::Login);
+                        }
+                        if checking {
+                            ui.spinner();
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("");
+                    ui.label(m.login.text());
+                    ui.end_row();
+                });
+            if m.offer.is_some() {
+                ui.horizontal(|ui| {
+                    ui.label(m.offer_line());
+                    if ui
+                        .add_enabled(!m.updating, egui::Button::new(tr("업데이트")))
+                        .clicked()
+                    {
+                        act.push(Action::Update);
+                    }
+                });
+            }
+            ui.add_space(4.0);
+        });
+
+        egui::Panel::bottom("log")
+            .resizable(true)
+            .default_size(180.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                let height = ui.text_style_height(&egui::TextStyle::Monospace);
+                egui::ScrollArea::both()
+                    .stick_to_bottom(true)
+                    .auto_shrink(false)
+                    .show_rows(ui, height, m.log.len(), |ui, rows| {
+                        for line in &m.log[rows] {
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(line).monospace())
+                                    .selectable(true)
+                                    .extend(),
+                            );
+                        }
+                    });
+            });
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.strong(tr("소스"));
+            egui::ScrollArea::vertical().id_salt("sources").max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
+                egui::Grid::new("sources grid").striped(true).num_columns(4).spacing([16.0, 4.0]).show(ui, |ui| {
+                    for head in ["이름", "종류", "위치", "마지막 동기화"] {
+                        ui.strong(tr(head));
+                    }
+                    ui.end_row();
+                    for s in &m.prefs.sources {
+                        let on = self.selected.as_deref() == Some(s.name.as_str());
+                        if ui.selectable_label(on, &s.name).clicked() {
+                            self.selected = Some(s.name.clone());
+                        }
+                        ui.label(app::kind_label(&s.kind));
+                        ui.label(app::describe(s)).on_hover_text(app::describe(s));
+                        let last = s.server_id.and_then(|id| m.last_sync.get(&id)).map(String::as_str);
+                        ui.label(app::short_time(last));
+                        ui.end_row();
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                if ui.button(tr("폴더 추가")).clicked() {
+                    act.push(Action::PickFolder);
+                }
+                if ui.button(tr("Zotero 추가")).clicked() {
+                    self.zotero = Some(ZoteroForm::default());
+                }
+                let chosen = self.selected.clone().filter(|n| m.prefs.source(n).is_some());
+                if ui.add_enabled(chosen.is_some(), egui::Button::new(tr("빼기"))).clicked()
+                    && let Some(name) = chosen
+                {
+                    act.push(Action::Remove(name));
+                }
+            });
+
+            let rows = m.change_rows();
+            if !rows.is_empty() {
+                ui.separator();
+                ui.label(t(
+                    "서버에 아직 반영하지 않은 변경 {n}개 — [지금 동기화]를 누르면 반영합니다. \
+                     없어진 파일은 서버의 이 소스에서도 빠지고, 내용이 바뀐 파일은 새 문서로 처리합니다.",
+                    &[("n", &rows.len())],
+                ));
+                egui::ScrollArea::vertical().id_salt("changes").max_height(120.0).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("changes grid").striped(true).num_columns(4).spacing([16.0, 2.0]).show(ui, |ui| {
+                        for head in ["변경", "파일", "지금 위치", "소스"] {
+                            ui.strong(tr(head));
+                        }
+                        ui.end_row();
+                        for (source, c) in rows {
+                            ui.label(app::change_label(c.kind));
+                            ui.label(&c.name).on_hover_text(&c.name);
+                            ui.label(&c.to);
+                            ui.label(source);
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(m.can_sync(), egui::Button::new(tr("지금 동기화"))).clicked() {
+                    act.push(Action::Sync);
+                }
+                if m.syncing || m.looking {
+                    ui.spinner();
+                }
+                ui.label(&m.status);
+            });
+            ui.horizontal(|ui| {
+                let mut watch = m.prefs.watch;
+                if ui
+                    .checkbox(&mut watch, tr("새 PDF 지켜보기"))
+                    .on_hover_text(tr(
+                        "새 PDF가 들어오면 저절로 올립니다. 지우거나 바꾼 것은 [지금 동기화]를 눌러야 반영합니다.",
+                    ))
+                    .changed()
+                {
+                    act.push(Action::Watch(watch));
+                }
+                if pmsync::autostart::available() {
+                    let mut start = m.autostart;
+                    if ui.checkbox(&mut start, tr("Windows를 켤 때 자동으로 시작")).changed() {
+                        act.push(Action::Autostart(start));
+                    }
+                }
+                let held = m.held_total();
+                if held > 0 {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(tr("올리기")).clicked() {
+                            act.push(Action::AllowHeld);
+                        }
+                        ui.label(t("새 PDF {n}편이 기다립니다", &[("n", &held)]));
+                    });
+                }
+            });
+        });
+
+        // A question waiting, as a modal.
+        if let Some(ask) = m.asks.front() {
+            egui::Modal::new(egui::Id::unique("ask")).show(ui.ctx(), |ui| {
+                ui.set_max_width(420.0);
+                ui.heading(ask.title());
+                ui.label(ask.text());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr("예")).clicked() {
+                        act.push(Action::Answer(true));
+                    }
+                    if ui.button(tr("아니요")).clicked() {
+                        act.push(Action::Answer(false));
+                    }
+                });
+            });
+        }
+        act
+    }
+
+    /// The dialogs of the window's own (adding a source, a warning).
+    fn dialogs(&mut self, ctx: &egui::Context) -> Vec<Action> {
+        let mut act = Vec::new();
+        if let Some(text) = &self.warning {
+            let mut close = false;
+            egui::Modal::new(egui::Id::unique("warning")).show(ctx, |ui| {
+                ui.heading(tr("소스"));
+                ui.label(text);
+                close = ui.button("OK").clicked();
+            });
+            if close {
+                self.warning = None;
+            }
+        }
+        if let Some(form) = &mut self.folder {
+            let (mut ok, mut cancel) = (false, false);
+            egui::Modal::new(egui::Id::unique("folder")).show(ctx, |ui| {
+                ui.heading(tr("폴더 추가"));
+                egui::Grid::new("folder form")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        ui.label(tr("동기화할 폴더"));
+                        ui.add(egui::TextEdit::singleline(&mut form.path).desired_width(320.0));
+                        ui.end_row();
+                        ui.label(tr("서버에 보일 이름"));
+                        ui.text_edit_singleline(&mut form.name);
+                        ui.end_row();
+                    });
+                ui.horizontal(|ui| {
+                    let ready = !form.path.trim().is_empty() && !form.name.trim().is_empty();
+                    ok = ui.add_enabled(ready, egui::Button::new("OK")).clicked();
+                    cancel = ui.button(tr("취소")).clicked();
+                });
+            });
+            if ok {
+                act.push(Action::AddFolder(
+                    form.path.trim().to_owned(),
+                    form.name.trim().to_owned(),
+                ));
+            }
+            if ok || cancel {
+                self.folder = None;
+            }
+        }
+        if let Some(form) = &mut self.zotero {
+            let (mut ok, mut cancel) = (false, false);
+            egui::Modal::new(egui::Id::unique("zotero")).show(ctx, |ui| {
+                ui.heading(tr("Zotero 추가"));
+                egui::Grid::new("zotero form")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        ui.label(tr("이름"));
+                        ui.text_edit_singleline(&mut form.name);
+                        ui.end_row();
+                        ui.label(tr("라이브러리 ID"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.library)
+                                .hint_text(tr("zotero.org/settings/keys 의 userID")),
+                        );
+                        ui.end_row();
+                        ui.label(tr("API 키"));
+                        ui.add(egui::TextEdit::singleline(&mut form.key).password(true));
+                        ui.end_row();
+                        ui.label(tr("데이터 폴더"));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut form.folder)
+                                    .hint_text(tr("선택: storage/ 가 있는 Zotero 데이터 폴더"))
+                                    .desired_width(280.0),
+                            );
+                            if cfg!(windows)
+                                && ui.button("…").clicked()
+                                && let Some(d) = pick_folder(&tr("Zotero 데이터 폴더"))
+                            {
+                                form.folder = d;
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(tr("컬렉션"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.collections)
+                                .hint_text(tr("선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)"))
+                                .desired_width(320.0),
+                        );
+                        ui.end_row();
+                    });
+                ui.horizontal(|ui| {
+                    let ready = [&form.name, &form.library, &form.key]
+                        .iter()
+                        .all(|s| !s.trim().is_empty());
+                    ok = ui.add_enabled(ready, egui::Button::new("OK")).clicked();
+                    cancel = ui.button(tr("취소")).clicked();
+                });
+            });
+            if ok {
+                let src = SourceConfig {
+                    name: form.name.trim().to_owned(),
+                    kind: "zotero".into(),
+                    library_id: form.library.trim().to_owned(),
+                    api_key: form.key.trim().to_owned(),
+                    zotero_dir: form.folder.trim().to_owned(),
+                    collections: form
+                        .collections
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    ..SourceConfig::default()
+                };
+                act.push(Action::AddZotero(Box::new(src)));
+            }
+            if ok || cancel {
+                self.zotero = None;
+            }
+        }
+        act
+    }
+
+    fn apply(&mut self, actions: Vec<Action>) {
+        for a in actions {
+            match a {
+                Action::Login => {
+                    {
+                        let mut m = self.app.model();
+                        m.server_text = self.server_text.clone();
+                        m.user_text = self.user_text.clone();
+                    }
+                    self.app.check_login();
+                }
+                Action::Language(code) => self.app.set_language(&code),
+                Action::Update => self.app.start_update(),
+                Action::PickFolder => {
+                    let path = pick_folder(&tr("동기화할 폴더"));
+                    if cfg!(windows) && path.is_none() {
+                        continue; // cancelled
+                    }
+                    let path = path.unwrap_or_default();
+                    let name = std::path::Path::new(&path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.folder = Some(FolderForm { path, name });
+                }
+                Action::AddFolder(path, name) => {
+                    if !std::path::Path::new(&path).is_dir() {
+                        self.warning = Some(format!("not a folder: {path}"));
+                    } else if let Err(e) = self.app.add_folder(&path, &name) {
+                        self.warning = Some(e);
+                    }
+                }
+                Action::AddZotero(src) => {
+                    if let Err(e) = self.app.add_source(*src) {
+                        self.warning = Some(e);
+                    }
+                }
+                Action::Remove(name) => self.app.ask_remove(&name),
+                Action::Sync => self.app.start_sync(None, HashSet::new()),
+                Action::Watch(on) => self.app.set_watch(on),
+                Action::Autostart(on) => self.app.set_autostart(on),
+                Action::AllowHeld => self.app.allow_held(),
+                Action::Answer(yes) => self.app.answer(yes),
+            }
+        }
+    }
+}
+
+impl eframe::App for Gui {
+    /// Every pass, and the only one while the window is hidden: showing it, closing it.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if SHOW.swap(false, Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            let login = {
+                let mut m = self.app.model();
+                m.hidden = false;
+                m.server.is_none()
+                    && !m.prefs.server.is_empty()
+                    && !m.prefs.user_id.is_empty()
+                    && !m.busy()
+            };
+            if login {
+                self.app.check_login();
+            }
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !QUITTING.load(Ordering::SeqCst) {
+            let watch = self.app.model().prefs.watch;
+            if watch && self.has_tray {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                self.app.model().hidden = true;
+                if !self.told_of_tray {
+                    self.told_of_tray = true;
+                    notify(&tr(
+                        "계속 지켜봅니다. 끝내려면 이 아이콘의 메뉴에서 [끝내기]를 고르세요.",
+                    ));
+                }
+            } else {
+                (self.quit)();
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let mut actions = {
+            let app = self.app.clone();
+            let m = app.model();
+            self.draw(ui, &m)
+        };
+        actions.extend(self.dialogs(ui.ctx()));
+        self.apply(actions);
+        if self.self_test {
+            self.frames += 1;
+            let ctx = ui.ctx().clone();
+            match &self.shot {
+                // A few passes first, so the fonts are laid out and the login answered.
+                Some(path) if self.frames == 30 => {
+                    let (path, done, wake) = (path.clone(), self.shot_done.clone(), ctx.clone());
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                        egui::ScreenshotCallback::new(move |image| {
+                            let rgba: Vec<u8> =
+                                image.pixels().iter().flat_map(|c| c.to_array()).collect();
+                            let [w, h] = image.resolution();
+                            if let Err(e) =
+                                std::fs::write(&path, png::encode(w as u32, h as u32, &rgba))
+                            {
+                                eprintln!("PaperMeisterSync: screenshot: {e}");
+                            }
+                            done.store(true, Ordering::SeqCst);
+                            wake.request_repaint();
+                        }),
+                    ));
+                }
+                Some(_) if !self.shot_done.load(Ordering::SeqCst) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    ctx.request_repaint();
+                }
+                _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+static TRAY: std::sync::OnceLock<tray::Tray> = std::sync::OnceLock::new();
+
+fn notify(text: &str) {
+    #[cfg(windows)]
+    if let Some(t) = TRAY.get() {
+        t.notify(text);
+    }
+    #[cfg(not(windows))]
+    let _ = text;
+}
+
+/// End now: the icon away first, or it stays in the tray until the mouse passes over it.
+fn quit_now() -> ! {
+    QUITTING.store(true, Ordering::SeqCst);
+    #[cfg(windows)]
+    if let Some(t) = TRAY.get() {
+        t.remove();
+    }
+    // An upload under way is not lost: its file is not in the record of what was sent, so it
+    // goes next time.
+    std::process::exit(0)
 }
 
 /// Said where it can be seen: a message box on Windows (the program has no console).
@@ -89,33 +649,117 @@ fn message_box(text: &str) {
 }
 
 fn main() -> ExitCode {
-    let self_test = std::env::args().skip(1).any(|a| a == "--self-test");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (self_test, background) = (
+        args.iter().any(|a| a == "--self-test"),
+        args.iter().any(|a| a == "--background"),
+    );
+    if args.iter().any(|a| a == "--version") {
+        println!("{}", pmsync::version_line());
+        return ExitCode::SUCCESS;
+    }
     let fonts = pmsync::fonts::ui_fonts();
     if fonts.text.is_empty() {
         return tell_and_stop(
             "No usable font was found on this computer (Malgun Gothic, Segoe UI, Arial or Tahoma).",
         );
     }
-    let names = fonts.names().join(", ");
+    let held = if self_test {
+        None
+    } else {
+        match single::claim(&config::config_dir()) {
+            single::Start::Other => return ExitCode::SUCCESS,
+            single::Start::First(held) => held,
+        }
+    };
     let defs = definitions(&fonts);
     drop(fonts);
+    let prefs = config::load().unwrap_or_default();
+    let has_tray = cfg!(windows) && !self_test;
+    let hidden = background && prefs.watch && has_tray;
+    let size = 64;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(format!("PaperMeister Sync {}", pmsync::VERSION))
-            .with_inner_size([560.0, 420.0]),
+            .with_inner_size([760.0, 560.0])
+            .with_visible(!hidden)
+            .with_icon(egui::IconData {
+                rgba: icon::rgba(size),
+                width: size,
+                height: size,
+            }),
         ..Default::default()
     };
-    match eframe::run_native(
+    let result = eframe::run_native(
         "PaperMeister Sync",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_fonts(defs);
-            Ok(Box::new(App {
+            let ctx = cc.egui_ctx.clone();
+            let show = {
+                let ctx = ctx.clone();
+                move || {
+                    SHOW.store(true, Ordering::SeqCst);
+                    ctx.request_repaint();
+                }
+            };
+            let quit: Arc<dyn Fn() + Send + Sync> = Arc::new(|| quit_now());
+            let hooks = Hooks::new(
+                Box::new(notify),
+                Box::new({
+                    let ctx = ctx.clone();
+                    move || ctx.request_repaint()
+                }),
+                Box::new({
+                    let quit = quit.clone();
+                    move || quit()
+                }),
+            );
+            let watcher = Watcher::new(
+                config::data_dir().join("hashes.sqlite3"),
+                pmsync::watch::MAX_NEW,
+                pmsync::watch::FOLDER_EVERY,
+            );
+            let app = App::start(hooks, Box::new(watcher), hidden);
+            #[cfg(windows)]
+            if has_tray {
+                let (app, show) = (app.clone(), show.clone());
+                if let Some(t) = tray::Tray::start(move |event| match event {
+                    tray::Event::Open => show(),
+                    tray::Event::Sync => app.start_sync(None, HashSet::new()),
+                    tray::Event::Quit => quit_now(),
+                    tray::Event::SessionEnding => QUITTING.store(true, Ordering::SeqCst),
+                    tray::Event::SessionEnd => std::process::exit(0),
+                }) {
+                    let _ = TRAY.set(t);
+                }
+            }
+            single::listen(held, show);
+            let (server_text, user_text) = {
+                let m = app.model();
+                (m.server_text.clone(), m.user_text.clone())
+            };
+            Ok(Box::new(Gui {
+                app,
                 self_test,
-                fonts: names,
+                frames: 0,
+                shot: std::env::var_os("PMSYNC_SCREENSHOT")
+                    .filter(|_| self_test)
+                    .map(Into::into),
+                shot_done: Arc::new(AtomicBool::new(false)),
+                has_tray: has_tray && cfg!(windows),
+                told_of_tray: false,
+                server_text,
+                user_text,
+                selected: None,
+                folder: None,
+                zotero: None,
+                warning: None,
+                quit,
             }))
         }),
-    ) {
+    );
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => tell_and_stop(&format!("the window could not open: {err}")),
     }

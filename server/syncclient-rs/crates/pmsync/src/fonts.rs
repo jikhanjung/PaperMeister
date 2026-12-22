@@ -74,7 +74,8 @@ fn candidates() -> Candidates {
                 "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             ]),
-            vec![],
+            // Hangul where no CJK font is installed (a build machine, not a user's).
+            p(&["/usr/share/fonts/opentype/unifont/unifont.otf"]),
             p(&["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]),
             vec![],
         )

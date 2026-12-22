@@ -230,6 +230,10 @@ pub const EN: &[(&str, &str)] = &[
         "  [{done}/{total}] failed: {file}: {error}",
     ),
     ("  걸린 시간 {elapsed}", "  Took {elapsed}"),
+    // The dialogs' buttons: Qt translated its own in the Python window; these are ours.
+    ("예", "Yes"),
+    ("아니요", "No"),
+    ("취소", "Cancel"),
 ];
 
 pub fn set_language(code: &str) {
