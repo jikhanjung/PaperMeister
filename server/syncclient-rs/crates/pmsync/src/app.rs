@@ -470,6 +470,17 @@ impl Model {
         self.syncing || self.sync_queued || self.looking
     }
 
+    /// Why [지금 동기화] is off, when it is for something the user has to do first.
+    pub fn sync_blocked(&self) -> Option<String> {
+        if self.server.is_none() {
+            Some(tr("먼저 서버 주소와 ID를 넣고 [확인]을 누르세요."))
+        } else if self.prefs.sources.is_empty() {
+            Some(tr("먼저 폴더나 Zotero 라이브러리를 추가하세요."))
+        } else {
+            None
+        }
+    }
+
     pub fn can_sync(&self) -> bool {
         self.server.is_some()
             && !self.prefs.sources.is_empty()

@@ -269,11 +269,20 @@ fn sync_needs_a_login_and_a_source() {
     let env = env();
     let (app, _) = plain();
     assert!(!app.model().can_sync());
+    assert_eq!(
+        app.model().sync_blocked().unwrap(),
+        "먼저 서버 주소와 ID를 넣고 [확인]을 누르세요."
+    );
     login(&app, &server(false), "alice");
     assert!(!app.model().can_sync()); // no sources yet
+    assert_eq!(
+        app.model().sync_blocked().unwrap(),
+        "먼저 폴더나 Zotero 라이브러리를 추가하세요."
+    );
     app.add_folder(&env.dir.path().display().to_string(), "")
         .unwrap();
     assert!(app.model().can_sync());
+    assert_eq!(app.model().sync_blocked(), None);
 }
 
 #[test]

@@ -218,17 +218,15 @@ impl Gui {
             .default_size(180.0)
             .show(ui, |ui| {
                 ui.add_space(4.0);
-                let height = ui.text_style_height(&egui::TextStyle::Monospace);
+                // The UI font, as 0.5's log: in Consolas's rows Malgun Gothic's Hangul stood
+                // above the line, and the first row was cut at the top (kopridesktop, 12-22).
+                let height = ui.text_style_height(&egui::TextStyle::Body);
                 egui::ScrollArea::both()
                     .stick_to_bottom(true)
                     .auto_shrink(false)
                     .show_rows(ui, height, m.log.len(), |ui, rows| {
                         for line in &m.log[rows] {
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(line).monospace())
-                                    .selectable(true)
-                                    .extend(),
-                            );
+                            ui.add(egui::Label::new(line.as_str()).selectable(true).extend());
                         }
                     });
             });
@@ -296,7 +294,11 @@ impl Gui {
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.add_enabled(m.can_sync(), egui::Button::new(tr("지금 동기화"))).clicked() {
+                let mut button = ui.add_enabled(m.can_sync(), egui::Button::new(tr("지금 동기화")));
+                if let Some(why) = m.sync_blocked() {
+                    button = button.on_disabled_hover_text(why);
+                }
+                if button.clicked() {
                     act.push(Action::Sync);
                 }
                 if m.syncing || m.looking {

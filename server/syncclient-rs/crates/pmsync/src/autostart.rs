@@ -72,13 +72,22 @@ mod reg {
     }
 }
 
-/// Is the value there, and not empty?
+/// Is the value there, and does it start this program? A value left by a copy that has moved
+/// (a portable zip unpacked elsewhere) would start nothing, so the box shows it off; ticking
+/// it writes this program's command.
 #[cfg(windows)]
 pub fn enabled() -> bool {
+    registered().is_some_and(|v| v.trim().eq_ignore_ascii_case(&command()))
+}
+
+/// The command the Run value holds now, if any.
+#[cfg(windows)]
+fn registered() -> Option<String> {
     use reg::*;
     let (sub, name) = (wide(RUN_KEY), wide(VALUE));
     let mut key: Hkey = std::ptr::null_mut();
-    // SAFETY: NUL-terminated wide strings; the key is closed before returning.
+    // SAFETY: NUL-terminated wide strings; the buffer is as long as the size asked first; the
+    // key is closed before returning.
     unsafe {
         if RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -88,10 +97,10 @@ pub fn enabled() -> bool {
             &mut key,
         ) != 0
         {
-            return false;
+            return None;
         }
         let mut len = 0u32;
-        let found = RegQueryValueExW(
+        let mut found = RegQueryValueExW(
             key,
             name.as_ptr(),
             std::ptr::null(),
@@ -99,8 +108,24 @@ pub fn enabled() -> bool {
             std::ptr::null_mut(),
             &mut len,
         );
+        let mut data = vec![0u16; (len as usize).div_ceil(2)];
+        if found == 0 && len > 0 {
+            found = RegQueryValueExW(
+                key,
+                name.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                data.as_mut_ptr().cast(),
+                &mut len,
+            );
+        }
         RegCloseKey(key);
-        found == 0 && len > 2
+        if found != 0 {
+            return None;
+        }
+        data.truncate((len as usize) / 2);
+        let text = String::from_utf16_lossy(&data);
+        Some(text.trim_end_matches('\0').to_owned())
     }
 }
 

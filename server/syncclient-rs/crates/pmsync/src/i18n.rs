@@ -234,6 +234,15 @@ pub const EN: &[(&str, &str)] = &[
     ("예", "Yes"),
     ("아니요", "No"),
     ("취소", "Cancel"),
+    // Why [지금 동기화] is off (not in 0.5).
+    (
+        "먼저 서버 주소와 ID를 넣고 [확인]을 누르세요.",
+        "First enter the server address and your ID, and press [Check].",
+    ),
+    (
+        "먼저 폴더나 Zotero 라이브러리를 추가하세요.",
+        "First add a folder or a Zotero library.",
+    ),
 ];
 
 pub fn set_language(code: &str) {
