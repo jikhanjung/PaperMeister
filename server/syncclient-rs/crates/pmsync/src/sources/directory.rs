@@ -6,12 +6,12 @@
 //! Moving or renaming a file is, to the server, one item removed and one added — with the
 //! same hash, so it ties to the same Document and nothing is redone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
 use super::Scan;
-use crate::hashcache::HashCache;
+use crate::hashcache::{HashCache, mtime_ns};
 use crate::snapshot::{Collection, FileEntry, Item};
 
 /// `on_read(path, size)` hears of each file read through (not found in the cache).
@@ -85,6 +85,47 @@ fn walk(
         walk(&dir.join(&name), &format!("{prefix}{name}/"), false, out)?;
     }
     Ok(())
+}
+
+/// Size and modification time (ns), as `listing` gives them for a file.
+pub type Signature = (u64, i64);
+
+/// Every PDF under the folder, as `scan` would take it: relative path → (size, mtime_ns).
+/// Reads directory entries only, no file — cheap enough for every minute, on a network
+/// drive too. A sub-folder that cannot be read is passed over, as in `scan`.
+pub fn listing(root: &Path) -> io::Result<BTreeMap<String, Signature>> {
+    if !root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("not a folder: {}", root.display()),
+        ));
+    }
+    let mut out = BTreeMap::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((folder, prefix)) = stack.pop() {
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(it) => it,
+            Err(e) if prefix.is_empty() => return Err(e),
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push((entry.path(), format!("{prefix}{name}/")));
+            } else if is_pdf(&name)
+                // A link to a file counts as the file (its size and time); gone between: skip.
+                && let Ok(meta) = std::fs::metadata(entry.path())
+                && meta.is_file()
+            {
+                out.insert(format!("{prefix}{name}"), (meta.len(), mtime_ns(&meta)));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn is_pdf(name: &str) -> bool {
@@ -209,6 +250,23 @@ mod tests {
             serde_json::json!({"key": "A/b.pdf", "item_type": "document", "title": "", "collections": ["A"],
                 "files": [{"key": "A/b.pdf", "filename": "b.pdf", "sha256": "s", "md5": "m", "size": 3}]})
         );
+    }
+
+    #[test]
+    fn the_listing_is_what_the_scan_takes_without_reading_a_file() {
+        let dir = papers();
+        let here = listing(dir.path()).unwrap();
+        let keys: Vec<&str> = here.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "Brachiopods/park2018.PDF",
+                "Trilobites/Cambrian/kim2020.pdf",
+                "Trilobites/lee2019.pdf"
+            ]
+        );
+        assert_eq!(here["Trilobites/lee2019.pdf"].0, 8);
+        assert!(listing(&dir.path().join("none")).is_err());
     }
 
     #[test]

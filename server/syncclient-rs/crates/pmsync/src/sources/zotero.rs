@@ -56,6 +56,8 @@ pub enum ZoteroError {
     NotAPdf(String),
     Io(io::Error),
     Bad(String),
+    /// The source's settings name something the library lacks (a collection).
+    Settings(String),
 }
 
 impl std::fmt::Display for ZoteroError {
@@ -70,6 +72,7 @@ impl std::fmt::Display for ZoteroError {
             ZoteroError::NotAPdf(why) => write!(f, "{why}"),
             ZoteroError::Io(e) => write!(f, "{e}"),
             ZoteroError::Bad(why) => write!(f, "Zotero: {why}"),
+            ZoteroError::Settings(why) => write!(f, "{why}"),
         }
     }
 }
@@ -190,6 +193,7 @@ impl WebApi {
         let mut attempt = 0;
         loop {
             self.wait_out_backoff();
+            let started = Instant::now();
             let sent = self
                 .agent
                 .get(url)
@@ -199,6 +203,7 @@ impl WebApi {
                 .timeout_global(Some(timeout))
                 .build()
                 .call();
+            let sent = crate::logged("GET", url, started, sent);
             let result: ZResult<()> = match sent {
                 Ok(resp) => {
                     self.note_backoff(&resp);
@@ -616,7 +621,7 @@ pub fn scan(
     cfg: &SourceConfig,
     cache: &HashCache,
     on_read: &mut dyn FnMut(&Path, u64),
-) -> Result<Scan, String> {
+) -> ZResult<Scan> {
     let api: Arc<dyn ZoteroApi> = Arc::new(WebApi::new(&cfg.library_id, &cfg.api_key));
     scan_with(cfg, cache, api, on_read)
 }
@@ -626,8 +631,8 @@ pub fn scan_with(
     cache: &HashCache,
     api: Arc<dyn ZoteroApi>,
     on_read: &mut dyn FnMut(&Path, u64),
-) -> Result<Scan, String> {
-    let lib = refresh(cfg, api.as_ref()).map_err(|e| e.to_string())?;
+) -> ZResult<Scan> {
+    let lib = refresh(cfg, api.as_ref())?;
     let trash: HashSet<&str> = lib.trash.iter().map(String::as_str).collect();
     let zotero_dir = (!cfg.zotero_dir.is_empty()).then(|| PathBuf::from(&cfg.zotero_dir));
     let storage_dir = (!cfg.storage_dir.is_empty()).then(|| PathBuf::from(&cfg.storage_dir));
@@ -657,7 +662,8 @@ pub fn scan_with(
         }
     }
 
-    let coll_keys = chosen_collections(&lib.collections, &cfg.collections)?;
+    let coll_keys =
+        chosen_collections(&lib.collections, &cfg.collections).map_err(ZoteroError::Settings)?;
     let chosen = !cfg.collections.is_empty();
     let in_colls = |data: &Value| -> Vec<String> {
         data.get("collections")

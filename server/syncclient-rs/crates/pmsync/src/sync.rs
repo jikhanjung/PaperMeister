@@ -89,7 +89,7 @@ pub enum Progress {
 
 pub type Tell<'a> = &'a (dyn Fn(Progress) + Sync);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize)]
 pub struct Report {
     pub source: String,
     pub items: usize,
@@ -168,7 +168,8 @@ pub fn scan_source(
     match cfg.kind.as_str() {
         "directory" => directory::scan(Path::new(&cfg.path), cache, on_read)
             .map_err(|e| SyncError::Source(e.to_string())),
-        "zotero" => crate::sources::zotero::scan(cfg, cache, on_read).map_err(SyncError::Source),
+        "zotero" => crate::sources::zotero::scan(cfg, cache, on_read)
+            .map_err(|e| SyncError::Source(e.to_string())),
         other => Err(SyncError::Source(format!("unknown source kind {other}"))),
     }
 }
@@ -337,6 +338,88 @@ pub fn sync_source(
         opts.workers,
     );
     sent::remember(&server.base, source_id, &snap.items, &failed, false);
+    tell(Progress::Finished {
+        elapsed: started.elapsed().as_secs_f64(),
+    });
+    Ok(report)
+}
+
+/// Add the items of `scan` to the source and upload their files — and take nothing away:
+/// partial snapshots only, which remove nothing they leave out. What the watcher sends
+/// (`watch`); the source has been synced whole before (`cfg.server_id`).
+pub fn send_new(
+    server: &Server,
+    cfg: &SourceConfig,
+    cache: &HashCache,
+    scan: &Scan,
+    workers: usize,
+    tell: Tell<'_>,
+) -> Result<Report, client::Error> {
+    let started = Instant::now();
+    let source_id = cfg.server_id.unwrap_or_default();
+    let snap = &scan.snapshot;
+    let mut report = Report {
+        source: cfg.name.clone(),
+        items: snap.items.len(),
+        skipped: scan.skipped.clone(),
+        ..Report::default()
+    };
+    for piece in snap.items.chunks(PARTIAL_ITEMS) {
+        let keys: Vec<String> = piece.iter().map(|it| it.key.clone()).collect();
+        // The guard judges the live keys it isn't told of as leaving; here none is.
+        server.snapshot(
+            source_id,
+            &SnapshotRequest {
+                source_version: &snap.source_version,
+                collections: &snap.collections,
+                items: piece,
+                allow_mass_removal: true,
+                partial: true,
+                keys: Some(&keys),
+            },
+        )?;
+    }
+    let files: Vec<Missing> = snap
+        .items
+        .iter()
+        .flat_map(|it| {
+            it.files.iter().map(|f| Missing {
+                item: it.key.clone(),
+                key: f.key.clone(),
+                filename: f.filename.clone(),
+                md5: f.md5.clone(),
+                sha256: f.sha256.clone().unwrap_or_default(),
+                size: f.size,
+            })
+        })
+        .collect();
+    let mut missing = Vec::new();
+    if !files.is_empty() {
+        let sha: Vec<String> = files
+            .iter()
+            .filter(|f| !f.sha256.is_empty())
+            .map(|f| f.sha256.clone())
+            .collect();
+        let md5: Vec<String> = files
+            .iter()
+            .filter(|f| !f.md5.is_empty() && f.sha256.is_empty())
+            .map(|f| f.md5.clone())
+            .collect();
+        let have = server.lookup(&sha, &md5)?;
+        missing = files
+            .into_iter()
+            .filter(|f| {
+                let id = if f.sha256.is_empty() {
+                    &f.md5
+                } else {
+                    &f.sha256
+                };
+                !(have.sha256.contains(id) || have.md5.contains_key(id))
+            })
+            .collect();
+    }
+    let failed = upload_missing(server, cache, scan, &missing, &mut report, tell, workers);
+    sent::remember(&server.base, source_id, &snap.items, &failed, true);
     tell(Progress::Finished {
         elapsed: started.elapsed().as_secs_f64(),
     });

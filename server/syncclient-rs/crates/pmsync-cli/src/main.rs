@@ -6,9 +6,11 @@
 //!   add-zotero --library ID --key KEY --name NAME [--zotero-dir DIR] [--collection KEY_OR_NAME ...]
 //!   sources                              list what is configured
 //!   sync [--source NAME] [--dry-run] [--allow-mass-removal] [--workers N]
+//!   watch [--source NAME] [--every SECONDS] [--max-new N]
+//!                                        keep running and send new PDFs as they appear (adds only)
 //!   status [--source NAME]               the server's counts for each source
 //!
-//! (`watch` comes in R3.)
+//! `-v` prints every HTTP request (to the server and to Zotero) on stderr.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,7 +20,8 @@ use pmsync::client::{self, Server};
 use pmsync::config::{self, Preferences, SourceConfig};
 use pmsync::hashcache::{HashCache, path_key};
 use pmsync::sync::{self, Options, SyncError};
-use serde_json::Value;
+use pmsync::watch::{Look, Watcher};
+use serde_json::{Value, json};
 
 #[derive(Parser)]
 #[command(name = "pmsync", about = "PaperMeister Sync", version = pmsync::VERSION)]
@@ -79,11 +82,11 @@ enum Command {
         #[arg(long)]
         source: Option<String>,
         /// seconds between looks at a folder
-        #[arg(long)]
-        every: Option<u64>,
-        /// hold more new PDFs at once than this (0: no limit)
-        #[arg(long)]
-        max_new: Option<u32>,
+        #[arg(long, default_value_t = 60)]
+        every: u64,
+        /// hold more new PDFs at once than this (default 100; 0: no limit)
+        #[arg(long, default_value_t = 100)]
+        max_new: usize,
     },
     /// The server's counts for each source
     Status {
@@ -115,6 +118,7 @@ type Done = Result<u8, Fail>;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    pmsync::set_verbose(cli.verbose);
     let outcome = config::load()
         .map_err(Fail::from)
         .and_then(|mut prefs| run(cli.cmd, &mut prefs, cli.verbose));
@@ -186,10 +190,11 @@ fn run(cmd: Command, prefs: &mut Preferences, verbose: bool) -> Done {
             }
             sync(prefs, source.as_deref(), &opts, verbose)
         }
-        Command::Watch { .. } => Err(Fail::Exit(format!(
-            "{}: 'watch' is not in this build yet",
-            pmsync::version_line()
-        ))),
+        Command::Watch {
+            source,
+            every,
+            max_new,
+        } => watch(prefs, source.as_deref(), every, max_new, verbose),
         Command::Status { source } => status(prefs, source.as_deref()),
     }
 }
@@ -364,6 +369,166 @@ fn sync(prefs: &mut Preferences, source: Option<&str>, opts: &Options, verbose: 
         cache.misses()
     );
     Ok(status)
+}
+
+/// How many of the changes waiting for a sync are named.
+const CHANGES_SHOWN: usize = 20;
+
+/// One line for what a look at a source found; "" when there is nothing to say.
+fn look_text(look: &Look) -> String {
+    match look.kind {
+        "sent" => {
+            let r = look.report.as_ref().expect("a sent look has its report");
+            let mut line = format!(
+                "{} new PDFs, uploaded {} ({:.1} MB)",
+                look.new,
+                r.uploaded,
+                r.upload_bytes as f64 / 1e6
+            );
+            if !r.failed.is_empty() {
+                let first: Vec<&str> = r.failed.iter().take(3).map(String::as_str).collect();
+                line += &format!(
+                    ", {} failed (tried again later): {}",
+                    r.failed.len(),
+                    first.join("; ")
+                );
+            }
+            if !r.not_local.is_empty() {
+                line += &format!(", {} not available here", r.not_local.len());
+            }
+            line
+        }
+        "held" => format!(
+            "{} new PDFs at once: held. Run `sync`, or `watch` with a larger --max-new (0: no limit)",
+            look.new
+        ),
+        "unsynced" => {
+            "not synced from here yet: run `sync` once, then new PDFs go by themselves".to_owned()
+        }
+        "away" => format!("cannot be reached, trying again: {}", look.error),
+        "error" => look.error.clone(),
+        _ if !look.unready.is_empty() => {
+            let first: Vec<&str> = look.unready.iter().take(3).map(String::as_str).collect();
+            format!(
+                "{} not complete yet: {}",
+                look.unready.len(),
+                first.join(", ")
+            )
+        }
+        _ if !look.changes.is_empty() => {
+            let mut line = format!(
+                "{} files gone, moved or edited since they were sent: run `sync` to tell the server",
+                look.changes.len()
+            );
+            for c in look.changes.iter().take(CHANGES_SHOWN) {
+                line += &format!("\n  {}: {}", c.kind, c.name);
+                if !c.to.is_empty() {
+                    line += &format!(" -> {}", c.to);
+                }
+            }
+            if look.changes.len() > CHANGES_SHOWN {
+                line += &format!("\n  … and {} more", look.changes.len() - CHANGES_SHOWN);
+            }
+            line
+        }
+        _ => String::new(),
+    }
+}
+
+fn watch(
+    prefs: &Preferences,
+    source: Option<&str>,
+    every: u64,
+    max_new: usize,
+    verbose: bool,
+) -> Done {
+    let server = server(prefs)?;
+    let names = chosen(prefs, source)?;
+    let sources: Vec<SourceConfig> = names
+        .iter()
+        .filter_map(|n| prefs.source(n).cloned())
+        .collect();
+    let max_new = if max_new == 0 { usize::MAX } else { max_new };
+    let mut watcher = Watcher::new(
+        config::data_dir().join("hashes.sqlite3"),
+        max_new,
+        every.max(5) as f64,
+    );
+    let heard = |source: &str, p: sync::Progress| {
+        if verbose {
+            eprintln!("{source}: {p:?}");
+        }
+    };
+    if std::env::var_os("PMSYNC_WATCH_STEPS").is_some() {
+        return Ok(watch_steps(watcher, &server, &sources));
+    }
+    println!("watching {} (Ctrl-C to stop)", names.join(", "));
+    let mut said: std::collections::HashMap<String, String> = Default::default();
+    loop {
+        for look in watcher.tick(&server, &sources, Some(&heard)) {
+            let text = look_text(&look);
+            if !text.is_empty() && (look.kind == "sent" || said.get(&look.source) != Some(&text)) {
+                println!("{} {}: {}", pmsync::local_stamp(), look.source, text);
+            }
+            said.insert(look.source, text);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+}
+
+/// The server's contract tests drive the watcher a step at a time, on a clock of their own
+/// (`PMSYNC_WATCH_STEPS`; not for people). One command a line on stdin, one JSON line back:
+/// `tick SECONDS` — the clock moves on, then a tick: its looks (each with its `text`);
+/// `allow NAME` — yes to that source's held PDFs; `soon` — `look_soon`.
+fn watch_steps(watcher: Watcher, server: &Server, sources: &[SourceConfig]) -> u8 {
+    use std::io::{BufRead, Write};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let now = std::sync::Arc::new(AtomicU64::new(1000f64.to_bits()));
+    let clock = now.clone();
+    let mut watcher = watcher.with_clock(Box::new(move || {
+        f64::from_bits(clock.load(Ordering::SeqCst))
+    }));
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let (cmd, arg) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let answer = match cmd {
+            "tick" => {
+                let after: f64 = arg.parse().unwrap_or(0.0);
+                let t = f64::from_bits(now.load(Ordering::SeqCst)) + after;
+                now.store(t.to_bits(), Ordering::SeqCst);
+                let looks: Vec<Value> = watcher
+                    .tick(server, sources, None)
+                    .iter()
+                    .map(|look| {
+                        let mut v = serde_json::to_value(look).unwrap_or_default();
+                        v["text"] = json!(look_text(look));
+                        v
+                    })
+                    .collect();
+                json!(looks)
+            }
+            "allow" => match sources.iter().find(|s| s.name == arg) {
+                Some(cfg) => {
+                    watcher.allow(cfg);
+                    json!("ok")
+                }
+                None => json!(format!("no source named {arg}")),
+            },
+            "soon" => {
+                watcher.look_soon();
+                json!("ok")
+            }
+            other => json!(format!("unknown step {other}")),
+        };
+        if writeln!(out, "{answer}")
+            .and_then(|()| out.flush())
+            .is_err()
+        {
+            break;
+        }
+    }
+    0
 }
 
 fn status(prefs: &Preferences, source: Option<&str>) -> Done {

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -169,28 +169,30 @@ impl Server {
     }
 
     fn get(&self, path: &str) -> Result<Value> {
-        let resp = self
+        let (url, started) = (self.url(path), Instant::now());
+        let sent = self
             .agent
-            .get(self.url(path))
+            .get(&url)
             .header("X-PM-User", &self.user)
             .config()
             .timeout_global(Some(TIMEOUT))
             .build()
-            .call()?;
-        Self::answer(resp)
+            .call();
+        Self::answer(crate::logged("GET", &url, started, sent)?)
     }
 
     fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
-        let resp = self
+        let (url, started) = (self.url(path), Instant::now());
+        let sent = self
             .agent
-            .post(self.url(path))
+            .post(&url)
             .header("X-PM-User", &self.user)
             .header("Content-Type", "application/json")
             .config()
             .timeout_global(Some(TIMEOUT))
             .build()
-            .send(body.to_string())?;
-        Self::answer(resp)
+            .send(body.to_string());
+        Self::answer(crate::logged("POST", &url, started, sent)?)
     }
 
     pub fn me(&self) -> Result<Value> {
@@ -222,9 +224,13 @@ impl Server {
         } else {
             PROTOCOL
         };
-        let resp = self
+        let (url, started) = (
+            self.url(&format!("sources/{source_id}/snapshot")),
+            Instant::now(),
+        );
+        let sent = self
             .agent
-            .put(self.url(&format!("sources/{source_id}/snapshot")))
+            .put(&url)
             .header("X-PM-User", &self.user)
             .header("Content-Type", "application/json")
             .header("Content-Encoding", "gzip")
@@ -232,8 +238,8 @@ impl Server {
             .config()
             .timeout_global(Some(SNAPSHOT_TIMEOUT))
             .build()
-            .send(body)?;
-        Self::answer(resp)
+            .send(body);
+        Self::answer(crate::logged("PUT", &url, started, sent)?)
     }
 
     /// Which of these the server has. Asked in batches — a whole library is more than one
@@ -271,16 +277,17 @@ impl Server {
     /// Stream the file; a multi-hundred-MB volume never sits in memory.
     pub fn put_blob(&self, sha256: &str, path: &Path) -> Result<Value> {
         let file = std::fs::File::open(path)?;
-        let resp = self
+        let (url, started) = (self.url(&format!("blobs/{sha256}")), Instant::now());
+        let sent = self
             .agent
-            .put(self.url(&format!("blobs/{sha256}")))
+            .put(&url)
             .header("X-PM-User", &self.user)
             .header("Content-Type", "application/pdf")
             .config()
             .timeout_global(Some(UPLOAD_TIMEOUT))
             .build()
-            .send(file)?;
-        Self::answer(resp)
+            .send(file);
+        Self::answer(crate::logged("PUT", &url, started, sent)?)
     }
 
     /// This program's own update (server 0.30+).

@@ -76,7 +76,7 @@ jobs:
           PMSYNC_RS_BIN: ${{ github.workspace }}/server/syncclient-rs/target/release/pmsync
         run: |
           pip install --require-hashes -r ../requirements-dev.lock
-          python -m pytest -q tests/test_pmsync_rs.py tests/test_pmsync_rs_zotero.py
+          python -m pytest -q tests/test_pmsync_rs.py tests/test_pmsync_rs_zotero.py tests/test_pmsync_rs_watch.py
 
       - name: Sizes
         shell: bash
