@@ -69,6 +69,11 @@ pub struct SourceConfig {
     /// zotero: only these collections (keys or names) and everything under them;
     /// empty = the whole library.
     pub collections: Vec<String>,
+    /// zotero: the chosen collections' names, for showing (0.6.1: the window chooses by key,
+    /// which survives a rename). Not written when empty, so older files stay as they were;
+    /// 0.5 skips it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collection_names: Vec<String>,
     /// The server's id for this source, once registered.
     pub server_id: Option<i64>,
     /// Keys this version does not know, kept as they were.

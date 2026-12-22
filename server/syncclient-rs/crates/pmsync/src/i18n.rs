@@ -243,6 +243,39 @@ pub const EN: &[(&str, &str)] = &[
         "먼저 폴더나 Zotero 라이브러리를 추가하세요.",
         "First add a folder or a Zotero library.",
     ),
+    // 0.6.1: [업데이트 확인], and the Zotero dialog's collection tree.
+    ("업데이트 확인", "Check for updates"),
+    ("업데이트 확인 중…", "Checking for updates…"),
+    (
+        "최신 버전입니다 ({version}).",
+        "This is the newest version ({version}).",
+    ),
+    (
+        "업데이트를 확인하지 못했습니다: {error}",
+        "Could not check for updates: {error}",
+    ),
+    ("컬렉션 불러오기", "Load collections"),
+    ("컬렉션을 불러오는 중…", "Loading the collections…"),
+    (
+        "컬렉션을 불러오지 못했습니다: {error}",
+        "Could not load the collections: {error}",
+    ),
+    (
+        "고르지 않으면 라이브러리 전체를 보냅니다. 고른 컬렉션은 그 아래 컬렉션도 함께 갑니다.",
+        "With none chosen the whole library goes. A chosen collection takes the ones below it along.",
+    ),
+    (
+        "이 라이브러리에는 컬렉션이 없습니다.",
+        "This library has no collections.",
+    ),
+    (
+        "선택: 비우면 서버에 없는 PDF만 Zotero 웹에서 받습니다",
+        "Optional: when empty, only the PDFs the server lacks are downloaded from Zotero",
+    ),
+    (
+        "User ID와 API 키는 zotero.org/settings/keys 에 있습니다.",
+        "The user ID and the API key are at zotero.org/settings/keys.",
+    ),
 ];
 
 pub fn set_language(code: &str) {

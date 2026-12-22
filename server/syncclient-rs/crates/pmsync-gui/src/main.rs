@@ -20,7 +20,7 @@ mod single;
 #[cfg(windows)]
 mod tray;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +30,7 @@ use pmsync::app::{self, App, Hooks, Model};
 use pmsync::config::{self, SourceConfig};
 use pmsync::fonts::{FontFile, UiFonts};
 use pmsync::i18n::{self, t, tr};
+use pmsync::sources::zotero::{self, CollectionNode};
 use pmsync::watch::Watcher;
 
 /// Show the window at the next pass (the tray, a second start).
@@ -66,6 +67,7 @@ enum Action {
     Login,
     Language(String),
     Update,
+    CheckUpdate,
     PickFolder,
     AddFolder(String, String),
     AddZotero(Box<SourceConfig>),
@@ -88,12 +90,19 @@ struct FolderForm {
     name: String,
 }
 
+/// The collections, as the Web API gave them, once asked.
+type Loading = Arc<std::sync::Mutex<Option<Result<Vec<CollectionNode>, String>>>>;
+
 struct ZoteroForm {
     name: String,
     library: String,
     key: String,
     folder: String,
-    collections: String,
+    /// The chosen collections' keys; none is the whole library.
+    chosen: BTreeSet<String>,
+    tree: Option<Vec<CollectionNode>>,
+    loading: Option<Loading>,
+    load_error: String,
 }
 
 impl Default for ZoteroForm {
@@ -102,8 +111,141 @@ impl Default for ZoteroForm {
             name: "Zotero".into(),
             library: String::new(),
             key: String::new(),
-            folder: String::new(),
-            collections: String::new(),
+            // Zotero's own folder where it keeps it by default, if there.
+            folder: zotero::default_data_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default(),
+            chosen: BTreeSet::new(),
+            tree: None,
+            loading: None,
+            load_error: String::new(),
+        }
+    }
+}
+
+impl ZoteroForm {
+    /// Ask the Web API for the library's collections, on a thread; `wake` when they come.
+    fn load(&mut self, wake: egui::Context) {
+        let slot: Loading = Arc::default();
+        let (library, key, into) = (
+            self.library.trim().to_owned(),
+            self.key.trim().to_owned(),
+            slot.clone(),
+        );
+        std::thread::spawn(move || {
+            let got = zotero::list_collections(&library, &key)
+                .map(|c| zotero::collection_tree(&c))
+                .map_err(|e| e.to_string());
+            *into.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
+            wake.request_repaint();
+        });
+        self.loading = Some(slot);
+        self.load_error.clear();
+    }
+
+    /// The answer, if it has come.
+    fn poll(&mut self) {
+        let Some(slot) = &self.loading else { return };
+        let Some(got) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        self.loading = None;
+        match got {
+            Ok(tree) => {
+                // Keep only choices that are still collections of this library.
+                let mut keys = BTreeSet::new();
+                collect_keys(&tree, &mut keys);
+                self.chosen.retain(|k| keys.contains(k));
+                self.tree = Some(tree);
+            }
+            Err(e) => {
+                self.load_error = t("컬렉션을 불러오지 못했습니다: {error}", &[("error", &e)])
+            }
+        }
+    }
+}
+
+fn name_of<'a>(nodes: &'a [CollectionNode], key: &str) -> Option<&'a str> {
+    nodes.iter().find_map(|n| {
+        if n.key == key {
+            Some(n.name.as_str())
+        } else {
+            name_of(&n.children, key)
+        }
+    })
+}
+
+fn collect_keys(nodes: &[CollectionNode], into: &mut BTreeSet<String>) {
+    for n in nodes {
+        into.insert(n.key.clone());
+        collect_keys(&n.children, into);
+    }
+}
+
+/// The self-test's Zotero dialog: filled in, with collections as if loaded, one chosen.
+fn sample_zotero_form() -> ZoteroForm {
+    let node = |key: &str, name: &str, children: Vec<CollectionNode>| CollectionNode {
+        key: key.into(),
+        name: name.into(),
+        children,
+    };
+    ZoteroForm {
+        library: "6518039".into(),
+        key: "abcdefghijklmnopqrstuvwx".into(),
+        folder: r"C:\Users\someone\Zotero".into(),
+        chosen: ["TRIL".to_owned()].into(),
+        tree: Some(vec![
+            node("DIAT", "Diatoms", vec![]),
+            node(
+                "TRIL",
+                "Trilobites",
+                vec![
+                    node("CAMB", "Cambrian", vec![]),
+                    node("ORDO", "Ordovician", vec![]),
+                ],
+            ),
+            node("ZZZZ", "기타 문헌", vec![]),
+        ]),
+        ..ZoteroForm::default()
+    }
+}
+
+/// A collection with a box, and those below it (folded). A chosen one takes all below it
+/// along (as the sync does), so their boxes show ticked and cannot be changed.
+fn collection_rows(
+    ui: &mut egui::Ui,
+    nodes: &[CollectionNode],
+    chosen: &mut BTreeSet<String>,
+    taken: bool,
+) {
+    for n in nodes {
+        let mut on = taken || chosen.contains(&n.key);
+        let mut row = |ui: &mut egui::Ui| {
+            let changed = ui
+                .add_enabled(!taken, egui::Checkbox::new(&mut on, &n.name))
+                .changed();
+            if changed {
+                if on {
+                    // The ones below go with it; no need to keep them chosen too.
+                    let mut below = BTreeSet::new();
+                    collect_keys(&n.children, &mut below);
+                    chosen.retain(|k| !below.contains(k));
+                    chosen.insert(n.key.clone());
+                } else {
+                    chosen.remove(&n.key);
+                }
+            }
+        };
+        if n.children.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(ui.spacing().indent);
+                row(ui);
+            });
+        } else {
+            let id = ui.make_persistent_id(("collection", &n.key));
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+                .show_header(ui, |ui| row(ui))
+                .body(|ui| collection_rows(ui, &n.children, chosen, on));
         }
     }
 }
@@ -202,14 +344,33 @@ impl Gui {
                     ui.label(m.login.text());
                     ui.end_row();
                 });
-            if m.offer.is_some() {
+            // The installed copy asks the server for a new version by itself every 6 hours;
+            // [업데이트 확인] asks now.
+            if m.updates || m.offer.is_some() {
                 ui.horizontal(|ui| {
-                    ui.label(m.offer_line());
-                    if ui
-                        .add_enabled(!m.updating, egui::Button::new(tr("업데이트")))
-                        .clicked()
-                    {
-                        act.push(Action::Update);
+                    let mut check = ui.add_enabled(
+                        m.server.is_some() && !m.updating,
+                        egui::Button::new(tr("업데이트 확인")),
+                    );
+                    if let Some(why) = m.sync_blocked().filter(|_| m.server.is_none()) {
+                        check = check.on_disabled_hover_text(why);
+                    }
+                    if check.clicked() {
+                        act.push(Action::CheckUpdate);
+                    }
+                    if m.offer.is_some() {
+                        if ui
+                            .add_enabled(!m.updating, egui::Button::new(tr("업데이트")))
+                            .clicked()
+                        {
+                            act.push(Action::Update);
+                        }
+                        ui.label(m.offer_line());
+                    } else {
+                        if m.updating {
+                            ui.spinner();
+                        }
+                        ui.label(&m.update_note);
                     }
                 });
             }
@@ -408,55 +569,88 @@ impl Gui {
             }
         }
         if let Some(form) = &mut self.zotero {
-            let (mut ok, mut cancel) = (false, false);
+            form.poll();
+            let (mut ok, mut cancel, mut load) = (false, false, false);
             egui::Modal::new(egui::Id::unique("zotero")).show(ctx, |ui| {
                 ui.set_width(DIALOG_WIDTH);
                 ui.heading(tr("Zotero 추가"));
-                egui::Grid::new("zotero form")
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        ui.label(tr("이름"));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut form.name).desired_width(FIELD_WIDTH),
-                        );
-                        ui.end_row();
-                        ui.label(tr("라이브러리 ID"));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut form.library)
-                                .hint_text(tr("zotero.org/settings/keys 의 userID"))
-                                .desired_width(FIELD_WIDTH),
-                        );
-                        ui.end_row();
-                        ui.label(tr("API 키"));
-                        ui.add(
+                ui.label(tr("User ID와 API 키는 zotero.org/settings/keys 에 있습니다."));
+                ui.add_space(4.0);
+                let mut account_changed = false;
+                egui::Grid::new("zotero form").num_columns(2).show(ui, |ui| {
+                    ui.label(tr("이름"));
+                    ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(FIELD_WIDTH));
+                    ui.end_row();
+                    ui.label("User ID");
+                    account_changed |= ui
+                        .add(egui::TextEdit::singleline(&mut form.library).desired_width(FIELD_WIDTH))
+                        .changed();
+                    ui.end_row();
+                    ui.label(tr("API 키"));
+                    account_changed |= ui
+                        .add(
                             egui::TextEdit::singleline(&mut form.key)
                                 .password(true)
                                 .desired_width(FIELD_WIDTH),
-                        );
-                        ui.end_row();
-                        ui.label(tr("데이터 폴더"));
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut form.folder)
-                                    .hint_text(tr("선택: storage/ 가 있는 Zotero 데이터 폴더"))
-                                    .desired_width(FIELD_WIDTH - 36.0),
-                            );
-                            if cfg!(windows)
-                                && ui.button("…").clicked()
-                                && let Some(d) = pick_folder(&tr("Zotero 데이터 폴더"))
-                            {
-                                form.folder = d;
-                            }
-                        });
-                        ui.end_row();
-                        ui.label(tr("컬렉션"));
+                        )
+                        .changed();
+                    ui.end_row();
+                    ui.label(tr("데이터 폴더"));
+                    ui.horizontal(|ui| {
                         ui.add(
-                            egui::TextEdit::singleline(&mut form.collections)
-                                .hint_text(tr("선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)"))
-                                .desired_width(FIELD_WIDTH),
+                            egui::TextEdit::singleline(&mut form.folder)
+                                .hint_text(tr("선택: 비우면 서버에 없는 PDF만 Zotero 웹에서 받습니다"))
+                                .desired_width(FIELD_WIDTH - 36.0),
                         );
-                        ui.end_row();
+                        if cfg!(windows)
+                            && ui.button("…").clicked()
+                            && let Some(d) = pick_folder(&tr("Zotero 데이터 폴더"))
+                        {
+                            form.folder = d;
+                        }
                     });
+                    ui.end_row();
+                    ui.label(tr("컬렉션"));
+                    ui.horizontal(|ui| {
+                        let can = form.loading.is_none()
+                            && !form.library.trim().is_empty()
+                            && !form.key.trim().is_empty();
+                        load = ui.add_enabled(can, egui::Button::new(tr("컬렉션 불러오기"))).clicked();
+                        if form.loading.is_some() {
+                            ui.spinner();
+                            ui.label(tr("컬렉션을 불러오는 중…"));
+                        }
+                    });
+                    ui.end_row();
+                });
+                // Another account's collections are not this one's.
+                if account_changed {
+                    form.tree = None;
+                    form.chosen.clear();
+                    form.load_error.clear();
+                }
+                if !form.load_error.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, &form.load_error);
+                }
+                match &form.tree {
+                    Some(tree) if tree.is_empty() => {
+                        ui.label(tr("이 라이브러리에는 컬렉션이 없습니다."));
+                    }
+                    Some(tree) => {
+                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("zotero collections")
+                                .max_height(240.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| collection_rows(ui, tree, &mut form.chosen, false));
+                        });
+                        ui.label(tr(
+                            "고르지 않으면 라이브러리 전체를 보냅니다. 고른 컬렉션은 그 아래 컬렉션도 함께 갑니다.",
+                        ));
+                    }
+                    None => {}
+                }
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let ready = [&form.name, &form.library, &form.key]
                         .iter()
@@ -465,6 +659,9 @@ impl Gui {
                     cancel = ui.button(tr("취소")).clicked();
                 });
             });
+            if load {
+                form.load(ctx.clone());
+            }
             if ok {
                 let src = SourceConfig {
                     name: form.name.trim().to_owned(),
@@ -472,12 +669,19 @@ impl Gui {
                     library_id: form.library.trim().to_owned(),
                     api_key: form.key.trim().to_owned(),
                     zotero_dir: form.folder.trim().to_owned(),
-                    collections: form
-                        .collections
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|c| !c.is_empty())
-                        .map(str::to_owned)
+                    // Keys, not names: two collections may share a name, and a key outlives
+                    // a rename. The names are kept beside them for the table.
+                    collections: form.chosen.iter().cloned().collect(),
+                    collection_names: form
+                        .chosen
+                        .iter()
+                        .map(|k| {
+                            form.tree
+                                .as_deref()
+                                .and_then(|t| name_of(t, k))
+                                .unwrap_or(k)
+                                .to_owned()
+                        })
                         .collect(),
                     ..SourceConfig::default()
                 };
@@ -503,6 +707,7 @@ impl Gui {
                 }
                 Action::Language(code) => self.app.set_language(&code),
                 Action::Update => self.app.start_update(),
+                Action::CheckUpdate => self.app.check_update_by_hand(),
                 Action::PickFolder => {
                     let path = pick_folder(&tr("동기화할 폴더"));
                     if cfg!(windows) && path.is_none() {
@@ -764,6 +969,10 @@ fn main() -> ExitCode {
                 }
             }
             single::listen(held, show);
+            // The picture shows the update row too, which only an installed copy has.
+            if self_test {
+                app.model().updates = true;
+            }
             let (server_text, user_text) = {
                 let m = app.model();
                 (m.server_text.clone(), m.user_text.clone())
@@ -786,13 +995,7 @@ fn main() -> ExitCode {
                     path: r"C:\Users\someone\Documents\Papers\Trilobites of Korea".into(),
                     name: "Trilobites of Korea".into(),
                 }),
-                zotero: (self_test && dialog == "zotero").then(|| ZoteroForm {
-                    library: "6518039".into(),
-                    key: "abcdefghijklmnopqrstuvwx".into(),
-                    folder: r"C:\Users\someone\Zotero".into(),
-                    collections: "Trilobites, Diatoms".into(),
-                    ..ZoteroForm::default()
-                }),
+                zotero: (self_test && dialog == "zotero").then(sample_zotero_form),
                 warning: None,
                 quit,
             }))

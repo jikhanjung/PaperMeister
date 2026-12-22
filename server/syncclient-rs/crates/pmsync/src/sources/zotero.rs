@@ -577,6 +577,61 @@ fn stored_file(att: &Value, storage_dir: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
+/// A collection and those below it, for choosing (the window's Zotero dialog).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollectionNode {
+    pub key: String,
+    pub name: String,
+    pub children: Vec<CollectionNode>,
+}
+
+/// The library's collections as Zotero shows them: a tree, each level by name. A collection
+/// whose parent is not in the list goes at the top.
+pub fn collection_tree(collections: &[Value]) -> Vec<CollectionNode> {
+    let keys: HashSet<&str> = collections.iter().map(|c| s(c, "key")).collect();
+    let mut below: HashMap<&str, Vec<&Value>> = HashMap::new();
+    for c in collections {
+        let parent = s(c, "parentCollection");
+        let parent = if keys.contains(parent) { parent } else { "" };
+        below.entry(parent).or_default().push(c);
+    }
+    fn build(
+        parent: &str,
+        below: &HashMap<&str, Vec<&Value>>,
+        seen: &mut HashSet<String>,
+    ) -> Vec<CollectionNode> {
+        let mut out = Vec::new();
+        for c in below.get(parent).into_iter().flatten() {
+            let key = s(c, "key");
+            if !seen.insert(key.to_owned()) {
+                continue; // a loop in bad data ends here
+            }
+            let children = build(key, below, seen);
+            out.push(CollectionNode {
+                key: key.to_owned(),
+                name: s(c, "name").to_owned(),
+                children,
+            });
+        }
+        out.sort_by_key(|n| n.name.to_lowercase());
+        out
+    }
+    build("", &below, &mut HashSet::new())
+}
+
+/// The collections of a user library, straight from the Web API (no cache: the dialog asks
+/// before there is a source).
+pub fn list_collections(library_id: &str, api_key: &str) -> ZResult<Vec<Value>> {
+    WebApi::new(library_id, api_key).collections()
+}
+
+/// Zotero's own data folder where it puts it by default (`~/Zotero`, on Windows
+/// `%USERPROFILE%\Zotero`), if it is there with its `storage/`.
+pub fn default_data_dir() -> Option<PathBuf> {
+    let dir = dirs::home_dir()?.join("Zotero");
+    dir.join("storage").is_dir().then_some(dir)
+}
+
 /// Keys of the collections to send: the chosen ones (by key or name) and all below them;
 /// every collection when nothing is chosen. An unknown name is an error — a typo must not
 /// quietly sync nothing (and then remove everything).
@@ -826,6 +881,25 @@ pub fn scan_with(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_collections_make_a_tree_sorted_by_name() {
+        let cols = [
+            json!({"key": "C", "name": "cambrian", "parentCollection": "P"}),
+            json!({"key": "P", "name": "Palaeozoic", "parentCollection": false}),
+            json!({"key": "O", "name": "Ordovician", "parentCollection": "P"}),
+            json!({"key": "A", "name": "Algae", "parentCollection": false}),
+            json!({"key": "X", "name": "Lost", "parentCollection": "GONE"}),
+            json!({"key": "L1", "name": "loop", "parentCollection": "L2"}),
+            json!({"key": "L2", "name": "loop", "parentCollection": "L1"}),
+        ];
+        let tree = collection_tree(&cols);
+        let names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["Algae", "Lost", "Palaeozoic"]); // the orphan at the top; the loop nowhere
+        let below: Vec<&str> = tree[2].children.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(below, ["cambrian", "Ordovician"]);
+        assert!(tree[0].children.is_empty());
+    }
 
     #[test]
     fn years_as_python_finds_them() {

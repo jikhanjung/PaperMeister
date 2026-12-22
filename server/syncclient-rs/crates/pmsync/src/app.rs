@@ -52,8 +52,13 @@ pub fn describe(src: &SourceConfig) -> String {
         return src.path.clone();
     }
     let mut where_ = format!("library {}", src.library_id);
-    if !src.collections.is_empty() {
-        where_ += &format!(" · {}", src.collections.join(", "));
+    let shown = if src.collection_names.len() == src.collections.len() {
+        &src.collection_names
+    } else {
+        &src.collections
+    };
+    if !shown.is_empty() {
+        where_ += &format!(" · {}", shown.join(", "));
     }
     where_
 }
@@ -456,6 +461,10 @@ pub struct Model {
     /// The window is in the tray (an update then starts it there again).
     pub hidden: bool,
     pub autostart: bool,
+    /// This copy can update itself (the installed one): the window offers [업데이트 확인].
+    pub updates: bool,
+    /// What [업데이트 확인] found, when it was not a new version.
+    pub update_note: String,
 }
 
 impl Model {
@@ -641,6 +650,8 @@ impl App {
             asks: VecDeque::new(),
             hidden: background,
             autostart: autostart::available() && autostart::enabled(),
+            updates: hooks.updates,
+            update_note: String::new(),
         };
         let (tx, rx) = mpsc::channel();
         let app = App {
@@ -1156,6 +1167,15 @@ impl App {
     // ── its own update ──
     /// Ask the server for a newer version (on a thread of its own).
     pub fn check_update(&self) {
+        self.look_for_update(false);
+    }
+
+    /// [업데이트 확인]: the same question now, and the answer said even when it is "none".
+    pub fn check_update_by_hand(&self) {
+        self.look_for_update(true);
+    }
+
+    fn look_for_update(&self, by_hand: bool) {
         if !self.hooks.updates {
             return;
         }
@@ -1165,16 +1185,38 @@ impl App {
             }
             let s = m.server.clone()?;
             m.updating = true;
+            if by_hand {
+                m.update_note = tr("업데이트 확인 중…");
+            }
             Some(s)
         }) else {
             return;
         };
         let app = self.clone();
         std::thread::spawn(move || {
-            // No answer about updates is no trouble: ask again later.
-            let found = update::look(&server, crate::VERSION).ok().flatten();
+            let answer = update::look(&server, crate::VERSION);
             let tell = app.with(|m| {
                 m.updating = false;
+                // Unasked, no answer is no trouble: it asks again later.
+                let found = match answer {
+                    Ok(found) => found,
+                    Err(e) => {
+                        if by_hand {
+                            m.update_note =
+                                t("업데이트를 확인하지 못했습니다: {error}", &[("error", &e)]);
+                        }
+                        return None;
+                    }
+                };
+                if by_hand {
+                    m.update_note = match &found {
+                        Some(_) => String::new(),
+                        None => t(
+                            "최신 버전입니다 ({version}).",
+                            &[("version", &crate::VERSION)],
+                        ),
+                    };
+                }
                 let found = found?;
                 let new = m.offer.as_ref().is_none_or(|o| o.version != found.version);
                 let text = t(
@@ -1182,7 +1224,8 @@ impl App {
                     &[("version", &found.version)],
                 );
                 m.offer = Some(found);
-                new.then_some(text)
+                // Asked at the window: the answer is there, not in the tray.
+                (new && !by_hand).then_some(text)
             });
             if let Some(text) = tell {
                 (app.hooks.notify)(&text);

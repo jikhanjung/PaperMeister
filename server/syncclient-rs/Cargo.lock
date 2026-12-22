@@ -1932,7 +1932,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "pmsync"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "dirs",
  "flate2",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "pmsync-cli"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "dirs",
@@ -1960,7 +1960,7 @@ dependencies = [
 
 [[package]]
 name = "pmsync-gui"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "eframe",
  "pmsync",
