@@ -115,6 +115,9 @@ struct Gui {
     shot: Option<std::path::PathBuf>,
     shot_done: Arc<AtomicBool>,
     has_tray: bool,
+    /// Started in the tray (`--background` while watching): hide the window again at the
+    /// first pass — eframe shows it after its first frame whatever the builder said.
+    start_hidden: bool,
     told_of_tray: bool,
     server_text: String,
     user_text: String,
@@ -538,6 +541,10 @@ impl Gui {
 impl eframe::App for Gui {
     /// Every pass, and the only one while the window is hidden: showing it, closing it.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Applied after eframe's own first show (`post_rendering`), in the same frame.
+        if std::mem::take(&mut self.start_hidden) && !SHOW.load(Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         if SHOW.swap(false, Ordering::SeqCst) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -771,6 +778,7 @@ fn main() -> ExitCode {
                 shot_done: Arc::new(AtomicBool::new(false)),
                 has_tray: has_tray && cfg!(windows),
                 told_of_tray: false,
+                start_hidden: hidden,
                 server_text,
                 user_text,
                 selected: None,

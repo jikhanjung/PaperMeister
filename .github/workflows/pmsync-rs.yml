@@ -178,6 +178,59 @@ jobs:
             if (-not (Test-Path $env:PMSYNC_SCREENSHOT)) { echo "::error::no screenshot"; exit 1 }
           }
 
+      # The start with Windows: `--background` while watching stays in the tray (eframe shows
+      # a window after its first frame unless told again); a second start shows it.
+      - name: Start in the tray, then a second start shows the window
+        if: matrix.renderer == 'wgpu'
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          Add-Type @"
+          using System; using System.Text; using System.Runtime.InteropServices;
+          public static class Wnd {
+            delegate bool Proc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Proc f, IntPtr l);
+            [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            // Is the program's main window (title "PaperMeister Sync <version>", winit's class) visible?
+            public static string Main(int pid) {
+              string found = "none";
+              EnumWindows((h, l) => {
+                int p; GetWindowThreadProcessId(h, out p);
+                if (p != pid) return true;
+                var t = new StringBuilder(256); GetWindowText(h, t, 256);
+                var c = new StringBuilder(256); GetClassName(h, c, 256);
+                if (t.ToString().StartsWith("PaperMeister Sync ") && !c.ToString().Contains("Tray"))
+                  found = IsWindowVisible(h) ? "visible" : "hidden";
+                return true;
+              }, IntPtr.Zero);
+              return found;
+            }
+          }
+          "@
+          $cfg = "$env:RUNNER_TEMP\gui-tray"
+          New-Item -ItemType Directory -Force "$cfg\config", "$cfg\papers" | Out-Null
+          @{ server = "http://127.0.0.1:9/PaperMeister"; user_id = "alice"; language = "ko"; watch = $true;
+             sources = @(@{ name = "Papers"; kind = "directory"; path = "$cfg\papers" }) } |
+            ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$cfg\config\preferences.json"
+          $env:PMSYNC_CONFIG_DIR = "$cfg\config"
+          $env:PMSYNC_DATA_DIR = "$cfg\data"
+          $p = Start-Process "target\release\PaperMeisterSync.exe" -ArgumentList "--background" -PassThru
+          Start-Sleep 8
+          $state = [Wnd]::Main($p.Id)
+          echo "after --background: $state"
+          if ($state -ne "hidden") { Stop-Process -Id $p.Id -Force; echo "::error::--background while watching: the window is $state"; exit 1 }
+          $second = Start-Process "target\release\PaperMeisterSync.exe" -PassThru -Wait
+          echo "second start exit: $($second.ExitCode)"
+          Start-Sleep 3
+          $state = [Wnd]::Main($p.Id)
+          echo "after a second start: $state"
+          Stop-Process -Id $p.Id -Force
+          if ($second.ExitCode -ne 0) { echo "::error::the second start did not end with 0"; exit 1 }
+          if ($state -ne "visible") { echo "::error::a second start did not show the window ($state)"; exit 1 }
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
