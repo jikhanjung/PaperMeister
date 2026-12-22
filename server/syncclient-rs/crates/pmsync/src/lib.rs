@@ -5,15 +5,23 @@
 //! the same files on disk as the Python pmsync 0.5 (server/syncclient/pmsync), so the
 //! one can take over from the other (devlog 20261221_P01).
 
+pub mod app;
+pub mod autostart;
 pub mod client;
 pub mod config;
 pub mod fonts;
 pub mod hashcache;
+pub mod i18n;
 pub mod sent;
 pub mod snapshot;
 pub mod sources;
 pub mod sync;
+pub mod update;
 pub mod watch;
+
+/// Tests that change the process's settings folder or language take turns.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -40,29 +48,33 @@ pub(crate) fn logged(
     outcome
 }
 
-/// Now, local time, as `MM-DD HH:MM` (what `watch` prints before each line).
-pub fn local_stamp() -> String {
+/// (month, day, hour, minute, second) here, of now or of a moment (seconds since 1970).
+fn local_parts(at: Option<i64>) -> Option<(u32, u32, u32, u32, u32)> {
     #[cfg(unix)]
     {
         // SAFETY: localtime_r writes only into the tm it is given.
         unsafe {
-            let t = libc::time(std::ptr::null_mut());
+            let t: libc::time_t = match at {
+                Some(s) => s as libc::time_t,
+                None => libc::time(std::ptr::null_mut()),
+            };
             let mut tm: libc::tm = std::mem::zeroed();
             if libc::localtime_r(&t, &mut tm).is_null() {
-                return String::new();
+                return None;
             }
-            format!(
-                "{:02}-{:02} {:02}:{:02}",
-                tm.tm_mon + 1,
-                tm.tm_mday,
-                tm.tm_hour,
-                tm.tm_min
-            )
+            Some((
+                tm.tm_mon as u32 + 1,
+                tm.tm_mday as u32,
+                tm.tm_hour as u32,
+                tm.tm_min as u32,
+                tm.tm_sec as u32,
+            ))
         }
     }
     #[cfg(windows)]
     {
         #[repr(C)]
+        #[derive(Default)]
         struct SystemTime {
             year: u16,
             month: u16,
@@ -76,25 +88,63 @@ pub fn local_stamp() -> String {
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetLocalTime(t: *mut SystemTime);
+            fn FileTimeToSystemTime(ft: *const u64, st: *mut SystemTime) -> i32;
+            fn SystemTimeToTzSpecificLocalTime(
+                tz: *const std::ffi::c_void,
+                utc: *const SystemTime,
+                local: *mut SystemTime,
+            ) -> i32;
         }
-        let mut t = SystemTime {
-            year: 0,
-            month: 0,
-            day_of_week: 0,
-            day: 0,
-            hour: 0,
-            minute: 0,
-            second: 0,
-            ms: 0,
-        };
-        // SAFETY: GetLocalTime fills the struct it is given.
-        unsafe { GetLocalTime(&mut t) };
-        format!("{:02}-{:02} {:02}:{:02}", t.month, t.day, t.hour, t.minute)
+        let mut local = SystemTime::default();
+        // SAFETY: each call fills the struct it is given; FILETIME is one 64-bit count.
+        unsafe {
+            match at {
+                None => GetLocalTime(&mut local),
+                Some(s) => {
+                    let ft = (s + 11_644_473_600) as u64 * 10_000_000;
+                    let mut utc = SystemTime::default();
+                    if FileTimeToSystemTime(&ft, &mut utc) == 0
+                        || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) == 0
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some((
+            local.month as u32,
+            local.day as u32,
+            local.hour as u32,
+            local.minute as u32,
+            local.second as u32,
+        ))
     }
     #[cfg(not(any(unix, windows)))]
     {
-        String::new()
+        let _ = at;
+        None
     }
+}
+
+/// Now, local time, as `MM-DD HH:MM` (what `watch` and the window's log put before a line).
+pub fn local_stamp() -> String {
+    local_parts(None).map_or_else(String::new, |(mo, d, h, mi, _)| {
+        format!("{mo:02}-{d:02} {h:02}:{mi:02}")
+    })
+}
+
+/// A moment (seconds since 1970) as `MM-DD HH:MM` here.
+pub fn local_stamp_at(at: i64) -> String {
+    local_parts(Some(at)).map_or_else(String::new, |(mo, d, h, mi, _)| {
+        format!("{mo:02}-{d:02} {h:02}:{mi:02}")
+    })
+}
+
+/// Now, as `HH:MM:SS`.
+pub fn local_clock() -> String {
+    local_parts(None).map_or_else(String::new, |(_, _, h, mi, s)| {
+        format!("{h:02}:{mi:02}:{s:02}")
+    })
 }
 
 /// The version both programs report, from the workspace's `Cargo.toml`.

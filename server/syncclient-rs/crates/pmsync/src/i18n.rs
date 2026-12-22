@@ -1,0 +1,334 @@
+//! The window's two languages. Korean is the source text and English a table beside it,
+//! as in the Python pmsync 0.5 (`pmsync/i18n.py`, whose table this is, generated from it).
+//!
+//! ```text
+//! t("올림 {n}", &[("n", &3)])  →  "올림 3" or "Uploaded 3"
+//! ```
+//!
+//! The language is the user's choice (preferences `language`); until they choose, the OS
+//! decides: Korean for a Korean locale, English otherwise. The command line speaks English.
+
+use std::fmt::Display;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const LANGUAGES: [(&str, &str); 2] = [("ko", "한국어"), ("en", "English")];
+
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+/// Korean → English, every text the window shows.
+pub const EN: &[(&str, &str)] = &[
+    ("서버", "Server"),
+    ("사용자 ID", "User ID"),
+    ("확인", "Check"),
+    ("언어", "Language"),
+    (
+        "서버 주소와 ID를 넣어 주세요.",
+        "Enter the server address and your ID.",
+    ),
+    ("등록되지 않은 ID입니다.", "This ID is not registered."),
+    ("서버 오류: {error}", "Server error: {error}"),
+    (
+        "서버에 닿지 않습니다: {error}",
+        "Cannot reach the server: {error}",
+    ),
+    ("✓ {user} · 서버 {version}", "✓ {user} · server {version}"),
+    ("소스", "Sources"),
+    ("이름", "Name"),
+    ("종류", "Kind"),
+    ("위치", "Location"),
+    ("마지막 동기화", "Last sync"),
+    ("폴더", "Folder"),
+    ("폴더 추가", "Add folder"),
+    ("Zotero 추가", "Add Zotero"),
+    ("빼기", "Remove"),
+    (
+        "\"{name}\" 이름의 소스가 이미 있습니다.",
+        "A source named \"{name}\" already exists.",
+    ),
+    ("동기화할 폴더", "Folder to sync"),
+    ("서버에 보일 이름", "Name on the server"),
+    (
+        "\"{name}\" 소스를 이 목록에서 뺄까요?\n서버에 이미 올라간 것은 그대로 남습니다.",
+        "Remove the source \"{name}\" from this list?\nWhat is already on the server stays there.",
+    ),
+    (
+        "zotero.org/settings/keys 의 userID",
+        "the userID at zotero.org/settings/keys",
+    ),
+    (
+        "선택: storage/ 가 있는 Zotero 데이터 폴더",
+        "optional: the Zotero data folder (with storage/)",
+    ),
+    (
+        "선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)",
+        "optional: collection names or keys, comma-separated (empty = all)",
+    ),
+    ("라이브러리 ID", "Library ID"),
+    ("API 키", "API key"),
+    ("데이터 폴더", "Data folder"),
+    ("컬렉션", "Collections"),
+    ("Zotero 데이터 폴더", "Zotero data folder"),
+    ("지금 동기화", "Sync now"),
+    ("동기화 시작 {time}", "Sync started {time}"),
+    ("끝", "Done"),
+    ("끝 — 로그를 보세요", "Done — see the log"),
+    ("많이 지우는 동기화", "A sync that removes a lot"),
+    (
+        "\"{name}\" 동기화가 서버의 항목을 절반 넘게 지우려 해서 멈췄습니다.\n폴더가 안 붙어 있거나 컬렉션 설정이 바뀐 것은 아닌지 확인하세요.\n\n정말 지울까요?",
+        "The sync of \"{name}\" stopped: it would remove more than half of its items on the server.\nCheck that the folder is attached and the collection setting has not changed.\n\nRemove them anyway?",
+    ),
+    (
+        "  멈춤: 항목 {live}개 중 {removing}개를 지우는 동기화",
+        "  Stopped: this sync would remove {removing} of {live} items",
+    ),
+    ("  실패: {error}", "  Failed: {error}"),
+    (
+        "  예상하지 못한 오류: {error}",
+        "  Unexpected error: {error}",
+    ),
+    (
+        "  항목 {items} (+{added} ~{updated} -{removed}), 올림 {uploaded} ({mb} MB)",
+        "  Items {items} (+{added} ~{updated} -{removed}), uploaded {uploaded} ({mb} MB)",
+    ),
+    (", 실패 {n}", ", failed {n}"),
+    (", 여기에 없음 {n}", ", not here {n}"),
+    ("새 PDF 지켜보기", "Watch for new PDFs"),
+    (
+        "새 PDF가 들어오면 저절로 올립니다. 지우거나 바꾼 것은 [지금 동기화]를 눌러야 반영합니다.",
+        "New PDFs go up by themselves. What you delete or change waits for [Sync now].",
+    ),
+    ("Windows를 켤 때 자동으로 시작", "Start with Windows"),
+    ("올리기", "Upload"),
+    ("지켜보는 중", "Watching"),
+    (
+        "지켜보기가 올리는 중 — 끝나면 동기화합니다",
+        "The watcher is uploading — the sync starts after it",
+    ),
+    (
+        "지켜보려면 먼저 한 번 동기화해야 합니다: {names}\n지금 할까요?",
+        "Watching starts after one sync: {names}\nSync now?",
+    ),
+    (
+        "자동 시작을 바꾸지 못했습니다: {error}",
+        "Could not change the automatic start: {error}",
+    ),
+    (
+        "새 PDF {n}편을 보냈습니다 (올림 {uploaded}, {mb} MB)",
+        "sent {n} new PDFs (uploaded {uploaded}, {mb} MB)",
+    ),
+    (
+        "새 PDF {n}편이 한꺼번에 들어와 멈췄습니다. [올리기]를 누르면 올립니다.",
+        "{n} new PDFs at once: held. Press [Upload] to send them.",
+    ),
+    ("새 PDF {n}편이 기다립니다", "{n} new PDFs are waiting"),
+    ("새 PDF {n}편을 올렸습니다.", "Uploaded {n} new PDFs."),
+    (
+        "[지금 동기화]를 한 번 하면 그 뒤로 새 PDF를 지켜봅니다.",
+        "press [Sync now] once; new PDFs are watched for after that.",
+    ),
+    (
+        "닿지 않아 다시 시도합니다: {error}",
+        "cannot be reached, trying again: {error}",
+    ),
+    ("지켜보기 오류: {error}", "watching failed: {error}"),
+    (
+        "아직 다 받지 않은 것 같아 기다리는 파일 {n}개: {files}",
+        "{n} files not complete yet, waiting: {files}",
+    ),
+    ("없어짐", "Gone"),
+    ("옮김", "Moved"),
+    ("내용 바뀜", "Edited"),
+    ("변경", "Change"),
+    ("파일", "File"),
+    ("지금 위치", "Now at"),
+    (
+        "없어지거나 바뀐 파일이 {n}개 있습니다. [지금 동기화]를 누르면 서버에 반영합니다.",
+        "{n} files are gone or changed. Press [Sync now] to tell the server.",
+    ),
+    (
+        "서버에 아직 반영하지 않은 변경 {n}개 — [지금 동기화]를 누르면 반영합니다. 없어진 파일은 서버의 이 소스에서도 빠지고, 내용이 바뀐 파일은 새 문서로 처리합니다.",
+        "{n} changes the server has not been told of — [Sync now] sends them. A file that is gone leaves this source on the server too; an edited one is processed as a new document.",
+    ),
+    (
+        "계속 지켜봅니다. 끝내려면 이 아이콘의 메뉴에서 [끝내기]를 고르세요.",
+        "Still watching. To end it, choose [Quit] from this icon's menu.",
+    ),
+    ("열기", "Open"),
+    ("끝내기", "Quit"),
+    ("업데이트", "Update"),
+    (
+        "새 버전 {version}이 있습니다 (지금 {now}).",
+        "Version {version} is available (this is {now}).",
+    ),
+    (
+        "새 버전 {version}이 있습니다. 창에서 [업데이트]를 누르면 설치합니다.",
+        "Version {version} is available. Press [Update] in the window to install it.",
+    ),
+    ("새 버전을 받는 중 {n}%", "Downloading the new version {n}%"),
+    (
+        "업데이트를 받지 못했습니다: {error}",
+        "Could not download the update: {error}",
+    ),
+    (
+        "올리기가 끝나면 설치합니다",
+        "It is installed when the upload is done",
+    ),
+    (
+        "설치를 시작하지 못했습니다: {error}",
+        "Could not start the installer: {error}",
+    ),
+    ("  읽는 중: {where}", "  Reading: {where}"),
+    ("{name}: 읽는 중", "{name}: reading"),
+    ("  해시 계산 {n}개째: {file}", "  Hashing file {n}: {file}"),
+    (
+        "{name}: 해시 계산 {n} — {file} ({size})",
+        "{name}: hashing {n} — {file} ({size})",
+    ),
+    (
+        "  읽음: 항목 {items}, 파일 {files} (새로 해시 {hashed}, 캐시 {cached})",
+        "  Read: {items} items, {files} files ({hashed} hashed, {cached} cached)",
+    ),
+    (", 건너뜀 {n}", ", skipped {n}"),
+    ("{name}: 서버에 보내는 중", "{name}: sending to the server"),
+    (
+        "{name}: 서버에 보내는 중 {done} / {total}",
+        "{name}: sending to the server {done} / {total}",
+    ),
+    (
+        "  서버에 새 소스로 등록 (id {id})",
+        "  Registered on the server as a new source (id {id})",
+    ),
+    (
+        "  서버 반영: 컬렉션 +{c_added} ~{c_updated} -{c_removed}, 항목 +{i_added} ~{i_updated} -{i_removed} (그대로 {unchanged}), 파일 +{f_added} -{f_removed}, 이미 서버에 있어 연결 {linked}, 서버에 없는 파일 {missing}",
+        "  On the server: collections +{c_added} ~{c_updated} -{c_removed}, items +{i_added} ~{i_updated} -{i_removed} ({unchanged} unchanged), files +{f_added} -{f_removed}, {linked} linked to files already there, {missing} files the server lacks",
+    ),
+    ("  올릴 파일 없음", "  Nothing to upload"),
+    (
+        "  올리기 시작: {total}개, {size}",
+        "  Uploading {total} files, {size}",
+    ),
+    (
+        " (같은 파일이 여러 항목에 있어 한 번만: {n})",
+        " (the same file in several items goes once: {n})",
+    ),
+    (", 여기에 없어 못 올림 {n}", ", {n} not on this computer"),
+    (
+        "{name}: 올리는 중 0 / {total}",
+        "{name}: uploading 0 / {total}",
+    ),
+    (
+        "  Zotero에서 받는 중: {file}",
+        "  Fetching from Zotero: {file}",
+    ),
+    (
+        "{name}: 올림 {done} / {total} · {sent} · {rate} MB/s",
+        "{name}: uploaded {done} / {total} · {sent} · {rate} MB/s",
+    ),
+    (" · 남은 시간 약 {left}", " · about {left} left"),
+    (
+        "  [{done}/{total}] 실패: {file}: {error}",
+        "  [{done}/{total}] failed: {file}: {error}",
+    ),
+    ("  걸린 시간 {elapsed}", "  Took {elapsed}"),
+];
+
+pub fn set_language(code: &str) {
+    ENGLISH.store(code == "en", Ordering::Relaxed);
+}
+
+pub fn language() -> &'static str {
+    if ENGLISH.load(Ordering::Relaxed) {
+        "en"
+    } else {
+        "ko"
+    }
+}
+
+/// "ko" for a Korean OS locale, else "en".
+pub fn system_language() -> &'static str {
+    if locale_name().to_lowercase().starts_with("ko") {
+        "ko"
+    } else {
+        "en"
+    }
+}
+
+#[cfg(windows)]
+fn locale_name() -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
+    }
+    let mut buf = [0u16; 85];
+    // SAFETY: the buffer is LOCALE_NAME_MAX_LENGTH long, as the call expects.
+    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..(n.max(1) - 1) as usize])
+}
+
+#[cfg(not(windows))]
+fn locale_name() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
+}
+
+/// The text in the window's language, `{name}`s filled in.
+pub fn t(text: &str, args: &[(&str, &dyn Display)]) -> String {
+    let mut out = if ENGLISH.load(Ordering::Relaxed) {
+        EN.iter()
+            .find(|(ko, _)| *ko == text)
+            .map_or(text, |(_, en)| en)
+            .to_owned()
+    } else {
+        text.to_owned()
+    };
+    for (name, value) in args {
+        out = out.replace(&format!("{{{name}}}"), &value.to_string());
+    }
+    out
+}
+
+/// `t` with nothing to fill in.
+pub fn tr(text: &str) -> String {
+    t(text, &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn korean_is_the_text_and_english_the_table() {
+        let _lock = crate::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_language("ko");
+        assert_eq!(
+            t("올림 {done} / {total}", &[("done", &1), ("total", &2)]),
+            "올림 1 / 2"
+        );
+        set_language("en");
+        assert_eq!(
+            t("새 PDF {n}편을 올렸습니다.", &[("n", &3)]),
+            "Uploaded 3 new PDFs."
+        );
+        assert_eq!(tr("모르는 말"), "모르는 말");
+        set_language("ko");
+    }
+
+    #[test]
+    fn every_english_text_names_what_its_korean_does() {
+        for (ko, en) in EN {
+            let names = |s: &str| {
+                let mut v: Vec<String> = s
+                    .split('{')
+                    .skip(1)
+                    .filter_map(|p| p.split_once('}'))
+                    .map(|p| p.0.to_owned())
+                    .collect();
+                v.sort();
+                v
+            };
+            assert_eq!(names(ko), names(en), "{ko}");
+        }
+    }
+}

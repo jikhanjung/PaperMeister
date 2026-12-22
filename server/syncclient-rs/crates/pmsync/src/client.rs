@@ -123,6 +123,7 @@ impl Have {
     }
 }
 
+#[derive(Clone)]
 pub struct Server {
     /// `<server>/api/v1` — also what names the `sent` records.
     pub base: String,
@@ -293,6 +294,39 @@ impl Server {
     /// This program's own update (server 0.30+).
     pub fn sync_client(&self) -> Result<Value> {
         self.get("sync-client")
+    }
+
+    /// The installer of that version, streamed: `on_chunk` gets each piece and says whether
+    /// to go on (false: stop, it is longer than offered).
+    pub fn get_installer(
+        &self,
+        version: &str,
+        mut on_chunk: impl FnMut(&[u8]) -> std::io::Result<bool>,
+    ) -> Result<()> {
+        let (url, started) = (
+            self.url(&format!("sync-client/{version}/installer")),
+            Instant::now(),
+        );
+        let sent = self
+            .agent
+            .get(&url)
+            .header("X-PM-User", &self.user)
+            .config()
+            .timeout_global(Some(UPLOAD_TIMEOUT))
+            .build()
+            .call();
+        let mut resp = crate::logged("GET", &url, started, sent)?;
+        if resp.status().as_u16() >= 400 {
+            return Self::answer(resp).map(|_| ());
+        }
+        let mut reader = resp.body_mut().with_config().reader();
+        let mut buf = vec![0u8; 1 << 18];
+        loop {
+            let n = std::io::Read::read(&mut reader, &mut buf)?;
+            if n == 0 || !on_chunk(&buf[..n])? {
+                return Ok(());
+            }
+        }
     }
 }
 
