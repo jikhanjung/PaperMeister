@@ -637,6 +637,8 @@ fn every_korean_text_has_english() {
     ];
     let mut used = Vec::new();
     for src in sources {
+        // A Windows checkout has CRLF; rustc reads it as LF.
+        let src = &src.replace("\r\n", "\n");
         for call in ["t(", "tr("] {
             for (i, _) in src.match_indices(call) {
                 let before = src[..i].chars().last();
