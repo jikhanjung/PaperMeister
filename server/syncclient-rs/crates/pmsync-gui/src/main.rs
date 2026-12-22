@@ -77,6 +77,11 @@ enum Action {
     Answer(bool),
 }
 
+/// The dialogs' width, and their fields': a modal sizes itself to its content, and its
+/// fields to what is left — fixed, or they shrink to a few letters (kopridesktop, 12-22).
+const DIALOG_WIDTH: f32 = 600.0;
+const FIELD_WIDTH: f32 = 400.0;
+
 #[derive(Default)]
 struct FolderForm {
     path: String,
@@ -365,15 +370,20 @@ impl Gui {
         if let Some(form) = &mut self.folder {
             let (mut ok, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::unique("folder")).show(ctx, |ui| {
+                ui.set_width(DIALOG_WIDTH);
                 ui.heading(tr("폴더 추가"));
                 egui::Grid::new("folder form")
                     .num_columns(2)
                     .show(ui, |ui| {
                         ui.label(tr("동기화할 폴더"));
-                        ui.add(egui::TextEdit::singleline(&mut form.path).desired_width(320.0));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.path).desired_width(FIELD_WIDTH),
+                        );
                         ui.end_row();
                         ui.label(tr("서버에 보일 이름"));
-                        ui.text_edit_singleline(&mut form.name);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.name).desired_width(FIELD_WIDTH),
+                        );
                         ui.end_row();
                     });
                 ui.horizontal(|ui| {
@@ -395,28 +405,36 @@ impl Gui {
         if let Some(form) = &mut self.zotero {
             let (mut ok, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::unique("zotero")).show(ctx, |ui| {
+                ui.set_width(DIALOG_WIDTH);
                 ui.heading(tr("Zotero 추가"));
                 egui::Grid::new("zotero form")
                     .num_columns(2)
                     .show(ui, |ui| {
                         ui.label(tr("이름"));
-                        ui.text_edit_singleline(&mut form.name);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.name).desired_width(FIELD_WIDTH),
+                        );
                         ui.end_row();
                         ui.label(tr("라이브러리 ID"));
                         ui.add(
                             egui::TextEdit::singleline(&mut form.library)
-                                .hint_text(tr("zotero.org/settings/keys 의 userID")),
+                                .hint_text(tr("zotero.org/settings/keys 의 userID"))
+                                .desired_width(FIELD_WIDTH),
                         );
                         ui.end_row();
                         ui.label(tr("API 키"));
-                        ui.add(egui::TextEdit::singleline(&mut form.key).password(true));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut form.key)
+                                .password(true)
+                                .desired_width(FIELD_WIDTH),
+                        );
                         ui.end_row();
                         ui.label(tr("데이터 폴더"));
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut form.folder)
                                     .hint_text(tr("선택: storage/ 가 있는 Zotero 데이터 폴더"))
-                                    .desired_width(280.0),
+                                    .desired_width(FIELD_WIDTH - 36.0),
                             );
                             if cfg!(windows)
                                 && ui.button("…").clicked()
@@ -430,7 +448,7 @@ impl Gui {
                         ui.add(
                             egui::TextEdit::singleline(&mut form.collections)
                                 .hint_text(tr("선택: 컬렉션 이름이나 키, 쉼표로 (비우면 전체)"))
-                                .desired_width(320.0),
+                                .desired_width(FIELD_WIDTH),
                         );
                         ui.end_row();
                     });
@@ -658,6 +676,8 @@ fn main() -> ExitCode {
         println!("{}", pmsync::version_line());
         return ExitCode::SUCCESS;
     }
+    // The self-test can open a dialog first, for its screenshot: folder | zotero.
+    let dialog = std::env::var("PMSYNC_SELF_TEST_DIALOG").unwrap_or_default();
     let fonts = pmsync::fonts::ui_fonts();
     if fonts.text.is_empty() {
         return tell_and_stop(
@@ -752,8 +772,17 @@ fn main() -> ExitCode {
                 server_text,
                 user_text,
                 selected: None,
-                folder: None,
-                zotero: None,
+                folder: (self_test && dialog == "folder").then(|| FolderForm {
+                    path: r"C:\Users\someone\Documents\Papers\Trilobites of Korea".into(),
+                    name: "Trilobites of Korea".into(),
+                }),
+                zotero: (self_test && dialog == "zotero").then(|| ZoteroForm {
+                    library: "6518039".into(),
+                    key: "abcdefghijklmnopqrstuvwx".into(),
+                    folder: r"C:\Users\someone\Zotero".into(),
+                    collections: "Trilobites, Diatoms".into(),
+                    ..ZoteroForm::default()
+                }),
                 warning: None,
                 quit,
             }))

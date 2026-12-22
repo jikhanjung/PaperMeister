@@ -153,10 +153,14 @@ jobs:
         timeout-minutes: 2
         run: |
           # Settings of its own (two sources, watching on, no server to reach), and what it
-          # drew saved, in both languages — to see the window with this Windows' fonts.
+          # drew saved, in both languages and with each dialog open — to see the window with
+          # this Windows' fonts.
           New-Item -ItemType Directory -Force "shots" | Out-Null
-          foreach ($lang in "ko", "en") {
-            $cfg = "$env:RUNNER_TEMP\gui-$lang"
+          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero") {
+            $parts = $shot.Split("-")
+            $lang = $parts[0]
+            $dialog = if ($parts.Length -gt 1) { $parts[1] } else { "" }
+            $cfg = "$env:RUNNER_TEMP\gui-$shot"
             New-Item -ItemType Directory -Force "$cfg\config", "$cfg\papers" | Out-Null
             $prefs = @{ server = "http://127.0.0.1:9/PaperMeister"; user_id = "alice"; language = $lang; watch = $true;
               sources = @(@{ name = "Papers"; kind = "directory"; path = "$cfg\papers" },
@@ -164,10 +168,11 @@ jobs:
             $prefs | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$cfg\config\preferences.json"
             $env:PMSYNC_CONFIG_DIR = "$cfg\config"
             $env:PMSYNC_DATA_DIR = "$cfg\data"
-            $env:PMSYNC_SCREENSHOT = "$PWD\shots\window-${{ matrix.renderer }}-$lang.png"
+            $env:PMSYNC_SCREENSHOT = "$PWD\shots\window-${{ matrix.renderer }}-$shot.png"
+            $env:PMSYNC_SELF_TEST_DIALOG = $dialog
             # A windows-subsystem program has no console; its stderr still goes where it is sent.
             $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\gui-err.txt"
-            echo "window self-test ($lang) exit: $($p.ExitCode)"
+            echo "window self-test ($shot) exit: $($p.ExitCode)"
             Get-Content "$env:RUNNER_TEMP\gui-err.txt" -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { exit 1 }
             if (-not (Test-Path $env:PMSYNC_SCREENSHOT)) { echo "::error::no screenshot"; exit 1 }
