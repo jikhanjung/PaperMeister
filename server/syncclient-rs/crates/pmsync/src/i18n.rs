@@ -276,6 +276,11 @@ pub const EN: &[(&str, &str)] = &[
         "User ID와 API 키는 zotero.org/settings/keys 에 있습니다.",
         "The user ID and the API key are at zotero.org/settings/keys.",
     ),
+    ("찾아보기", "Browse"),
+    (
+        "이 폴더에는 storage 폴더가 없습니다 — Zotero 데이터 폴더가 맞는지 보세요.",
+        "This folder has no storage folder — check that it is Zotero's data folder.",
+    ),
 ];
 
 pub fn set_language(code: &str) {

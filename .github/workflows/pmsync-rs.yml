@@ -156,7 +156,7 @@ jobs:
           # drew saved, in both languages and with each dialog open — to see the window with
           # this Windows' fonts.
           New-Item -ItemType Directory -Force "shots" | Out-Null
-          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero") {
+          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero", "ko-browse") {
             $parts = $shot.Split("-")
             $lang = $parts[0]
             $dialog = if ($parts.Length -gt 1) { $parts[1] } else { "" }

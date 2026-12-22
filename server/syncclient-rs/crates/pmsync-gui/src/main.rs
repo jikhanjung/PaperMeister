@@ -103,18 +103,21 @@ struct ZoteroForm {
     tree: Option<Vec<CollectionNode>>,
     loading: Option<Loading>,
     load_error: String,
+    /// Zotero's data folder was where Zotero puts it: shown, not to be changed. Otherwise
+    /// [찾아보기] chooses one (the field itself is never typed in, on Windows).
+    found: bool,
 }
 
 impl Default for ZoteroForm {
     fn default() -> Self {
+        // Zotero's own folder where it keeps it by default, if there.
+        let found = zotero::default_data_dir();
         Self {
             name: "Zotero".into(),
             library: String::new(),
             key: String::new(),
-            // Zotero's own folder where it keeps it by default, if there.
-            folder: zotero::default_data_dir()
-                .map(|d| d.display().to_string())
-                .unwrap_or_default(),
+            found: found.is_some(),
+            folder: found.map(|d| d.display().to_string()).unwrap_or_default(),
             chosen: BTreeSet::new(),
             tree: None,
             loading: None,
@@ -193,6 +196,7 @@ fn sample_zotero_form() -> ZoteroForm {
         library: "6518039".into(),
         key: "abcdefghijklmnopqrstuvwx".into(),
         folder: r"C:\Users\someone\Zotero".into(),
+        found: true,
         chosen: ["TRIL".to_owned()].into(),
         tree: Some({
             // As many as a real library shows, so the picture shows how many fit.
@@ -626,13 +630,19 @@ impl Gui {
                     ui.end_row();
                     ui.label(tr("데이터 폴더"));
                     ui.horizontal(|ui| {
-                        ui.add(
+                        // Never typed in: found where Zotero keeps it, or chosen with
+                        // [찾아보기]. (No folder dialog off Windows: typed there.)
+                        let browse = !form.found && cfg!(windows);
+                        let typed = !form.found && !cfg!(windows);
+                        let width = if browse { FIELD_WIDTH - 90.0 } else { FIELD_WIDTH };
+                        ui.add_enabled(
+                            typed,
                             egui::TextEdit::singleline(&mut form.folder)
                                 .hint_text(tr("선택: 비우면 서버에 없는 PDF만 Zotero 웹에서 받습니다"))
-                                .desired_width(FIELD_WIDTH - 36.0),
+                                .desired_width(width),
                         );
-                        if cfg!(windows)
-                            && ui.button("…").clicked()
+                        if browse
+                            && ui.button(tr("찾아보기")).clicked()
                             && let Some(d) = pick_folder(&tr("Zotero 데이터 폴더"))
                         {
                             form.folder = d;
@@ -652,6 +662,17 @@ impl Gui {
                     });
                     ui.end_row();
                 });
+                let folder = form.folder.trim();
+                // One found where Zotero keeps it has storage/ (that is how it was found).
+                if !form.found
+                    && !folder.is_empty()
+                    && !std::path::Path::new(folder).join("storage").is_dir()
+                {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        tr("이 폴더에는 storage 폴더가 없습니다 — Zotero 데이터 폴더가 맞는지 보세요."),
+                    );
+                }
                 // Another account's collections are not this one's.
                 if account_changed {
                     form.tree = None;
@@ -921,7 +942,7 @@ fn main() -> ExitCode {
         println!("{}", pmsync::version_line());
         return ExitCode::SUCCESS;
     }
-    // The self-test can open a dialog first, for its screenshot: folder | zotero.
+    // The self-test can open a dialog first, for its screenshot: folder | zotero | browse.
     let dialog = std::env::var("PMSYNC_SELF_TEST_DIALOG").unwrap_or_default();
     let fonts = pmsync::fonts::ui_fonts();
     if fonts.text.is_empty() {
@@ -1026,7 +1047,17 @@ fn main() -> ExitCode {
                     path: r"C:\Users\someone\Documents\Papers\Trilobites of Korea".into(),
                     name: "Trilobites of Korea".into(),
                 }),
-                zotero: (self_test && dialog == "zotero").then(sample_zotero_form),
+                zotero: match dialog.as_str() {
+                    _ if !self_test => None,
+                    "zotero" => Some(sample_zotero_form()),
+                    // Zotero's folder not where Zotero keeps it: [찾아보기], nothing loaded yet.
+                    "browse" => Some(ZoteroForm {
+                        found: false,
+                        folder: String::new(),
+                        ..ZoteroForm::default()
+                    }),
+                    _ => None,
+                },
                 warning: None,
                 quit,
             }))
