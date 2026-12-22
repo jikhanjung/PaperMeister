@@ -2,8 +2,8 @@
 //!
 //! egui's own fonts (about 1 MB in the program) have no Hangul, so the window would need
 //! an OS font for Korean anyway; it takes all its fonts from there instead. On Windows:
-//! Malgun Gothic (Hangul and Latin, on every Windows since Vista), Consolas for fixed
-//! width, Segoe UI Symbol for the marks egui draws (✔, ⏷, …). With no text font at all the
+//! Segoe UI, with Malgun Gothic (on every Windows since Vista) for Hangul, Consolas for
+//! fixed width, Segoe UI Symbol for the marks egui draws (✔, ⏷, …). With no text font at all the
 //! window cannot show anything; the program says so in a message box (Windows) and stops.
 
 use std::path::PathBuf;
@@ -49,11 +49,10 @@ fn candidates() -> Candidates {
             .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
             .join("Fonts");
         (
-            paths(
-                dir.clone(),
-                &["malgun.ttf", "segoeui.ttf", "arial.ttf", "tahoma.ttf"],
-            ),
-            paths(dir.clone(), &["gulim.ttc", "batang.ttc"]),
+            paths(dir.clone(), &["segoeui.ttf", "arial.ttf", "tahoma.ttf"]),
+            // Hangul after Latin, as Windows itself does: Malgun Gothic draws `\` as `₩`,
+            // which turns every path into `D:₩a₩...`.
+            paths(dir.clone(), &["malgun.ttf", "gulim.ttc", "batang.ttc"]),
             paths(dir.clone(), &["consola.ttf", "cour.ttf"]),
             paths(dir, &["seguisym.ttf"]),
         )
@@ -103,24 +102,10 @@ pub fn ui_fonts() -> UiFonts {
         symbols: first(&symbols),
         ..UiFonts::default()
     };
-    let Some(main) = text
-        .iter()
-        .position(|p| p.is_file())
-        .and_then(|i| read(&text[i]).map(|f| (i, f)))
-    else {
-        if let Some(k) = first(&korean) {
-            out.text.push(k);
-        }
-        return out;
-    };
-    let (i, font) = main;
-    out.text.push(font);
-    // The first text candidate is the Korean one; if another took its place, add a Korean fallback.
-    if i != 0
-        && let Some(k) = first(&korean)
-    {
-        out.text.push(k);
-    }
+    // The text font, then a Korean one for the glyphs it lacks (egui takes each glyph from
+    // the first font that has it).
+    out.text.extend(first(&text));
+    out.text.extend(first(&korean));
     out
 }
 
