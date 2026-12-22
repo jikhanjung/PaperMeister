@@ -22,7 +22,8 @@ wgpu = ["eframe/wgpu_no_default_features", "dep:wgpu"]
 [dependencies]
 pmsync = { path = "../pmsync" }
 # No accesskit, no system_fonts provider, no default_fonts: every font is the OS's (pmsync::fonts).
-eframe = { version = "0.38", default-features = false }
+# `clipboard` is the OS clipboard: without it Ctrl+C/V work only inside the window (0.6.0).
+eframe = { version = "0.38", default-features = false, features = ["clipboard"] }
 # Only the Direct3D 12 backend (eframe's own default brings Vulkan, GL, Metal and WebGPU too).
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"], optional = true }
 

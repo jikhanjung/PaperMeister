@@ -156,7 +156,7 @@ jobs:
           # drew saved, in both languages and with each dialog open — to see the window with
           # this Windows' fonts.
           New-Item -ItemType Directory -Force "shots" | Out-Null
-          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero", "ko-browse") {
+          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero", "ko-browse", "ko-paste") {
             $parts = $shot.Split("-")
             $lang = $parts[0]
             $dialog = if ($parts.Length -gt 1) { $parts[1] } else { "" }
@@ -170,6 +170,12 @@ jobs:
             $env:PMSYNC_DATA_DIR = "$cfg\data"
             $env:PMSYNC_SCREENSHOT = "$PWD\shots\window-${{ matrix.renderer }}-$shot.png"
             $env:PMSYNC_SELF_TEST_DIALOG = $dialog
+            # "paste": this text goes from the OS clipboard into two fields, or it ends with 3.
+            # (0.6.0 went out without the OS clipboard, and Ctrl+V did nothing.)
+            if ($dialog -eq "paste") {
+              $env:PMSYNC_SELF_TEST_PASTE = "PASTE-6518039"
+              Set-Clipboard -Value $env:PMSYNC_SELF_TEST_PASTE
+            }
             # A windows-subsystem program has no console; its stderr still goes where it is sent.
             $p = Start-Process -FilePath "target\release\PaperMeisterSync.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\gui-err.txt"
             echo "window self-test ($shot) exit: $($p.ExitCode)"

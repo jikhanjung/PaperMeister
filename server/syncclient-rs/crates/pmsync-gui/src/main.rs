@@ -83,6 +83,9 @@ enum Action {
 /// fields to what is left — fixed, or they shrink to a few letters (kopridesktop, 12-22).
 const DIALOG_WIDTH: f32 = 600.0;
 const FIELD_WIDTH: f32 = 400.0;
+/// The Zotero dialog's two fields, for the self-test to put the cursor in.
+const ZOTERO_ID: &str = "zotero user id";
+const ZOTERO_KEY: &str = "zotero api key";
 
 #[derive(Default)]
 struct FolderForm {
@@ -286,6 +289,9 @@ fn collection_rows(
 struct Gui {
     app: App,
     self_test: bool,
+    /// The self-test's `paste`: this text is on the OS clipboard, and must arrive in the
+    /// Zotero dialog's user ID and API key.
+    paste: Option<String>,
     frames: u32,
     shot: Option<std::path::PathBuf>,
     shot_done: Arc<AtomicBool>,
@@ -616,13 +622,18 @@ impl Gui {
                     ui.end_row();
                     ui.label("User ID");
                     account_changed |= ui
-                        .add(egui::TextEdit::singleline(&mut form.library).desired_width(FIELD_WIDTH))
+                        .add(
+                            egui::TextEdit::singleline(&mut form.library)
+                                .id(egui::Id::unique(ZOTERO_ID))
+                                .desired_width(FIELD_WIDTH),
+                        )
                         .changed();
                     ui.end_row();
                     ui.label(tr("API 키"));
                     account_changed |= ui
                         .add(
                             egui::TextEdit::singleline(&mut form.key)
+                                .id(egui::Id::unique(ZOTERO_KEY))
                                 .password(true)
                                 .desired_width(FIELD_WIDTH),
                         )
@@ -846,6 +857,15 @@ impl eframe::App for Gui {
         if self.self_test {
             self.frames += 1;
             let ctx = ui.ctx().clone();
+            if self.paste.is_some() {
+                // As Ctrl+V does, from the OS clipboard, into one field and then the other.
+                match self.frames {
+                    8 => ctx.memory_mut(|m| m.request_focus(egui::Id::unique(ZOTERO_ID))),
+                    18 => ctx.memory_mut(|m| m.request_focus(egui::Id::unique(ZOTERO_KEY))),
+                    12 | 22 => ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+                    _ => {}
+                }
+            }
             match &self.shot {
                 // A few passes first, so the fonts are laid out and the login answered.
                 Some(path) if self.frames == 30 => {
@@ -869,7 +889,18 @@ impl eframe::App for Gui {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                     ctx.request_repaint();
                 }
-                _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                _ => {
+                    if let (Some(text), Some(form)) = (&self.paste, &self.zotero)
+                        && (form.library != *text || form.key != *text)
+                    {
+                        eprintln!(
+                            "PaperMeisterSync: paste: wanted {text:?}, got {:?} and {:?}",
+                            form.library, form.key
+                        );
+                        std::process::exit(3);
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
     }
@@ -941,7 +972,8 @@ fn main() -> ExitCode {
         println!("{}", pmsync::version_line());
         return ExitCode::SUCCESS;
     }
-    // The self-test can open a dialog first, for its screenshot: folder | zotero | browse.
+    // The self-test can open a dialog first, for its screenshot: folder | zotero | browse |
+    // paste (needs PMSYNC_SELF_TEST_PASTE, the text the OS clipboard holds, and a screenshot).
     let dialog = std::env::var("PMSYNC_SELF_TEST_DIALOG").unwrap_or_default();
     let fonts = pmsync::fonts::ui_fonts();
     if fonts.text.is_empty() {
@@ -1031,6 +1063,9 @@ fn main() -> ExitCode {
             Ok(Box::new(Gui {
                 app,
                 self_test,
+                paste: std::env::var("PMSYNC_SELF_TEST_PASTE")
+                    .ok()
+                    .filter(|_| self_test && dialog == "paste"),
                 frames: 0,
                 shot: std::env::var_os("PMSYNC_SCREENSHOT")
                     .filter(|_| self_test)
@@ -1050,7 +1085,7 @@ fn main() -> ExitCode {
                     _ if !self_test => None,
                     "zotero" => Some(sample_zotero_form()),
                     // Zotero's folder not where Zotero keeps it: [찾아보기], nothing loaded yet.
-                    "browse" => Some(ZoteroForm {
+                    "browse" | "paste" => Some(ZoteroForm {
                         found: false,
                         folder: String::new(),
                         ..ZoteroForm::default()
