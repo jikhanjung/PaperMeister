@@ -270,7 +270,7 @@ pub const EN: &[(&str, &str)] = &[
     ),
     (
         "선택: 비우면 서버에 없는 PDF만 Zotero 웹에서 받습니다",
-        "Optional: when empty, only the PDFs the server lacks are downloaded from Zotero",
+        "Optional: if empty, PDFs the server lacks come from Zotero's web",
     ),
     (
         "User ID와 API 키는 zotero.org/settings/keys 에 있습니다.",

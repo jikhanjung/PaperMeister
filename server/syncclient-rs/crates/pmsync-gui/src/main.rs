@@ -634,12 +634,11 @@ impl Gui {
                         // [찾아보기]. (No folder dialog off Windows: typed there.)
                         let browse = !form.found && cfg!(windows);
                         let typed = !form.found && !cfg!(windows);
-                        let width = if browse { FIELD_WIDTH - 90.0 } else { FIELD_WIDTH };
                         ui.add_enabled(
                             typed,
                             egui::TextEdit::singleline(&mut form.folder)
                                 .hint_text(tr("선택: 비우면 서버에 없는 PDF만 Zotero 웹에서 받습니다"))
-                                .desired_width(width),
+                                .desired_width(FIELD_WIDTH),
                         );
                         if browse
                             && ui.button(tr("찾아보기")).clicked()
