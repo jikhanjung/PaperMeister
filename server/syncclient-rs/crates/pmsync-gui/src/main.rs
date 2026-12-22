@@ -194,18 +194,47 @@ fn sample_zotero_form() -> ZoteroForm {
         key: "abcdefghijklmnopqrstuvwx".into(),
         folder: r"C:\Users\someone\Zotero".into(),
         chosen: ["TRIL".to_owned()].into(),
-        tree: Some(vec![
-            node("DIAT", "Diatoms", vec![]),
-            node(
-                "TRIL",
-                "Trilobites",
-                vec![
-                    node("CAMB", "Cambrian", vec![]),
-                    node("ORDO", "Ordovician", vec![]),
-                ],
-            ),
-            node("ZZZZ", "기타 문헌", vec![]),
-        ]),
+        tree: Some({
+            // As many as a real library shows, so the picture shows how many fit.
+            let mut top = vec![
+                node("DIAT", "Diatoms", vec![]),
+                node(
+                    "TRIL",
+                    "Trilobites",
+                    vec![
+                        node("CAMB", "Cambrian", vec![]),
+                        node("ORDO", "Ordovician", vec![]),
+                    ],
+                ),
+                node("ZZZZ", "기타 문헌", vec![]),
+            ];
+            for (i, name) in [
+                "Ammonoids",
+                "Brachiopods",
+                "Bryozoans",
+                "Conodonts",
+                "Corals",
+                "Crinoids",
+                "Echinoids",
+                "Foraminifera",
+                "Graptolites",
+                "Ichnofossils",
+                "Ostracods",
+                "Palynology",
+                "Radiolaria",
+                "Sponges",
+                "Stratigraphy",
+                "Vertebrates",
+                "고생물학 일반",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                top.push(node(&format!("K{i:03}"), name, vec![]));
+            }
+            top.sort_by_key(|n| n.name.to_lowercase());
+            top
+        }),
         ..ZoteroForm::default()
     }
 }
@@ -640,7 +669,9 @@ impl Gui {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             egui::ScrollArea::vertical()
                                 .id_salt("zotero collections")
-                                .max_height(240.0)
+                                // All the height the dialog's other rows leave (a large
+                                // library has hundreds), never under 240.
+                                .max_height((ui.ctx().content_rect().height() - 330.0).max(240.0))
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| collection_rows(ui, tree, &mut form.chosen, false));
                         });
@@ -915,7 +946,7 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(format!("PaperMeister Sync {}", pmsync::VERSION))
-            .with_inner_size([760.0, 560.0])
+            .with_inner_size([780.0, 680.0])
             .with_visible(!hidden)
             .with_icon(egui::IconData {
                 rgba: icon::rgba(size),
