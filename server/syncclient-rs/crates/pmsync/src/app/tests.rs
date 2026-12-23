@@ -910,3 +910,38 @@ fn the_log_is_kept_in_a_file() {
     let text = std::fs::read_to_string(env.dir.path().join("pmsync.log")).unwrap();
     assert!(text.ends_with(" 한 줄\n"), "{text}");
 }
+
+/// As kopridesktop's log showed it (12-23): cut at 20 without a word, in English, timed twice.
+#[test]
+fn the_log_names_what_it_leaves_out() {
+    let env = env();
+    let (app, _) = app_with(false, vec![], None, |name, _| {
+        let mut r = report(name);
+        r.problems = (0..70)
+            .map(|n| Problem {
+                item: format!("I{n}"),
+                key: format!("K{n}"),
+                name: format!("paper {n}.pdf"),
+                kind: "html".into(),
+                why: String::new(),
+                mark: String::new(),
+            })
+            .collect();
+        r.not_pdf = r.problems.iter().map(|p| p.name.clone()).collect();
+        Ok(r)
+    });
+    app.keep_log(env.dir.path());
+    logged_in(&app, &env);
+    app.start_sync(None, HashSet::new());
+    until(&app, "synced", |m| m.status == "끝");
+    let shown = log(&app);
+    assert_eq!(shown.matches("paper ").count(), 20);
+    assert!(shown.contains("paper 0.pdf: PDF가 아니라 웹 페이지(HTML)입니다."));
+    assert!(shown.contains("외 50개. 전체는 [목록 보기]에"));
+    let file = std::fs::read_to_string(env.dir.path().join("pmsync.log")).unwrap();
+    assert_eq!(file.matches("paper ").count(), 70);
+
+    app.say("12-23 11:39 Papers: x");
+    let file = std::fs::read_to_string(env.dir.path().join("pmsync.log")).unwrap();
+    assert_eq!(file.lines().last(), Some("12-23 11:39 Papers: x"));
+}

@@ -440,6 +440,10 @@ pub const EN: &[(&str, &str)] = &[
         "파일을 고치면 지켜보는 동안에는 저절로, 아니면 다음 동기화 때 보냅니다. PDF가 아닌 파일은 바뀔 때까지 다시 보내지 않습니다.",
         "Once a file is fixed it is sent again by itself while watching, or at the next sync. Files that are not PDFs are left alone until they change.",
     ),
+    (
+        "    외 {n}개. 전체는 [목록 보기]에 있습니다.",
+        "    … and {n} more. [Show list] has them all.",
+    ),
 ];
 
 pub fn set_language(code: &str) {

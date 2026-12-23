@@ -608,12 +608,16 @@ pub struct Model {
 impl Model {
     pub fn say(&mut self, line: impl Into<String>) {
         let line = line.into();
-        if let Some(path) = &self.log_file {
-            write_log(path, &line);
-        }
+        self.to_file(&line);
         self.log.push(line);
         if self.log.len() > LOG_MOST {
             self.log.drain(..LOG_MOST / 10);
+        }
+    }
+
+    fn to_file(&self, line: &str) {
+        if let Some(path) = &self.log_file {
+            write_log(path, line);
         }
     }
 
@@ -852,6 +856,9 @@ impl Model {
     }
 }
 
+/// How many files that are no PDF the window's log names.
+const NAMED: usize = 20;
+
 /// A line at the end of the log file, with its time. Two files of at most 1 MB are kept.
 fn write_log(path: &Path, line: &str) {
     if std::fs::metadata(path).is_ok_and(|m| m.len() > 1_000_000) {
@@ -862,7 +869,12 @@ fn write_log(path: &Path, line: &str) {
         .append(true)
         .open(path);
     if let Ok(mut f) = file {
-        let _ = writeln!(f, "{} {line}", crate::local_stamp());
+        // (The watcher's lines have their time already.)
+        let _ = if stamp_len(line) > 0 {
+            writeln!(f, "{line}")
+        } else {
+            writeln!(f, "{} {line}", crate::local_stamp())
+        };
     }
 }
 
@@ -1377,9 +1389,24 @@ impl App {
                 }
                 self.with(|m| {
                     m.say(line);
-                    // (All of them are in the window's list.)
-                    for f in r.not_pdf.iter().take(20) {
-                        m.say(format!("    {f}"));
+                    // The window's log names the first; its list, and the log file, all.
+                    let bad: Vec<String> = (r.problems.iter())
+                        .filter(|p| p.stays())
+                        .map(|p| format!("    {}: {}", p.name, problem_text(p)))
+                        .collect();
+                    for (i, line) in bad.iter().enumerate() {
+                        if i < NAMED {
+                            m.say(line.clone());
+                        } else {
+                            m.to_file(line);
+                        }
+                    }
+                    if bad.len() > NAMED {
+                        let more = t(
+                            "    외 {n}개. 전체는 [목록 보기]에 있습니다.",
+                            &[("n", &(bad.len() - NAMED))],
+                        );
+                        m.log.push(more);
                     }
                     for f in r.failed.iter().chain(&r.skipped) {
                         m.say(format!("    {f}"));
