@@ -158,7 +158,7 @@ jobs:
           New-Item -ItemType Directory -Force "shots" | Out-Null
           # language-dialog-state-theme-size; what is left out is the usual.
           foreach ($shot in "ko", "en", "ko-folder", "en-folder-latest-dark", "ko-zotero", "en-zotero-latest-dark", "ko-browse", "ko-paste",
-                            "ko--setup", "en--setup", "ko--empty", "ko--latest", "en--latest-dark", "ko--sync", "en--sync-dark",
+                            "ko--setup", "en--setup", "ko--empty", "ko--latest", "en--latest-dark", "ko--sync", "ko--hash", "en--sync-dark",
                             "ko--waiting", "en--waiting", "ko--trouble", "ko--away-dark", "ko--log", "ko--waiting-dark-520x480", "en-zotero-latest--520x480") {
             $parts = $shot.Split("-")
             $lang = $parts[0]

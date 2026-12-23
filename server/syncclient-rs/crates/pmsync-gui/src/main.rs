@@ -368,7 +368,7 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
     let white = egui::Color32::WHITE;
     let behind = ui.painter().add(egui::Shape::Noop);
     let inside = egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(24, 22))
+        .inner_margin(egui::Margin::symmetric(24, 18))
         .show(ui, |ui| {
             // The button first: what is left is the words'.
             let retry = matches!(
@@ -386,7 +386,7 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
             let button = egui::vec2(label.size().x + 36.0, 40.0);
             let (icon, gap) = (30.0, 16.0);
             let wide = ui.available_width() - icon - gap - button.x - gap;
-            let head = theme::lines(ui, &o.head, theme::strong(22.0), white, wide, 2);
+            let head = theme::one_line(ui, &o.head, theme::strong(22.0), white, wide);
             let detail = theme::lines(
                 ui,
                 &o.detail,
@@ -395,16 +395,19 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
                 wide,
                 2,
             );
-            let said = head.size().y
-                + if o.detail.is_empty() {
-                    0.0
-                } else {
-                    4.0 + detail.size().y
-                };
-            let (rect, r) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), said.max(56.0)),
-                egui::Sense::hover(),
-            );
+            // Always room for one line and two under it, and the words always from the same
+            // place: the second line comes and goes with a file's name, and the window must not
+            // jump with it. More than two lines are cut; the mouse on it shows them all.
+            let room = |text: &str, font| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font, white)
+                    .size()
+                    .y
+            };
+            let first = room("가A", theme::strong(22.0));
+            let said = first + 4.0 + room("가A\n가A", egui::FontId::proportional(14.0));
+            let (rect, r) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), said), egui::Sense::hover());
             r.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::Label,
@@ -412,15 +415,12 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
                     format!("{}. {}", o.head, o.detail),
                 )
             });
-            if detail.elided {
-                r.on_hover_text(&o.detail);
+            if head.elided || detail.elided {
+                r.on_hover_text(format!("{}\n{}", o.head, o.detail));
             }
-            let top = rect.center().y - said / 2.0;
+            let top = rect.top();
             let mark = egui::Rect::from_min_size(
-                egui::pos2(
-                    rect.left(),
-                    top + (head.rows.first().map_or(30.0, |r| r.height()) - icon) / 2.0,
-                ),
+                egui::pos2(rect.left(), top + (first - icon) / 2.0),
                 egui::Vec2::splat(icon),
             );
             match o.tone {
@@ -440,7 +440,7 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
                 Tone::Trouble => theme::sign(ui.painter(), mark, Sign::Alert, white),
             }
             let x = rect.left() + icon + gap;
-            let below = top + head.size().y + 4.0;
+            let below = top + first + 4.0;
             ui.painter().galley(egui::pos2(x, top), head, white);
             ui.painter().galley(egui::pos2(x, below), detail, white);
             let place = egui::Rect::from_min_size(
@@ -854,6 +854,13 @@ fn pose(m: &mut Model, state: &str) {
             m.syncing = true;
             m.progress = Some((3, 8));
             m.status = "Zotero: 올림 3 / 8 · 24.1 MB · 6.2 MB/s · 남은 시간 약 0:07".into();
+        }
+        // A name too long for the two lines there are.
+        "hash" => {
+            m.syncing = true;
+            let name =
+                "Hustedt 1930 Die Kieselalgen Deutschlands Österreichs und der Schweiz ".repeat(4);
+            m.status = format!("Zotero: 해시 계산 412 — {name}.pdf (48.2 MB)");
         }
         "waiting" => {
             let c = |kind, name: &str, to: &str| pmsync::watch::Change {
