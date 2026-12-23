@@ -378,7 +378,7 @@ pub const EN: &[(&str, &str)] = &[
         "While watching, it starts in the tray without opening the window.",
     ),
     (
-        "{user}(으)로 연결됨. {server} (서버 {version})",
+        "{user} 계정으로 연결됨. {server} (서버 {version})",
         "Connected as {user}. {server} (server {version})",
     ),
     ("아직 보내지 않음", "Not sent yet"),

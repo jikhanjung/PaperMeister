@@ -447,32 +447,37 @@ fn state_field(ui: &mut egui::Ui, m: &Model, act: &mut Vec<Action>) {
                 egui::pos2(rect.right() - button.x, rect.center().y - button.y / 2.0),
                 button,
             );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
-                let text = egui::RichText::new(words)
-                    .font(theme::strong(15.0))
-                    .color(color);
-                let b = egui::Button::new(text)
-                    .fill(white)
-                    .stroke(egui::Stroke::NONE)
-                    .corner_radius(8)
-                    .min_size(button);
-                let mut b = ui.add_enabled(retry || m.can_sync(), b);
-                if b.has_focus() {
-                    let ring = egui::Stroke::new(2.0, white);
-                    ui.painter().rect_stroke(
-                        b.rect.expand(4.0),
-                        11.0,
-                        ring,
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                if let Some(why) = m.sync_blocked() {
-                    b = b.on_disabled_hover_text(why);
-                }
-                if b.clicked() {
-                    act.push(if retry { Action::Login } else { Action::Sync });
-                }
-            });
+            // Centred: a button wider than its words puts them where the layout does.
+            let layout = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(place).layout(layout),
+                |ui| {
+                    let text = egui::RichText::new(words)
+                        .font(theme::strong(15.0))
+                        .color(color);
+                    let b = egui::Button::new(text)
+                        .fill(white)
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(8)
+                        .min_size(button);
+                    let mut b = ui.add_enabled(retry || m.can_sync(), b);
+                    if b.has_focus() {
+                        let ring = egui::Stroke::new(2.0, white);
+                        ui.painter().rect_stroke(
+                            b.rect.expand(4.0),
+                            11.0,
+                            ring,
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(why) = m.sync_blocked() {
+                        b = b.on_disabled_hover_text(why);
+                    }
+                    if b.clicked() {
+                        act.push(if retry { Action::Login } else { Action::Sync });
+                    }
+                },
+            );
         });
     let all = inside.response.rect;
     let mut shapes = vec![egui::Shape::rect_filled(all, 0.0, color)];
@@ -1046,7 +1051,7 @@ impl Gui {
         if known && !self.editing {
             let what = match &m.login {
                 app::Login::Ok { user, version } => t(
-                    "{user}(으)로 연결됨. {server} (서버 {version})",
+                    "{user} 계정으로 연결됨. {server} (서버 {version})",
                     &[
                         ("user", user),
                         ("server", &m.prefs.server),
