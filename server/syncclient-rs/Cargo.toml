@@ -8,7 +8,7 @@ members = ["crates/pmsync", "crates/pmsync-cli", "crates/pmsync-gui"]
 [workspace.package]
 # The version both programs report (`pmsync --version` → "pmsync X.Y.Z"). It follows the
 # Python 0.5.x line: the first release of this one is 0.6.0, so 0.5 installs update to it.
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 publish = false

@@ -20,6 +20,8 @@ pub struct FontFile {
 pub struct UiFonts {
     /// For all text, best first: the first that has a glyph draws it.
     pub text: Vec<FontFile>,
+    /// As `text`, heavier: headings and names. Empty where there is none.
+    pub strong: Vec<FontFile>,
     /// Fixed width, before `text`.
     pub mono: Option<FontFile>,
     /// After `text`, for symbols the text fonts lack.
@@ -94,6 +96,22 @@ fn first(paths: &[PathBuf]) -> Option<FontFile> {
     paths.iter().find_map(read)
 }
 
+/// The heavier faces: Latin, then Hangul.
+fn strong() -> [Vec<PathBuf>; 2] {
+    if cfg!(windows) {
+        let dir = std::env::var_os("WINDIR")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+            .join("Fonts");
+        [
+            vec![dir.join("seguisb.ttf"), dir.join("segoeuib.ttf")],
+            vec![dir.join("malgunbd.ttf")],
+        ]
+    } else {
+        let dejavu = PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
+        [vec![dejavu], vec![]]
+    }
+}
+
 /// The fonts this computer has. `text` is empty when it has none of the candidates.
 pub fn ui_fonts() -> UiFonts {
     let (text, korean, mono, symbols) = candidates();
@@ -106,6 +124,8 @@ pub fn ui_fonts() -> UiFonts {
     // the first font that has it).
     out.text.extend(first(&text));
     out.text.extend(first(&korean));
+    out.strong
+        .extend(strong().iter().filter_map(|paths| first(paths)));
     out
 }
 

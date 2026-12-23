@@ -766,3 +766,83 @@ fn a_zotero_source_shows_its_collections_by_name() {
     let plain = serde_json::to_value(SourceConfig::default()).unwrap();
     assert!(plain.get("collection_names").is_none());
 }
+
+/// The top of the window: one sentence for how things stand, the most pressing first.
+#[test]
+fn the_overview_says_how_things_stand() {
+    let env = env();
+    let (app, _) = plain();
+    let now = |app: &App| {
+        let o = app.model().overview();
+        (o.tone, o.head)
+    };
+    app.with(|m| m.prefs.server.clear());
+    assert_eq!(now(&app), (Tone::Setup, "서버에 연결하세요".into()));
+    login(&app, &server(false), "alice");
+    assert_eq!(now(&app), (Tone::Setup, "보낼 곳을 추가하세요".into()));
+    app.add_folder(&env.dir.path().display().to_string(), "Papers")
+        .unwrap();
+    assert_eq!(
+        now(&app),
+        (Tone::Waiting, "아직 보내지 않은 소스가 1개 있습니다".into())
+    );
+
+    until(&app, "the last syncs", |m| m.last_sync.contains_key(&7));
+    app.with(|m| m.prefs.sources[0].server_id = Some(7));
+    // Not watching: when, not "all up to date" — it cannot know.
+    let (tone, head) = now(&app);
+    assert_eq!(tone, Tone::Good);
+    assert!(head.starts_with("마지막 동기화 "), "{head}");
+    app.with(|m| m.prefs.watch = true);
+    assert_eq!(now(&app), (Tone::Good, "모두 최신입니다".into()));
+    app.with(|m| m.counts.insert(7, (8, 10)));
+    assert_eq!(now(&app).1, "새 PDF를 지켜보고 있습니다"); // two are not there
+    assert!(app.model().overview().detail.contains("PDF 2개"));
+
+    app.with(|m| m.held.insert("Papers".into(), 340));
+    assert_eq!(
+        now(&app),
+        (Tone::Waiting, "새 PDF 340편이 기다립니다".into())
+    );
+    app.with(|m| m.trouble.insert("Papers".into(), "x".into()));
+    assert_eq!(now(&app).0, Tone::Trouble);
+    app.with(|m| m.progress = Some((3, 8)));
+    let o = app.model().overview();
+    assert_eq!(
+        (o.tone, o.head.as_str(), o.part),
+        (Tone::Busy, "올리는 중 3 / 8", Some(0.375))
+    );
+}
+
+#[test]
+fn a_failed_sync_stays_said_until_one_goes_through() {
+    let env = env();
+    let fail = Arc::new(AtomicBool::new(true));
+    let f = fail.clone();
+    let (app, _) = app_with(false, vec![], None, move |name, _| {
+        let mut r = report(name);
+        if f.load(Ordering::SeqCst) {
+            r.failed.push("a.pdf: no".into());
+        }
+        Ok(r)
+    });
+    logged_in(&app, &env);
+    app.start_sync(None, HashSet::new());
+    until(&app, "failed", |m| m.sync_failed);
+    assert_eq!(app.model().overview().tone, Tone::Trouble);
+    fail.store(false, Ordering::SeqCst);
+    app.start_sync(None, HashSet::new());
+    until(&app, "through", |m| !m.sync_failed && !m.busy());
+    assert_ne!(app.model().overview().tone, Tone::Trouble);
+}
+
+#[test]
+fn numbers_and_times_in_the_window() {
+    assert_eq!(
+        (grouped(7), grouped(3120), grouped(1_234_567)),
+        ("7".into(), "3,120".into(), "1,234,567".into())
+    );
+    assert_eq!(stamp_len("12-22 10:56 Papers: x"), 12);
+    assert_eq!(stamp_len("  항목 3"), 0);
+    assert_eq!(stamp_len("짧음"), 0);
+}

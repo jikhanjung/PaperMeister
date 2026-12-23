@@ -150,13 +150,16 @@ jobs:
       - name: Window self-test
         shell: pwsh
         continue-on-error: ${{ matrix.renderer == 'glow' }}
-        timeout-minutes: 2
+        timeout-minutes: 4
         run: |
           # Settings of its own (two sources, watching on, no server to reach), and what it
           # drew saved, in both languages and with each dialog open — to see the window with
           # this Windows' fonts.
           New-Item -ItemType Directory -Force "shots" | Out-Null
-          foreach ($shot in "ko", "en", "ko-folder", "en-folder", "ko-zotero", "en-zotero", "ko-browse", "ko-paste") {
+          # language-dialog-state-theme-size; what is left out is the usual.
+          foreach ($shot in "ko", "en", "ko-folder", "en-folder-latest-dark", "ko-zotero", "en-zotero-latest-dark", "ko-browse", "ko-paste",
+                            "ko--setup", "en--setup", "ko--empty", "ko--latest", "en--latest-dark", "ko--sync", "en--sync-dark",
+                            "ko--waiting", "en--waiting", "ko--trouble", "ko--away-dark", "ko--log", "ko--waiting-dark-520x480", "en-zotero-latest--520x480") {
             $parts = $shot.Split("-")
             $lang = $parts[0]
             $dialog = if ($parts.Length -gt 1) { $parts[1] } else { "" }
@@ -170,6 +173,9 @@ jobs:
             $env:PMSYNC_DATA_DIR = "$cfg\data"
             $env:PMSYNC_SCREENSHOT = "$PWD\shots\window-${{ matrix.renderer }}-$shot.png"
             $env:PMSYNC_SELF_TEST_DIALOG = $dialog
+            $env:PMSYNC_SELF_TEST_STATE = if ($parts.Length -gt 2 -and $parts[2]) { $parts[2] } else { $null }
+            $env:PMSYNC_SELF_TEST_THEME = if ($parts.Length -gt 3 -and $parts[3]) { $parts[3] } else { "light" }
+            $env:PMSYNC_SELF_TEST_SIZE = if ($parts.Length -gt 4) { $parts[4] } else { $null }
             # "paste": this text goes from the OS clipboard into two fields, or it ends with 3.
             # (0.6.0 went out without the OS clipboard, and Ctrl+V did nothing.)
             if ($dialog -eq "paste") {

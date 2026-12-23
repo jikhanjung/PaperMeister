@@ -85,6 +85,37 @@ pub fn short_time(iso: Option<&str>) -> String {
     }
 }
 
+/// `3120` → `3,120`.
+pub fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// How much of a line of the log is the time before it (`12-22 10:56 `); 0 when it has none.
+pub fn stamp_len(line: &str) -> usize {
+    let shape = b"00-00 00:00 ";
+    let b = line.as_bytes();
+    let same = |(x, y): (&u8, &u8)| {
+        if *y == b'0' {
+            x.is_ascii_digit()
+        } else {
+            x == y
+        }
+    };
+    if b.len() > shape.len() && b.iter().zip(shape).all(same) {
+        shape.len()
+    } else {
+        0
+    }
+}
+
 /// `2026-12-22T10:56:01.5+09:00` (or `Z`) → seconds since 1970.
 pub fn parse_iso(s: &str) -> Option<i64> {
     let (date, rest) = s.split_once(['T', ' '])?;
@@ -444,6 +475,28 @@ impl Ask {
     }
 }
 
+/// What the top of the window says: how things stand, in a sentence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Something to set up first.
+    Setup,
+    /// Under way.
+    Busy,
+    Good,
+    /// Something waits for the person.
+    Waiting,
+    Trouble,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overview {
+    pub tone: Tone,
+    pub head: String,
+    pub detail: String,
+    /// How much of an upload is done, 0–1.
+    pub part: Option<f32>,
+}
+
 pub struct Model {
     pub prefs: Preferences,
     /// What is typed in the two fields.
@@ -453,6 +506,14 @@ pub struct Model {
     pub login: Login,
     /// Source id → its last sync, as the server says.
     pub last_sync: HashMap<i64, String>,
+    /// Source id → its files: on the server, and all of them.
+    pub counts: HashMap<i64, (u64, u64)>,
+    /// The upload under way: files done, and all of them.
+    pub progress: Option<(usize, usize)>,
+    /// The last sync did not go through.
+    pub sync_failed: bool,
+    /// Source → what keeps the watcher from it.
+    pub trouble: BTreeMap<String, String>,
     pub log: Vec<String>,
     pub status: String,
     pub sync_queued: bool,
@@ -489,6 +550,20 @@ impl Model {
         }
     }
 
+    /// What an upload's progress leaves in `progress`.
+    fn heard(&mut self, p: &Progress) {
+        match p {
+            Progress::Scanning { .. } | Progress::Finished { .. } => self.progress = None,
+            Progress::Uploading { total, .. } => {
+                self.progress = (*total > 0).then_some((0, *total));
+            }
+            Progress::Uploaded { done, total, .. } | Progress::Failed { done, total, .. } => {
+                self.progress = Some((*done, *total));
+            }
+            _ => {}
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.syncing || self.sync_queued || self.looking
     }
@@ -509,6 +584,157 @@ impl Model {
             && !self.prefs.sources.is_empty()
             && !self.syncing
             && !self.sync_queued
+    }
+
+    /// Neither checked nor failed yet, with an address and an ID to try.
+    fn connecting(&self) -> bool {
+        match self.login {
+            Login::Checking => true,
+            Login::None => {
+                self.server.is_none()
+                    && !self.prefs.server.is_empty()
+                    && !self.prefs.user_id.is_empty()
+            }
+            _ => false,
+        }
+    }
+
+    /// The latest of these sources' last syncs.
+    fn last_of_all(&self) -> Option<i64> {
+        let ids = self.prefs.sources.iter().filter_map(|s| s.server_id);
+        ids.filter_map(|id| parse_iso(self.last_sync.get(&id)?))
+            .max()
+    }
+
+    pub fn overview(&self) -> Overview {
+        let say = |tone, head: String, detail: String| Overview {
+            tone,
+            head,
+            detail,
+            part: None,
+        };
+        if self.connecting() {
+            return say(Tone::Busy, tr("서버에 연결하는 중"), String::new());
+        }
+        if let Some((done, total)) = self.progress {
+            return Overview {
+                tone: Tone::Busy,
+                head: t(
+                    "올리는 중 {done} / {total}",
+                    &[("done", &done), ("total", &total)],
+                ),
+                detail: self.status.clone(),
+                part: Some(done as f32 / total.max(1) as f32),
+            };
+        }
+        if self.syncing || self.sync_queued {
+            return say(Tone::Busy, tr("동기화하는 중"), self.status.clone());
+        }
+        match &self.login {
+            Login::Unregistered => {
+                return say(
+                    Tone::Trouble,
+                    tr("등록되지 않은 ID입니다"),
+                    tr("ID를 다시 확인하거나, 서버 관리자에게 등록을 부탁하세요."),
+                );
+            }
+            Login::ServerError(e) => {
+                return say(Tone::Trouble, tr("서버에 오류가 있습니다"), e.clone());
+            }
+            Login::Unreachable(e) => {
+                return say(
+                    Tone::Trouble,
+                    tr("서버에 닿지 않습니다"),
+                    t(
+                        "네트워크와 서버 주소를 확인하세요. ({error})",
+                        &[("error", e)],
+                    ),
+                );
+            }
+            _ => {}
+        }
+        if self.server.is_none() {
+            return say(
+                Tone::Setup,
+                tr("서버에 연결하세요"),
+                tr("서버 주소와 ID를 넣으면 PDF를 보낼 수 있습니다."),
+            );
+        }
+        if self.prefs.sources.is_empty() {
+            return say(
+                Tone::Setup,
+                tr("보낼 곳을 추가하세요"),
+                tr("PDF 폴더나 Zotero 라이브러리를 추가하면 서버로 보냅니다."),
+            );
+        }
+        if self.sync_failed {
+            return say(
+                Tone::Trouble,
+                tr("동기화를 다 마치지 못했습니다"),
+                tr("아래 기록에서 까닭을 보고 [지금 동기화]를 다시 누르세요."),
+            );
+        }
+        if let Some((name, why)) = self.trouble.iter().next() {
+            return say(
+                Tone::Trouble,
+                t("지켜보지 못하는 소스: {name}", &[("name", name)]),
+                why.clone(),
+            );
+        }
+        let changes = self.change_rows().len();
+        if changes > 0 {
+            return say(
+                Tone::Waiting,
+                t("변경 {n}개가 기다립니다", &[("n", &changes)]),
+                tr("[지금 동기화]를 누르면 서버에 반영합니다."),
+            );
+        }
+        let held = self.held_total();
+        if held > 0 {
+            return say(
+                Tone::Waiting,
+                t("새 PDF {n}편이 기다립니다", &[("n", &held)]),
+                tr("한꺼번에 많이 들어와서 올리기 전에 여쭙니다."),
+            );
+        }
+        let known = |s: &SourceConfig| {
+            s.server_id
+                .is_some_and(|id| self.last_sync.get(&id).is_none_or(|at| !at.is_empty()))
+        };
+        let fresh = self.prefs.sources.iter().filter(|s| !known(s)).count();
+        if fresh > 0 {
+            return say(
+                Tone::Waiting,
+                t("아직 보내지 않은 소스가 {n}개 있습니다", &[("n", &fresh)]),
+                tr("[지금 동기화]를 누르면 처음으로 보냅니다."),
+            );
+        }
+        let last = self.last_of_all().map(crate::local_stamp_at);
+        let absent: u64 = (self.prefs.sources.iter())
+            .filter_map(|s| self.counts.get(&s.server_id?))
+            .map(|(there, all)| all.saturating_sub(*there))
+            .sum();
+        let absent = (absent > 0).then(|| {
+            t(
+                "PDF {n}개는 아직 서버에 없습니다. 이 컴퓨터나 Zotero에서 찾지 못한 파일일 수 있습니다.",
+                &[("n", &absent)],
+            )
+        });
+        let last_line = last
+            .as_ref()
+            .map(|at| t("마지막 동기화 {time}", &[("time", at)]));
+        // Not watching, it cannot know what came since: it says when, not "all up to date".
+        let (head, rest) = match (self.prefs.watch, last_line) {
+            (true, last) if absent.is_none() => (tr("모두 최신입니다"), last),
+            (true, last) => (tr("새 PDF를 지켜보고 있습니다"), last),
+            (false, Some(last)) => (
+                last,
+                Some(tr("그 뒤에 넣은 PDF는 [지금 동기화]를 눌러야 올라갑니다.")),
+            ),
+            (false, None) => (tr("연결되었습니다"), None),
+        };
+        let detail = absent.or(rest).unwrap_or_default();
+        say(Tone::Good, head, detail)
     }
 
     pub fn offer_line(&self) -> String {
@@ -648,6 +874,10 @@ impl App {
             server: None,
             login: Login::None,
             last_sync: HashMap::new(),
+            counts: HashMap::new(),
+            progress: None,
+            sync_failed: false,
+            trouble: BTreeMap::new(),
             log: Vec::new(),
             status: String::new(),
             sync_queued: false,
@@ -796,7 +1026,21 @@ impl App {
                 ))
             })
             .collect();
+        // Each source's files, for its row; without them the row just does not say.
+        let mine: Vec<i64> = {
+            let m = self.model();
+            m.prefs.sources.iter().filter_map(|s| s.server_id).collect()
+        };
         self.with(|m| m.last_sync = last);
+        for id in mine {
+            let Ok(st) = server.source_status(id) else {
+                continue;
+            };
+            if let (Some(there), Some(all)) = (st["files_on_server"].as_u64(), st["files"].as_u64())
+            {
+                self.with(|m| m.counts.insert(id, (there, all)));
+            }
+        }
     }
 
     // ── sources ──
@@ -838,6 +1082,8 @@ impl App {
         self.with(|m| {
             m.prefs.sources.retain(|s| s.name != name);
             m.changes.remove(name);
+            m.held.remove(name);
+            m.trouble.remove(name);
             Self::save(m);
         });
     }
@@ -910,6 +1156,9 @@ impl App {
         // Finished.
         self.with(|m| {
             m.syncing = false;
+            m.progress = None;
+            m.sync_failed = !ok;
+            m.trouble.clear();
             Self::save(m); // server ids given during the sync
             m.status = if ok {
                 tr("끝")
@@ -945,6 +1194,7 @@ impl App {
         let tell = |p: Progress| {
             let (line, status) = progress_text(&name, &p);
             self.with(|m| {
+                m.heard(&p);
                 if !line.is_empty() {
                     m.say(line);
                 }
@@ -1036,6 +1286,7 @@ impl App {
                 // Not looked after any more: it would go stale.
                 m.changes.clear();
                 m.held.clear();
+                m.trouble.clear();
                 return None;
             }
             m.said.clear();
@@ -1120,9 +1371,12 @@ impl App {
         };
         let heard = |name: &str, p: Progress| {
             let status = progress_text(name, &p).1;
-            if !status.is_empty() {
-                self.with(|m| m.status = status);
-            }
+            self.with(|m| {
+                m.heard(&p);
+                if !status.is_empty() {
+                    m.status = status;
+                }
+            });
         };
         let looks = ticker.tick(&server, &sources, Some(&heard));
         self.looked(looks);
@@ -1132,6 +1386,7 @@ impl App {
         let mut tell = Vec::new();
         let login = self.with(|m| {
             m.looking = false;
+            m.progress = None;
             let mut went = 0usize;
             let knew: usize = m.changes.values().map(Vec::len).sum();
             for look in &looks {
@@ -1152,8 +1407,11 @@ impl App {
                 } else {
                     m.held.remove(&look.source);
                 }
-                if !matches!(look.kind, "away" | "error") {
-                    // Out of reach: keep what was known.
+                if matches!(look.kind, "away" | "error") {
+                    m.trouble.insert(look.source.clone(), text.clone());
+                } else {
+                    // (Out of reach: keep what was known.)
+                    m.trouble.remove(&look.source);
                     m.changes.insert(look.source.clone(), look.changes.clone());
                 }
             }

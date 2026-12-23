@@ -296,6 +296,95 @@ pub const EN: &[(&str, &str)] = &[
         "이 폴더에는 storage 폴더가 없습니다 — Zotero 데이터 폴더가 맞는지 보세요.",
         "This folder has no storage folder — check that it is Zotero's data folder.",
     ),
+    // 0.7: the window redrawn.
+    ("올리는 중 {done} / {total}", "Uploading {done} of {total}"),
+    (
+        "네트워크와 서버 주소를 확인하세요. ({error})",
+        "Check the network and the server address. ({error})",
+    ),
+    ("지켜보지 못하는 소스: {name}", "Cannot watch {name}"),
+    ("변경 {n}개가 기다립니다", "Changes waiting: {n}"),
+    (
+        "아직 보내지 않은 소스가 {n}개 있습니다",
+        "Sources not sent yet: {n}",
+    ),
+    (
+        "PDF {n}개는 아직 서버에 없습니다. 이 컴퓨터나 Zotero에서 찾지 못한 파일일 수 있습니다.",
+        "PDFs not on the server yet: {n}. They may be missing on this computer or in Zotero.",
+    ),
+    ("마지막 동기화 {time}", "Last synced {time}"),
+    ("서버에 연결하는 중", "Connecting to the server"),
+    ("동기화하는 중", "Syncing"),
+    ("등록되지 않은 ID입니다", "This ID is not registered"),
+    (
+        "ID를 다시 확인하거나, 서버 관리자에게 등록을 부탁하세요.",
+        "Check the ID, or ask the server's administrator to register it.",
+    ),
+    ("서버에 오류가 있습니다", "The server has an error"),
+    ("서버에 닿지 않습니다", "Cannot reach the server"),
+    ("서버에 연결하세요", "Connect to your server"),
+    (
+        "서버 주소와 ID를 넣으면 PDF를 보낼 수 있습니다.",
+        "Enter its address and your ID to start sending PDFs.",
+    ),
+    ("보낼 곳을 추가하세요", "Add something to send"),
+    (
+        "PDF 폴더나 Zotero 라이브러리를 추가하면 서버로 보냅니다.",
+        "Add a folder of PDFs or a Zotero library, and it goes to the server.",
+    ),
+    ("동기화를 다 마치지 못했습니다", "The sync did not finish"),
+    (
+        "아래 기록에서 까닭을 보고 [지금 동기화]를 다시 누르세요.",
+        "See why in the log below, then press [Sync now] again.",
+    ),
+    (
+        "[지금 동기화]를 누르면 서버에 반영합니다.",
+        "Press [Sync now] to send them to the server.",
+    ),
+    (
+        "한꺼번에 많이 들어와서 올리기 전에 여쭙니다.",
+        "Many came at once, so it asks before uploading.",
+    ),
+    (
+        "[지금 동기화]를 누르면 처음으로 보냅니다.",
+        "Press [Sync now] to send them for the first time.",
+    ),
+    ("모두 최신입니다", "Everything is up to date"),
+    ("새 PDF를 지켜보고 있습니다", "Watching for new PDFs"),
+    (
+        "그 뒤에 넣은 PDF는 [지금 동기화]를 눌러야 올라갑니다.",
+        "PDFs added since then go up when you press [Sync now].",
+    ),
+    ("연결되었습니다", "Connected"),
+    ("다시 연결", "Reconnect"),
+    ("서버 연결", "Server connection"),
+    ("서버 주소", "Server address"),
+    ("설정", "Settings"),
+    ("버전", "Version"),
+    ("기록", "Log"),
+    ("기록 보기", "Show log"),
+    ("기록 접기", "Hide log"),
+    ("반영을 기다리는 변경", "Changes waiting for a sync"),
+    (
+        "없어진 파일은 서버의 이 소스에서도 빠지고, 내용이 바뀐 파일은 새 문서로 처리합니다.",
+        "A file that is gone leaves this source on the server too; an edited one is processed as a new document.",
+    ),
+    (
+        "PDF가 든 폴더나 Zotero 라이브러리를 고르면, 서버에 없는 파일만 올립니다.",
+        "Choose a folder of PDFs or a Zotero library. Only files the server lacks are uploaded.",
+    ),
+    (
+        "지켜보는 중이면 창을 띄우지 않고 트레이에서 시작합니다.",
+        "While watching, it starts in the tray without opening the window.",
+    ),
+    (
+        "{user}(으)로 연결됨. {server} (서버 {version})",
+        "Connected as {user}. {server} (server {version})",
+    ),
+    ("아직 보내지 않음", "Not sent yet"),
+    ("{time} 동기화", "Synced {time}"),
+    ("PDF {n}개", "PDFs: {n}"),
+    ("PDF {all}개 중 {n}개", "{n} of {all} PDFs"),
 ];
 
 pub fn set_language(code: &str) {
