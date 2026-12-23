@@ -332,6 +332,8 @@ struct Gui {
     checking: bool,
     /// The record of what happened is open, not only its last line.
     log_open: bool,
+    /// The list of the files that could not be sent is open.
+    listing: bool,
     /// The self-test's `PMSYNC_SELF_TEST_STATE`: the state its picture shows.
     state: Option<String>,
     folder: Option<FolderForm>,
@@ -784,6 +786,122 @@ fn setting(ui: &mut egui::Ui, title: &str, what: &str, control: impl FnOnce(&mut
     );
 }
 
+/// Every file that could not be sent, and why. True when it is to be closed.
+fn problem_list(ctx: &egui::Context, m: &Model) -> bool {
+    let rows = m.problem_rows();
+    let mut close = rows.is_empty();
+    let shown = modal(ctx, "problems").show(ctx, |ui| {
+        let wide = 680f32.min(ctx.content_rect().width() - 84.0);
+        ui.set_width(wide);
+        let p = theme::of(ui);
+        ui.heading(t("보내지 못한 파일 {n}개", &[("n", &rows.len())]));
+        ui.label(tr(
+            "파일을 고치면 지켜보는 동안에는 저절로, 아니면 다음 동기화 때 보냅니다. PDF가 아닌 파일은 바뀔 때까지 다시 보내지 않습니다.",
+        ));
+        let small = egui::TextStyle::Small.resolve(ui.style());
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        egui::Frame::NONE
+            .fill(p.surface)
+            .stroke(egui::Stroke::new(1.0, p.line))
+            .corner_radius(8)
+            .inner_margin(egui::Margin::symmetric(12, 4))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 270.0).max(110.0))
+                    .auto_shrink([false, true])
+                    .show_rows(ui, 48.0, rows.len(), |ui, range| {
+                        for (source, bad) in &rows[range] {
+                            let zotero = m.prefs.source(source).is_some_and(|s| s.kind == "zotero");
+                            let words = if zotero { tr("Zotero에서 보기") } else { tr("폴더 열기") };
+                            let button = ui.painter().layout_no_wrap(words.clone(), body.clone(), p.ink).size().x
+                                + 2.0 * ui.spacing().button_padding.x
+                                + 4.0;
+                            let (rect, r) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 48.0),
+                                egui::Sense::hover(),
+                            );
+                            let wide = rect.width() - button - 12.0;
+                            let why = format!("{source}: {}", app::problem_text(bad));
+                            let name = theme::middle(ui, &bad.name, body.clone(), p.ink, wide);
+                            let line = theme::one_line(ui, &why, small.clone(), p.muted, wide);
+                            ui.painter().galley(rect.min + egui::vec2(0.0, 5.0), name, p.ink);
+                            ui.painter().galley(rect.min + egui::vec2(0.0, 26.0), line, p.muted);
+                            r.on_hover_text(format!("{}\n{why}", bad.name));
+                            let place = rect.with_min_x(rect.right() - button);
+                            let layout = egui::Layout::right_to_left(egui::Align::Center);
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(place).layout(layout), |ui| {
+                                if theme::quiet_button(ui, words).clicked() {
+                                    show_file(m, source, bad, zotero);
+                                }
+                            });
+                        }
+                    });
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            close |= theme::main_button(ui, true, tr("닫기")).clicked();
+            if ui.button(tr("목록 복사")).clicked() {
+                let lines: Vec<String> = (rows.iter())
+                    .map(|(source, bad)| format!("{source}\t{}\t{}", bad.name, app::problem_text(bad)))
+                    .collect();
+                ui.ctx().copy_text(lines.join("\r\n"));
+            }
+        });
+    });
+    close || shown.should_close()
+}
+
+/// The file where it lives: its item in Zotero, or its folder.
+fn show_file(m: &Model, source: &str, bad: &pmsync::problems::Problem, zotero: bool) {
+    if zotero {
+        // A key goes into an address: only what Zotero's keys are made of.
+        if bad.item.chars().all(|c| c.is_ascii_alphanumeric()) {
+            open(&format!("zotero://select/library/items/{}", bad.item));
+        }
+    } else if let Some(s) = m.prefs.source(source) {
+        let file = std::path::Path::new(&s.path).join(&bad.name);
+        if let Some(dir) = file.parent().filter(|d| d.is_dir()) {
+            open(&dir.display().to_string());
+        }
+    }
+}
+
+/// Have the OS open an address or a folder with the program it uses for it.
+fn open(what: &str) {
+    #[cfg(windows)]
+    {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                verb: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                folder: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (verb, what, none) = (wide("open"), wide(what), std::ptr::null());
+        // SAFETY: NUL-ended UTF-16 strings that outlive the call; the rest may be null.
+        unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                what.as_ptr(),
+                none,
+                none,
+                1,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(what).spawn();
+    }
+}
+
 /// The self-test's window size, `PMSYNC_SELF_TEST_SIZE=520x480`.
 fn self_test_size() -> Option<[f32; 2]> {
     let size = std::env::var("PMSYNC_SELF_TEST_SIZE").ok()?;
@@ -854,6 +972,39 @@ fn pose(m: &mut Model, state: &str) {
             m.syncing = true;
             m.progress = Some((3, 8));
             m.status = "Zotero: 올림 3 / 8 · 24.1 MB · 6.2 MB/s · 남은 시간 약 0:07".into();
+        }
+        "problems" | "list" => {
+            let bad = |n: usize, kind: &str, name: &str| pmsync::problems::Problem {
+                item: format!("ITEM{n:04}"),
+                key: String::new(),
+                name: name.into(),
+                kind: kind.into(),
+                why: "503: down for a moment".into(),
+                mark: String::new(),
+            };
+            let mut list = vec![
+                bad(0, "empty", "Anderson 1975 Diatom stratigraphy.pdf"),
+                bad(
+                    1,
+                    "failed",
+                    "Barron 1985 Miocene to Holocene planktic diatoms.pdf",
+                ),
+            ];
+            list.extend((2..70).map(|n| {
+                bad(
+                    n,
+                    "html",
+                    &format!(
+                        "Gersonde {} Cenozoic diatoms of the Southern Ocean, part {n}.pdf",
+                        1950 + n
+                    ),
+                )
+            }));
+            m.problems = [
+                ("Zotero".to_owned(), list),
+                ("도감".to_owned(), vec![bad(0, "other", "scan/표지.pdf")]),
+            ]
+            .into();
         }
         // A name too long for the two lines there are.
         "hash" => {
@@ -926,6 +1077,17 @@ impl Gui {
                                 self.connection_form(ui, m, &mut act);
                                 offer(ui, m, &mut act);
                                 held(ui, m, &mut act);
+                                let bad = m.problem_rows().len();
+                                if bad > 0
+                                    && notice(
+                                        ui,
+                                        &t("보내지 못한 파일 {n}개", &[("n", &bad)]),
+                                        tr("목록 보기"),
+                                        true,
+                                    )
+                                {
+                                    self.listing = true;
+                                }
                                 changes(ui, m);
                                 // Before the first connection there is one thing to do.
                                 if m.server.is_some() || !m.prefs.sources.is_empty() {
@@ -936,6 +1098,10 @@ impl Gui {
                             });
                     });
             });
+
+        if self.listing {
+            self.listing = !problem_list(ui.ctx(), m);
+        }
 
         // A question waiting, as a modal.
         if let Some(ask) = m.asks.front() {
@@ -1509,6 +1675,7 @@ impl eframe::App for Gui {
             if let Some(state) = &self.state {
                 pose(&mut m, state);
                 self.log_open |= state == "log" && self.frames == 0;
+                self.listing |= state == "list" && self.frames == 0;
             }
             self.draw(ui, &m)
         };
@@ -1727,6 +1894,9 @@ fn main() -> ExitCode {
                 }
             }
             single::listen(held, show);
+            if !self_test {
+                app.keep_log(&config::data_dir().join("logs"));
+            }
             // The picture shows the update row too, which only an installed copy has.
             if self_test {
                 app.model().updates = true;
@@ -1758,6 +1928,7 @@ fn main() -> ExitCode {
                 editing: false,
                 checking: false,
                 log_open: false,
+                listing: false,
                 state: std::env::var("PMSYNC_SELF_TEST_STATE")
                     .ok()
                     .filter(|_| self_test),

@@ -351,15 +351,21 @@ fn sync(prefs: &mut Preferences, source: Option<&str>, opts: &Options, verbose: 
             if !report.failed.is_empty() {
                 line += &format!(", {} failed", report.failed.len());
             }
+            if !report.not_pdf.is_empty() {
+                line += &format!(", {} not PDFs", report.not_pdf.len());
+            }
             if !report.not_local.is_empty() {
                 line += &format!(", {} not available here", report.not_local.len());
             }
             println!("{line}");
         }
-        for line in report.failed.iter().chain(&report.skipped) {
+        for line in (report.failed.iter())
+            .chain(&report.not_pdf)
+            .chain(&report.skipped)
+        {
             eprintln!("  {line}");
         }
-        if !report.failed.is_empty() {
+        if !(report.failed.is_empty() && report.not_pdf.is_empty()) {
             status = 1;
         }
     }
@@ -393,11 +399,19 @@ fn look_text(look: &Look) -> String {
                     first.join("; ")
                 );
             }
+            if !r.not_pdf.is_empty() {
+                line += &format!(", {} not PDFs, left out", r.not_pdf.len());
+            }
             if !r.not_local.is_empty() {
                 line += &format!(", {} not available here", r.not_local.len());
             }
             line
         }
+        _ if !look.refused.is_empty() && look.kind != "sent" => format!(
+            "{} not PDFs, left out: {}",
+            look.refused.len(),
+            look.refused.join(", ")
+        ),
         "held" => format!(
             "{} new PDFs at once: held. Run `sync`, or `watch` with a larger --max-new (0: no limit)",
             look.new

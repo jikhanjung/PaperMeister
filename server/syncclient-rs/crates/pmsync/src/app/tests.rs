@@ -401,6 +401,7 @@ fn sent_look(n: usize) -> Look {
         new: n,
         changes: vec![],
         unready: vec![],
+        refused: vec![],
         report: Some(Report {
             uploaded: n,
             upload_bytes: 2_000_000,
@@ -438,7 +439,7 @@ fn watching_is_remembered_and_says_what_went() {
     app.set_watch(true);
     until(&app, "looked", |m| m.status == "지켜보는 중");
     assert!(config::load().unwrap().watch);
-    assert!(log(&app).contains("Papers: 새 PDF 3편을 보냈습니다 (올림 3, 2.0 MB)"));
+    assert!(log(&app).contains("Papers: 새 PDF 3편을 보냈습니다 (2.0 MB)"));
     assert_eq!(*seen.said.lock().unwrap(), ["새 PDF 3편을 올렸습니다."]);
     app.set_watch(false);
     assert!(!config::load().unwrap().watch);
@@ -849,4 +850,63 @@ fn numbers_and_times_in_the_window() {
     assert_eq!(stamp_len("12-22 10:56 Papers: x"), 12);
     assert_eq!(stamp_len("  항목 3"), 0);
     assert_eq!(stamp_len("짧음"), 0);
+}
+
+/// What did not go is not said to have gone (kopridesktop, 12-23: 70 block pages, "sent 70").
+#[test]
+fn the_watcher_says_only_what_went() {
+    let _env = env();
+    let mut l = sent_look(0);
+    l.new = 71;
+    let r = l.report.as_mut().unwrap();
+    r.not_pdf = (0..70).map(|n| format!("{n}.pdf: not a PDF")).collect();
+    r.uploaded = 1;
+    assert_eq!(
+        look_text(&l),
+        "새 PDF 1편을 보냈습니다 (2.0 MB). PDF가 아닌 파일 70개는 보내지 않았습니다"
+    );
+    l.new = 70;
+    assert_eq!(look_text(&l), "PDF가 아닌 파일 70개는 보내지 않았습니다");
+}
+
+#[test]
+fn files_that_could_not_be_sent_are_listed_and_kept_said() {
+    let env = env();
+    let (app, _) = plain();
+    logged_in(&app, &env);
+    let bad = |item: &str| Problem {
+        item: item.into(),
+        key: item.into(),
+        name: item.into(),
+        kind: "html".into(),
+        why: String::new(),
+        mark: String::new(),
+    };
+    let base = app.model().server.as_ref().unwrap().base.clone();
+    problems::replace(&base, 7, &[bad("a.pdf"), bad("b.pdf")]);
+    app.with(|m| {
+        m.prefs.watch = true;
+        m.prefs.sources[0].server_id = Some(7);
+        m.last_sync.insert(7, "2026-12-23T01:00:00Z".into());
+        m.read_problems();
+    });
+    assert_eq!(app.model().problem_rows().len(), 2);
+    let o = app.model().overview();
+    assert_eq!(
+        (o.tone, o.head.as_str()),
+        (Tone::Waiting, "보내지 못한 파일이 2개 있습니다")
+    );
+    problems::replace(&base, 7, &[]);
+    app.with(Model::read_problems);
+    assert_eq!(app.model().overview().head, "모두 최신입니다");
+}
+
+#[test]
+fn the_log_is_kept_in_a_file() {
+    let env = env();
+    let (app, _) = plain();
+    app.keep_log(env.dir.path());
+    app.say("한 줄");
+    let text = std::fs::read_to_string(env.dir.path().join("pmsync.log")).unwrap();
+    assert!(text.ends_with(" 한 줄\n"), "{text}");
 }

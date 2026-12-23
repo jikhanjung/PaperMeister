@@ -12,6 +12,7 @@ pub mod config;
 pub mod fonts;
 pub mod hashcache;
 pub mod i18n;
+pub mod problems;
 pub mod sent;
 pub mod snapshot;
 pub mod sources;

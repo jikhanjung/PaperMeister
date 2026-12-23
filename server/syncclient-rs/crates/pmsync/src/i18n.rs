@@ -385,6 +385,61 @@ pub const EN: &[(&str, &str)] = &[
     ("{time} 동기화", "Synced {time}"),
     ("PDF {n}개", "PDFs: {n}"),
     ("PDF {all}개 중 {n}개", "{n} of {all} PDFs"),
+    // 0.7.1: the files that could not be sent.
+    (
+        "새 PDF {n}편을 보냈습니다 ({mb} MB)",
+        "Sent {n} new PDFs ({mb} MB)",
+    ),
+    (
+        "{n}편은 올리지 못해 나중에 다시 보냅니다: {files}",
+        "{n} failed and will be tried again: {files}",
+    ),
+    (
+        "{n}편은 이 컴퓨터에 없습니다",
+        "{n} are not on this computer",
+    ),
+    (
+        "PDF가 아닌 파일 {n}개는 보내지 않았습니다",
+        "Not sent because they are not PDFs: {n}",
+    ),
+    (
+        "PDF가 아닌 파일 {n}개는 보내지 않았습니다. 창에서 목록을 볼 수 있습니다.",
+        "Not sent because they are not PDFs: {n}. The window has the list.",
+    ),
+    (", PDF가 아님 {n}", ", not PDFs {n}"),
+    (
+        "PDF가 아니라 웹 페이지(HTML)입니다. 웹 필터의 차단 페이지일 수 있습니다.",
+        "A web page (HTML), not a PDF. It may be a web filter's block page.",
+    ),
+    ("빈 파일입니다.", "The file is empty."),
+    ("PDF가 아닙니다.", "Not a PDF."),
+    ("이 컴퓨터에 없습니다.", "Not on this computer."),
+    (
+        "올리지 못했습니다. 나중에 다시 보냅니다: {error}",
+        "Upload failed. It will be tried again: {error}",
+    ),
+    (
+        "보내지 못한 파일이 {n}개 있습니다",
+        "Files that could not be sent: {n}",
+    ),
+    (
+        "아래 [목록 보기]에서 파일과 까닭을 볼 수 있습니다.",
+        "Press [Show list] below to see which and why.",
+    ),
+    (
+        "보내지 못한 파일 {n}개",
+        "Files that could not be sent: {n}",
+    ),
+    ("보내지 못한 파일", "Files that could not be sent"),
+    ("목록 보기", "Show list"),
+    ("목록 복사", "Copy list"),
+    ("닫기", "Close"),
+    ("Zotero에서 보기", "Show in Zotero"),
+    ("폴더 열기", "Open folder"),
+    (
+        "파일을 고치면 지켜보는 동안에는 저절로, 아니면 다음 동기화 때 보냅니다. PDF가 아닌 파일은 바뀔 때까지 다시 보내지 않습니다.",
+        "Once a file is fixed it is sent again by itself while watching, or at the next sync. Files that are not PDFs are left alone until they change.",
+    ),
 ];
 
 pub fn set_language(code: &str) {

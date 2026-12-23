@@ -31,6 +31,7 @@ use serde_json::Value;
 use crate::client::{self, Server};
 use crate::config::SourceConfig;
 use crate::hashcache::HashCache;
+use crate::problems::{self, Problem};
 use crate::sent::{self, Record};
 use crate::sources::Scan;
 use crate::sources::directory::{self, Signature};
@@ -86,6 +87,8 @@ pub struct Look {
     pub changes: Vec<Change>,
     /// Still, but not a whole PDF.
     pub unready: Vec<String>,
+    /// Found to be no PDF at this look (told once).
+    pub refused: Vec<String>,
     pub report: Option<Report>,
     pub error: String,
 }
@@ -98,6 +101,7 @@ impl Look {
             new: 0,
             changes: Vec::new(),
             unready: Vec::new(),
+            refused: Vec::new(),
             report: None,
             error: String::new(),
         }
@@ -325,14 +329,16 @@ impl Watcher {
     ) -> Result<Report, Trouble> {
         let report = sync::send_new(server, cfg, cache, scan, UPLOAD_WORKERS, tell)?;
         let record = sent::load(&server.base, cfg.server_id).unwrap_or_default();
+        let bad = problems::load(&server.base, cfg.server_id);
         for it in &scan.snapshot.items {
             let had = record.get(&it.key).and_then(Value::as_object);
             if it
                 .files
                 .iter()
                 .all(|f| had.is_some_and(|h| h.contains_key(&f.key)))
+                || problems::known(&bad, it)
             {
-                st.again.remove(&it.key);
+                st.again.remove(&it.key); // gone, or no use trying until it changes
             } else {
                 let n = st.again.get(&it.key).map_or(0, |a| a.0) + 1;
                 let wait = AGAIN_MOST.min(AGAIN * 2f64.powi((n - 1).min(10) as i32));
@@ -359,9 +365,20 @@ impl Watcher {
     ) -> Result<Look, Trouble> {
         let (now, root) = ((self.clock)(), PathBuf::from(&cfg.path));
         let here = directory::listing(&root)?;
+        let id = cfg.server_id.unwrap_or_default();
+        problems::keep(&server.base, id, |rel| here.contains_key(rel));
+        let bad = problems::load(&server.base, cfg.server_id);
+        // A file known to be no PDF, and still the same, is not new.
+        let refused = |rel: &str| {
+            bad.iter().any(|p| p.item == rel && p.stays())
+                && cache.get(&root.join(rel)).is_ok_and(|h| {
+                    let it = directory::pdf_item(rel, &h.sha256, &h.md5, h.size);
+                    problems::known(&bad, &it)
+                })
+        };
         let new: BTreeMap<&String, &Signature> = here
             .iter()
-            .filter(|(rel, _)| !record.contains_key(*rel))
+            .filter(|(rel, _)| !record.contains_key(*rel) && !refused(rel))
             .collect();
         let mut look = Look {
             new: new.len(),
@@ -412,6 +429,25 @@ impl Watcher {
             let path = root.join(rel);
             if self.not_yet(st, rel) {
                 look.unready.push(rel.clone());
+                continue;
+            }
+            // Standing still, and no PDF: told once, not waited for. (All zeros: a copy that
+            // has only reserved its room.)
+            if let Ok(Some(kind)) = problems::not_a_pdf(&path)
+                && !only_zeros(&path)
+                && let Ok(h) = cache.get(&path)
+            {
+                let it = directory::pdf_item(rel, &h.sha256, &h.md5, h.size);
+                let found = Problem {
+                    item: rel.clone(),
+                    key: rel.clone(),
+                    name: rel.clone(),
+                    kind: kind.to_owned(),
+                    why: String::new(),
+                    mark: problems::mark(&it),
+                };
+                problems::update(&server.base, id, &HashSet::from([rel.as_str()]), &[found]);
+                look.refused.push(rel.clone());
                 continue;
             }
             let read = looks_whole(&path).and_then(|whole| {
@@ -508,8 +544,11 @@ impl Watcher {
                 }
             }
         }
+        let id = cfg.server_id.unwrap_or_default();
+        problems::keep(&server.base, id, |key| live.contains(key));
+        let bad = problems::load(&server.base, cfg.server_id);
         for it in &scan.snapshot.items {
-            if it.is_trashed() {
+            if it.is_trashed() || problems::known(&bad, it) {
                 continue;
             }
             let files: HashMap<&str, &str> = it
@@ -584,6 +623,14 @@ impl Watcher {
         }
         Ok(look)
     }
+}
+
+/// Nothing in it yet but zeros (its first KiB).
+fn only_zeros(path: &Path) -> bool {
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(1024).read_to_end(&mut head))
+        .is_ok_and(|n| n > 0 && head.iter().all(|b| *b == 0))
 }
 
 /// A sent file's name: the file name recorded with it, else its key.

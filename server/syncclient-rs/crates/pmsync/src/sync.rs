@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use crate::client::{self, Server};
 use crate::config::SourceConfig;
 use crate::hashcache::{HashCache, path_key};
+use crate::problems::{self, Problem};
 use crate::sent;
 use crate::snapshot::{Missing, SnapshotRequest};
 use crate::sources::{Scan, directory};
@@ -96,12 +97,50 @@ pub struct Report {
     pub summary: Value,
     pub uploaded: usize,
     pub upload_bytes: u64,
+    /// Each file that did not go up and will be tried again: its name, and why.
     pub failed: Vec<String>,
     /// Missing on the server, not here either.
     pub not_local: Vec<String>,
+    /// Each file that is no PDF: not sent, and not tried again until it changes.
+    pub not_pdf: Vec<String>,
+    /// All of these, file by file.
+    pub problems: Vec<Problem>,
     pub skipped: Vec<String>,
     pub dry_run: bool,
     pub would_upload: usize,
+}
+
+impl Report {
+    fn refuse(&mut self, p: Problem) {
+        let what = match p.kind.as_str() {
+            "html" => "HTML, maybe a web filter's block page",
+            "empty" => "empty",
+            _ => "no %PDF- header",
+        };
+        self.not_pdf.push(format!("{}: not a PDF ({what})", p.name));
+        self.problems.push(p);
+    }
+}
+
+/// Why a file did not go up.
+enum NotSent {
+    NotPdf(&'static str),
+    Error(String),
+}
+
+impl NotSent {
+    fn error(e: impl std::fmt::Display) -> Self {
+        NotSent::Error(e.to_string())
+    }
+}
+
+impl std::fmt::Display for NotSent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotSent::NotPdf(_) => write!(f, "not a PDF"),
+            NotSent::Error(e) => write!(f, "{e}"),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -338,6 +377,7 @@ pub fn sync_source(
         opts.workers,
     );
     sent::remember(&server.base, source_id, &snap.items, &failed, false);
+    problems::replace(&server.base, source_id, &report.problems);
     tell(Progress::Finished {
         elapsed: started.elapsed().as_secs_f64(),
     });
@@ -420,6 +460,8 @@ pub fn send_new(
     }
     let failed = upload_missing(server, cache, scan, &missing, &mut report, tell, workers);
     sent::remember(&server.base, source_id, &snap.items, &failed, true);
+    let keys = snap.items.iter().map(|it| it.key.as_str()).collect();
+    problems::update(&server.base, source_id, &keys, &report.problems);
     tell(Progress::Finished {
         elapsed: started.elapsed().as_secs_f64(),
     });
@@ -437,25 +479,57 @@ pub fn upload_missing(
     tell: Tell<'_>,
     workers: usize,
 ) -> HashSet<String> {
-    // One job per distinct file content: the same bytes under two items go up once.
-    let (mut jobs, mut seen, mut lost) = (Vec::new(), HashSet::new(), HashSet::new());
+    // One job per distinct file content: the same bytes under two items go up once — and when
+    // they don't, it is told of every file that has them.
+    let mut groups: Vec<Vec<&Missing>> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
     for m in missing {
-        let ident = m.ident();
-        if !seen.insert(ident.clone()) {
+        let n = *at.entry(m.ident()).or_insert(groups.len());
+        if n == groups.len() {
+            groups.push(Vec::new());
+        }
+        groups[n].push(m);
+    }
+    let marks: HashMap<&str, String> = (scan.snapshot.items.iter())
+        .map(|it| (it.key.as_str(), problems::mark(it)))
+        .collect();
+    let problem = |m: &Missing, kind: &str, why: &str| Problem {
+        item: m.item.clone(),
+        key: m.key.clone(),
+        name: m.display_name().to_owned(),
+        kind: kind.to_owned(),
+        why: why.to_owned(),
+        mark: marks.get(m.item.as_str()).cloned().unwrap_or_default(),
+    };
+    let mut lost = HashSet::new();
+    let (mut jobs, mut duplicates) = (Vec::new(), 0);
+    for group in groups {
+        let local = (group.iter())
+            .find_map(|m| scan.local.get(&(m.item.clone(), m.key.clone())))
+            .cloned();
+        // Known by its sha256, the local file is the one: no PDF, it does not go. (One known
+        // by Zotero's md5 alone is looked at once it is certain which file goes, below.)
+        let no_pdf = (local.as_ref())
+            .filter(|_| !group[0].sha256.is_empty())
+            .and_then(|p| problems::not_a_pdf(p).ok().flatten());
+        if local.is_some() && no_pdf.is_none() || local.is_none() && scan.fetch.is_some() {
+            duplicates += group.len() - 1;
+            jobs.push((group, local));
             continue;
         }
-        let local = scan.local.get(&(m.item.clone(), m.key.clone())).cloned();
-        if local.is_none() && scan.fetch.is_none() {
-            report
-                .not_local
-                .push(format!("{}/{}", m.item, m.display_name()));
-            lost.insert(ident);
-            continue;
+        for m in group {
+            lost.insert(m.item.clone());
+            if let Some(kind) = no_pdf {
+                report.refuse(problem(m, kind, ""));
+            } else {
+                let name = format!("{}/{}", m.item, m.display_name());
+                report.not_local.push(name);
+                report.problems.push(problem(m, "absent", ""));
+            }
         }
-        jobs.push((m, local));
     }
 
-    let upload = |m: &Missing, local: Option<PathBuf>| -> Result<u64, String> {
+    let upload = |m: &Missing, local: Option<PathBuf>| -> Result<u64, NotSent> {
         let mut path = local;
         if let Some(p) = &path
             && m.sha256.is_empty()
@@ -476,19 +550,22 @@ pub fn upload_missing(
                     .fetch
                     .as_ref()
                     .expect("a job with no local file has a fetch");
-                (fetch(&m.item, &m.key).map_err(|e| e.to_string())?, true)
+                (fetch(&m.item, &m.key).map_err(NotSent::error)?, true)
             }
         };
         let result = (|| {
+            if let Some(kind) = problems::not_a_pdf(&path).map_err(NotSent::error)? {
+                return Err(NotSent::NotPdf(kind));
+            }
             let sha = if m.sha256.is_empty() {
-                cache.get(&path).map_err(|e| e.to_string())?.sha256
+                cache.get(&path).map_err(NotSent::error)?.sha256
             } else {
                 m.sha256.clone()
             };
-            server.put_blob(&sha, &path).map_err(|e| e.to_string())?;
+            server.put_blob(&sha, &path).map_err(NotSent::error)?;
             std::fs::metadata(&path)
                 .map(|md| md.len())
-                .map_err(|e| e.to_string())
+                .map_err(NotSent::error)
         })();
         if fetched {
             let _ = std::fs::remove_file(&path);
@@ -496,10 +573,9 @@ pub fn upload_missing(
         result
     };
 
-    let duplicates = missing.len() - jobs.len() - report.not_local.len();
     tell(Progress::Uploading {
         total: jobs.len(),
-        bytes: jobs.iter().map(|(m, _)| m.size.unwrap_or(0)).sum(),
+        bytes: jobs.iter().map(|(g, _)| g[0].size.unwrap_or(0)).sum(),
         duplicates,
         not_local: report.not_local.len(),
     });
@@ -507,7 +583,7 @@ pub fn upload_missing(
     let up_started = Instant::now();
     let queue = Mutex::new(jobs.into_iter().collect::<std::collections::VecDeque<_>>());
     let done = AtomicUsize::new(0);
-    let (tx, rx) = std::sync::mpsc::channel::<(&Missing, Result<u64, String>)>();
+    let (tx, rx) = std::sync::mpsc::channel::<(Vec<&Missing>, Result<u64, NotSent>)>();
     std::thread::scope(|s| {
         for _ in 0..workers.clamp(1, 4) {
             let tx = tx.clone();
@@ -515,15 +591,17 @@ pub fn upload_missing(
             s.spawn(move || {
                 loop {
                     let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                    let Some((m, local)) = next else { break };
-                    if tx.send((m, upload(m, local))).is_err() {
+                    let Some((group, local)) = next else { break };
+                    let result = upload(group[0], local);
+                    if tx.send((group, result)).is_err() {
                         break;
                     }
                 }
             });
         }
         drop(tx);
-        for (m, result) in rx {
+        for (group, result) in rx {
+            let m = group[0];
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             let name = m.display_name().to_owned();
             let elapsed = up_started.elapsed().as_secs_f64();
@@ -540,10 +618,19 @@ pub fn upload_missing(
                         elapsed,
                     });
                 }
-                Err(error) => {
+                Err(why) => {
                     // One bad file must not stop the rest; the next sync retries it.
-                    report.failed.push(format!("{name}: {error}"));
-                    lost.insert(m.ident());
+                    let error = why.to_string();
+                    for m in &group {
+                        lost.insert(m.item.clone());
+                        match &why {
+                            NotSent::NotPdf(kind) => report.refuse(problem(m, kind, "")),
+                            NotSent::Error(e) => {
+                                report.failed.push(format!("{}: {e}", m.display_name()));
+                                report.problems.push(problem(m, "failed", e));
+                            }
+                        }
+                    }
                     tell(Progress::Failed {
                         done: n,
                         total,
@@ -557,11 +644,7 @@ pub fn upload_missing(
             }
         }
     });
-    missing
-        .iter()
-        .filter(|m| lost.contains(&m.ident()))
-        .map(|m| m.item.clone())
-        .collect()
+    lost
 }
 
 /// One summary for the sync: what the partial snapshots changed plus what the final one

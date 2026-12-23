@@ -13,8 +13,8 @@
 //! lock and call `wake` (a repaint); the window only draws it and calls the methods here.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -25,6 +25,7 @@ use crate::client::{self, Server};
 use crate::config::{self, Preferences, SourceConfig};
 use crate::hashcache::{HashCache, path_key};
 use crate::i18n::{self, t, tr};
+use crate::problems::{self, Problem};
 use crate::sync::{Options, Progress, Report, SyncError, Tell};
 use crate::update::{self, Offer};
 use crate::watch::{Change, Heard, Look, Watcher};
@@ -355,27 +356,85 @@ pub fn progress_text(name: &str, p: &Progress) -> (String, String) {
 }
 
 /// The log line for what a look at a source found; "" when there is nothing to say.
+/// The new PDFs of a look that did go: all but those that failed, are not here, or are none.
+fn went(look: &Look) -> usize {
+    look.report.as_ref().map_or(0, |r| {
+        look.new
+            .saturating_sub(r.failed.len() + r.not_local.len() + r.not_pdf.len())
+    })
+}
+
+fn first_of(all: &[String], between: &str) -> String {
+    let mut out = all
+        .iter()
+        .take(3)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(between);
+    if all.len() > 3 {
+        out += " …";
+    }
+    out
+}
+
+/// Why a file could not be sent, for the window's list.
+pub fn problem_text(p: &Problem) -> String {
+    match p.kind.as_str() {
+        "html" => tr("PDF가 아니라 웹 페이지(HTML)입니다. 웹 필터의 차단 페이지일 수 있습니다."),
+        "empty" => tr("빈 파일입니다."),
+        "other" => tr("PDF가 아닙니다."),
+        "absent" => tr("이 컴퓨터에 없습니다."),
+        _ => t(
+            "올리지 못했습니다. 나중에 다시 보냅니다: {error}",
+            &[("error", &p.why)],
+        ),
+    }
+}
+
 pub fn look_text(look: &Look) -> String {
     match look.kind {
         "sent" => {
             let r = look.report.as_ref().expect("a sent look has its report");
-            let mut line = t(
-                "새 PDF {n}편을 보냈습니다 (올림 {uploaded}, {mb} MB)",
-                &[
-                    ("n", &look.new),
-                    ("uploaded", &r.uploaded),
-                    ("mb", &format!("{:.1}", r.upload_bytes as f64 / 1e6)),
-                ],
-            );
+            // What went, not what was found: files, each on its own.
+            let went = went(look);
+            let mut said = Vec::new();
+            if went > 0 {
+                said.push(t(
+                    "새 PDF {n}편을 보냈습니다 ({mb} MB)",
+                    &[
+                        ("n", &went),
+                        ("mb", &format!("{:.1}", r.upload_bytes as f64 / 1e6)),
+                    ],
+                ));
+            }
             if !r.failed.is_empty() {
-                let first: Vec<&str> = r.failed.iter().take(3).map(String::as_str).collect();
-                line += &(t(", 실패 {n}", &[("n", &r.failed.len())]) + " — " + &first.join("; "));
+                said.push(t(
+                    "{n}편은 올리지 못해 나중에 다시 보냅니다: {files}",
+                    &[
+                        ("n", &r.failed.len()),
+                        ("files", &first_of(&r.failed, "; ")),
+                    ],
+                ));
             }
             if !r.not_local.is_empty() {
-                line += &t(", 여기에 없음 {n}", &[("n", &r.not_local.len())]);
+                said.push(t(
+                    "{n}편은 이 컴퓨터에 없습니다",
+                    &[("n", &r.not_local.len())],
+                ));
             }
-            line
+            let refused = r.not_pdf.len() + look.refused.len();
+            if refused > 0 {
+                said.push(t(
+                    "PDF가 아닌 파일 {n}개는 보내지 않았습니다",
+                    &[("n", &refused)],
+                ));
+            }
+            said.join(". ")
         }
+        _ if !look.refused.is_empty() => t(
+            "PDF가 아닌 파일 {n}개는 보내지 않았습니다",
+            &[("n", &look.refused.len())],
+        ),
         "held" => t(
             "새 PDF {n}편이 한꺼번에 들어와 멈췄습니다. [올리기]를 누르면 올립니다.",
             &[("n", &look.new)],
@@ -514,6 +573,10 @@ pub struct Model {
     pub sync_failed: bool,
     /// Source → what keeps the watcher from it.
     pub trouble: BTreeMap<String, String>,
+    /// Source → its files that could not be sent.
+    pub problems: BTreeMap<String, Vec<Problem>>,
+    /// The log is written here too, when set.
+    log_file: Option<PathBuf>,
     pub log: Vec<String>,
     pub status: String,
     pub sync_queued: bool,
@@ -544,10 +607,30 @@ pub struct Model {
 
 impl Model {
     pub fn say(&mut self, line: impl Into<String>) {
-        self.log.push(line.into());
+        let line = line.into();
+        if let Some(path) = &self.log_file {
+            write_log(path, &line);
+        }
+        self.log.push(line);
         if self.log.len() > LOG_MOST {
             self.log.drain(..LOG_MOST / 10);
         }
+    }
+
+    /// The lists the last syncs and looks left.
+    fn read_problems(&mut self) {
+        let base = Server::new(&self.prefs.server, &self.prefs.user_id).base;
+        self.problems = (self.prefs.sources.iter())
+            .map(|s| (s.name.clone(), problems::load(&base, s.server_id)))
+            .filter(|(_, list)| !list.is_empty())
+            .collect();
+    }
+
+    /// The files that could not be sent, as (source, file).
+    pub fn problem_rows(&self) -> Vec<(&str, &Problem)> {
+        (self.problems.iter())
+            .flat_map(|(name, list)| list.iter().map(move |p| (name.as_str(), p)))
+            .collect()
     }
 
     /// What an upload's progress leaves in `progress`.
@@ -709,6 +792,14 @@ impl Model {
                 tr("[지금 동기화]를 누르면 처음으로 보냅니다."),
             );
         }
+        let bad = self.problem_rows().len();
+        if bad > 0 {
+            return say(
+                Tone::Waiting,
+                t("보내지 못한 파일이 {n}개 있습니다", &[("n", &bad)]),
+                tr("아래 [목록 보기]에서 파일과 까닭을 볼 수 있습니다."),
+            );
+        }
         let last = self.last_of_all().map(crate::local_stamp_at);
         let absent: u64 = (self.prefs.sources.iter())
             .filter_map(|s| self.counts.get(&s.server_id?))
@@ -758,6 +849,20 @@ impl Model {
 
     pub fn held_total(&self) -> usize {
         self.held.values().sum()
+    }
+}
+
+/// A line at the end of the log file, with its time. Two files of at most 1 MB are kept.
+fn write_log(path: &Path, line: &str) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = std::fs::rename(path, path.with_extension("old.log"));
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path);
+    if let Ok(mut f) = file {
+        let _ = writeln!(f, "{} {line}", crate::local_stamp());
     }
 }
 
@@ -867,7 +972,7 @@ impl App {
         } else {
             prefs.server.clone()
         };
-        let model = Model {
+        let mut model = Model {
             server_text,
             user_text: prefs.user_id.clone(),
             prefs,
@@ -878,6 +983,8 @@ impl App {
             progress: None,
             sync_failed: false,
             trouble: BTreeMap::new(),
+            problems: BTreeMap::new(),
+            log_file: None,
             log: Vec::new(),
             status: String::new(),
             sync_queued: false,
@@ -898,6 +1005,7 @@ impl App {
             update_note: String::new(),
         };
         let (tx, rx) = mpsc::channel();
+        model.read_problems();
         let app = App {
             model: Arc::new(Mutex::new(model)),
             hooks: Arc::new(hooks),
@@ -946,6 +1054,13 @@ impl App {
     fn save(m: &Model) {
         if let Err(e) = config::save(&m.prefs) {
             eprintln!("could not save the settings: {e}");
+        }
+    }
+
+    /// Keep the log in `dir` too (`pmsync.log`), to look at afterwards.
+    pub fn keep_log(&self, dir: &Path) {
+        if std::fs::create_dir_all(dir).is_ok() {
+            self.with(|m| m.log_file = Some(dir.join("pmsync.log")));
         }
     }
 
@@ -1084,6 +1199,7 @@ impl App {
             m.changes.remove(name);
             m.held.remove(name);
             m.trouble.remove(name);
+            m.problems.remove(name);
             Self::save(m);
         });
     }
@@ -1159,6 +1275,7 @@ impl App {
             m.progress = None;
             m.sync_failed = !ok;
             m.trouble.clear();
+            m.read_problems();
             Self::save(m); // server ids given during the sync
             m.status = if ok {
                 tr("끝")
@@ -1255,8 +1372,15 @@ impl App {
                 if !r.not_local.is_empty() {
                     line += &t(", 여기에 없음 {n}", &[("n", &r.not_local.len())]);
                 }
+                if !r.not_pdf.is_empty() {
+                    line += &t(", PDF가 아님 {n}", &[("n", &r.not_pdf.len())]);
+                }
                 self.with(|m| {
                     m.say(line);
+                    // (All of them are in the window's list.)
+                    for f in r.not_pdf.iter().take(20) {
+                        m.say(format!("    {f}"));
+                    }
                     for f in r.failed.iter().chain(&r.skipped) {
                         m.say(format!("    {f}"));
                     }
@@ -1387,7 +1511,7 @@ impl App {
         let login = self.with(|m| {
             m.looking = false;
             m.progress = None;
-            let mut went = 0usize;
+            let (mut sent, mut refused) = (0usize, 0usize);
             let knew: usize = m.changes.values().map(Vec::len).sum();
             for look in &looks {
                 let text = look_text(look);
@@ -1395,8 +1519,9 @@ impl App {
                     m.say(format!("{} {}: {}", crate::local_stamp(), look.source, text));
                 }
                 m.said.insert(look.source.clone(), text.clone());
-                if let (true, Some(r)) = (look.kind == "sent", &look.report) {
-                    went += look.new.saturating_sub(r.failed.len() + r.not_local.len());
+                refused += look.refused.len() + look.report.as_ref().map_or(0, |r| r.not_pdf.len());
+                if look.kind == "sent" {
+                    sent += went(look);
                     m.status = tr("지켜보는 중");
                 }
                 if look.kind == "held" && !m.held.contains_key(&look.source) {
@@ -1422,9 +1547,16 @@ impl App {
                     &[("n", &n)],
                 ));
             }
-            if went > 0 {
-                tell.push(t("새 PDF {n}편을 올렸습니다.", &[("n", &went)]));
+            if sent > 0 {
+                tell.push(t("새 PDF {n}편을 올렸습니다.", &[("n", &sent)]));
             }
+            if refused > 0 {
+                tell.push(t(
+                    "PDF가 아닌 파일 {n}개는 보내지 않았습니다. 창에서 목록을 볼 수 있습니다.",
+                    &[("n", &refused)],
+                ));
+            }
+            m.read_problems();
             // The server answers: fill in the login line and the last syncs.
             m.server.is_none() && looks.iter().any(|l| matches!(l.kind, "quiet" | "waiting" | "sent" | "held"))
         });

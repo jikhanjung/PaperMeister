@@ -296,3 +296,116 @@ def test_verbose_prints_each_request(logged_in, papers):  # noqa: F811
     assert sum(1 for ln in lines if '/api/v1/blobs/' in ln and ln.startswith('PUT ')) == 3
     assert all(ln.endswith(' s') for ln in lines)
     assert 'alice' not in ' '.join(lines)                    # headers are not printed
+
+
+# ── files that are no PDF (0.7.1): all of them told, at once, once ───────────────────────
+
+BLOCKED = b'<html><body>This site is blocked.</body></html>'
+
+
+def _problems():
+    """What the program keeps of the files it could not send."""
+    return [p for f in (config.data_dir() / 'problems').glob('*.json') for p in json.loads(f.read_text())]
+
+
+def test_a_sync_sends_the_good_and_names_every_bad_file(logged_in, papers, monkeypatch):  # noqa: F811
+    for name in ('bad1.pdf', 'bad2.pdf', 'Trilobites/bad3.pdf'):
+        (papers / name).write_bytes(BLOCKED)                    # the same bytes under three names
+    (papers / 'empty.pdf').write_bytes(b'')
+    sent_up, put = [], api.BlobView.put
+
+    def spy(self, request, sha256):
+        sent_up.append(sha256)
+        return put(self, request, sha256)
+    monkeypatch.setattr(api.BlobView, 'put', spy)
+    rs('add-folder', str(papers), '--name', 'Papers')
+    proc = rs('sync', ok=False)
+    assert proc.returncode == 1 and 'uploaded 3' in proc.stdout and ', 4 not PDFs' in proc.stdout
+    assert 'failed' not in proc.stdout
+    for name in ('bad1.pdf', 'bad2.pdf', 'bad3.pdf'):
+        assert f'{name}: not a PDF (HTML' in proc.stderr
+    assert len(sent_up) == 3                                    # not one bad byte went up
+    assert sorted((p['item'], p['kind']) for p in _problems()) == [
+        ('Trilobites/bad3.pdf', 'html'), ('bad1.pdf', 'html'), ('bad2.pdf', 'html'), ('empty.pdf', 'empty')]
+
+    # Fixed: it goes, and leaves the list; the others stay on it.
+    (papers / 'bad2.pdf').write_bytes(make_pdf(1, 'mended'))
+    assert 'uploaded 1' in rs('sync', ok=False).stdout
+    assert 'bad2.pdf' not in {p['item'] for p in _problems()} and len(_problems()) == 3
+
+
+def test_a_failed_upload_names_every_file_with_those_bytes(logged_in, papers, monkeypatch):  # noqa: F811
+    same = make_pdf(1, 'twice')
+    (papers / 'one.pdf').write_bytes(same)
+    (papers / 'two.pdf').write_bytes(same)
+    monkeypatch.setattr(api.BlobView, 'put', lambda self, request, sha256: _down())
+    rs('add-folder', str(papers), '--name', 'Papers')
+    proc = rs('sync', ok=False)
+    assert ', 5 failed' in proc.stdout                          # files, not the 4 contents
+    assert 'one.pdf: 503' in proc.stderr and 'two.pdf: 503' in proc.stderr
+
+
+def test_the_watcher_tells_of_a_bad_file_once(folder):
+    folder()
+    (folder.root / 'blocked.pdf').write_bytes(BLOCKED)
+    (folder.root / 'good.pdf').write_bytes(make_pdf(1, 'good'))
+    (folder.root / 'copying.pdf').write_bytes(b'\0' * 4096)     # room reserved, nothing in it yet
+    folder(FOLDER_EVERY)
+    look = folder(SETTLE)
+    assert (look['kind'], look['new'], look['refused'], look['unready']) == (
+        'sent', 1, ['blocked.pdf'], ['copying.pdf'])
+    os.remove(folder.root / 'copying.pdf')
+    look = folder(FOLDER_EVERY)
+    assert (look['kind'], look['new'], look['refused']) == ('quiet', 0, [])
+    folder.close()
+
+    # The next run knows it too.
+    again = Steps('--max-new', '5')
+    try:
+        assert (lambda x: (x['kind'], x['new'], x['refused']))(again()) == ('quiet', 0, [])
+        time.sleep(0.01)
+        (folder.root / 'blocked.pdf').write_bytes(make_pdf(1, 'mended'))
+        assert again(FOLDER_EVERY)['new'] == 1
+        assert again(SETTLE)['report']['uploaded'] == 1 and _problems() == []
+    finally:
+        folder.proc = again.proc                                # the fixture closes this one
+
+
+def test_zotero_block_pages_are_told_once_and_not_asked_for_again(logged_in, tmp_path):  # noqa: F811
+    zot, zdir = FakeZotero(), tmp_path / 'Zotero'
+    cfg = SourceConfig(name='Z', kind='zotero', library_id='1', api_key='k', zotero_dir=str(zdir))
+    cache = HashCache(tmp_path / 'cache' / 'hashes.sqlite3')
+    sync_source(Server(logged_in.url, 'alice'), cfg, cache, api=zot)
+    cache.close()
+    prefs = config.load()
+    prefs.sources = [cfg]
+    config.save(prefs)
+
+    def add(n, content):
+        zot.lib[f'P{n}'] = {'key': f'P{n}', 'itemType': 'journalArticle', 'title': f'T{n}', 'collections': []}
+        zot.lib[f'X{n}'], zot.files[f'X{n}'] = att(f'X{n}', f'P{n}', content), content
+        at = zdir / 'storage' / f'X{n}' / zot.lib[f'X{n}']['filename']
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_bytes(content)
+        zot.ver += 1
+    for n in (71, 72, 73):
+        add(n, BLOCKED)
+    add(74, make_pdf(1, 'good'))
+    web = WebZotero(zot)
+    look = Steps(PMSYNC_ZOTERO_API=web.url)
+    try:
+        got = look(ZOTERO_EVERY)
+        report = got['report']
+        assert (got['kind'], got['new'], report['uploaded'], report['failed']) == ('sent', 4, 1, [])
+        assert len(report['not_pdf']) == 3 and got['text'] == '4 new PDFs, uploaded 1 (0.0 MB), 3 not PDFs, left out'
+        assert {(p['item'], p['key'], p['kind']) for p in _problems()} == {
+            (f'P{n}', f'X{n}', 'html') for n in (71, 72, 73)}
+        web.requests.clear()
+        assert look(ZOTERO_EVERY)['kind'] == 'quiet' and web.item_pages() == []     # nothing left to try
+        add(72, make_pdf(1, 'mended'))
+        got = look(ZOTERO_EVERY)
+        assert (got['kind'], got['new'], got['report']['uploaded']) == ('sent', 1, 1)
+        assert {p['item'] for p in _problems()} == {'P71', 'P73'}
+    finally:
+        look.close()
+        web.close()
