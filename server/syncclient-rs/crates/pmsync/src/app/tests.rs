@@ -204,7 +204,11 @@ fn until(app: &App, what: &str, done: impl Fn(&Model) -> bool) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("not {what}: {:?}", app.model().log);
+    let m = app.model();
+    panic!(
+        "not {what}: updating {}, note {:?}, log {:?}",
+        m.updating, m.update_note, m.log
+    );
 }
 
 fn log(app: &App) -> String {
@@ -702,8 +706,9 @@ fn an_update_checked_by_hand_says_what_it_found() {
         _ => (404, b"{}".to_vec()),
     }));
     let (app, seen) = app_with(true, vec![], None, |name, _| Ok(report(name)));
-    login(&app, &none, "alice");
-    until(&app, "asked once by itself", |m| !m.updating);
+    app.with(|m| m.server = Some(Server::new(&none, "alice")));
+    app.check_update(); // as by itself
+    until(&app, "asked", |m| !m.updating);
     assert!(app.model().update_note.is_empty()); // unasked: nothing said
     app.check_update_by_hand();
     until(&app, "answered", |m| {
@@ -714,16 +719,15 @@ fn an_update_checked_by_hand_says_what_it_found() {
         format!("최신 버전입니다 ({}).", crate::VERSION)
     );
 
-    // A new one: offered in the window, no balloon.
+    // A new one: offered in the window, no balloon. The saved login is cleared first: the
+    // app would log in by itself, to the server above, and ask that one.
+    config::save(&Preferences {
+        language: "ko".into(),
+        ..Preferences::default()
+    })
+    .unwrap();
     let (app, seen2) = app_with(true, vec![], None, |name, _| Ok(report(name)));
-    app.with(|m| {
-        m.server_text = server(false);
-        m.user_text = "alice".into();
-    });
-    app.with(|m| m.updating = true); // keep the login's own check out of it
-    app.check_login();
-    until(&app, "logged in", |m| m.server.is_some());
-    app.with(|m| m.updating = false);
+    app.with(|m| m.server = Some(Server::new(&server(false), "alice")));
     app.check_update_by_hand();
     until(&app, "offered", |m| m.offer.is_some() && !m.updating);
     assert!(app.model().update_note.is_empty());
