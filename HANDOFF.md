@@ -14,7 +14,7 @@
   Info·도판은 밀린 것 없음. 포기: References 35(28편은 데스크톱에서 PARTIAL로 넘어온 것), OCR 1(doc 90 Pillet 1972), 검토 1(doc 12921, ocrserver 자르기 좌표 오류)
 - **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 빠진 NAS 백업은 12-21 01:20에 돌아 `/healthz`는 `ok`로 돌아왔다.
   일요일 되살리기 연습도 빠졌다(마지막 12-16, 9일을 넘기는 12-25부터 `rehearsal_stale`, 다음 차례 12-27 02:50)
-- **12-24: yhjeong의 폴더 소스 PAPER(33)에서 온 새 문서 113편(6,932쪽)을 OCR 우선순위 5로 앞세웠다**(나머지 sync 대기는 10, [175](./devlog/20261224_175_Prioritize_yhjeong_Upload.md)). 하루 안팎이면 끝난다
+- **12-24: yhjeong의 폴더 소스 PAPER(33)에서 온 새 문서 113편(6,932쪽)을 OCR 우선순위 5로 앞세웠다**(나머지 sync 대기는 10, [175](./devlog/20261224_175_Prioritize_yhjeong_Upload.md)). 12-24 아침에 더 온 13편(2,120쪽)도 5. 12-24 밤~12-25 새벽이면 끝난다
 - **새 문서는 OCR review를 거친다**(`PMSERVER_REVIEW=on`, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md)). **옛 문서 백필은 12-16에 멈췄다** — 다시 읽을 문서라서다. 멈춤 파일 `/srv/pmserver/review_backfill.stop`
 - **이 서버 GPU의 Chandra worker 0.2.1이 DiaRUGA에 양보하며 돈다**(12-21~, [163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)). DiaRUGA 검출이 `gpu_lock()` 직후 `/srv/chandra-ocr-worker/signal/yield`를 세우면 worker가 1~2초 안에 모델을 내리고, 신호가 걷히고 GPU가 300초 비면 다시 올라온다(DiaRUGA devlog 356).
   `.env`의 `POWER_MAX_W=150` — 재부팅으로 전력 한도가 풀리면 올라오지 않는다: `sudo nvidia-smi -pl 150`. 재시작 정책은 `unless-stopped`. 손으로 멈추기는 `cd /srv/chandra-ocr-worker && docker compose stop`(또는 `signal/yield`를 만든다). 옛 compose는 `docker-compose.yml.0.1.0`·`.0.2.0`. 이미지는 이 서버가 빌드·push한다(koprifossillab 로그인이 여기만 있다, ocrserver 세션이 요청)
