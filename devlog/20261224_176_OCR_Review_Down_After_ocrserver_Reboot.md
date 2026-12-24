@@ -30,5 +30,7 @@ wrapper는 거기에 입력을 썼고, 호스트의 screen 작업자는 HDD의 `
 
 ## 남은 일
 
-- **재발 방지**: ocrserver의 docker.service가 `/mnt/disk1` 마운트를 기다리게 하는 drop-in(`RequiresMountsFor=/mnt/disk1`).
-  sudo가 필요해 ocrserver 사용자가 직접 적용할 차례(12-24 기준 미적용). 적용 전 정전이 또 나면 같은 일이 난다.
+- ~~재발 방지~~ **적용됨(12-24, ocrserver 사용자가 sudo로)**: `/etc/systemd/system/docker.service.d/wait-disk1.conf`에
+  `[Unit] RequiresMountsFor=/mnt/disk1` + daemon-reload. docker.service가 mnt-disk1.mount를 Requires·After로 잡는 것을 확인, 다음 부팅부터.
+  대가: HDD가 마운트되지 않으면 Docker가 아예 안 떠 OCR 전체가 멈춘다 — 빈 폴더에 몰래 쓰는 것보다 드러나게 멈추는 쪽.
+- wrapper 시작 때 `/review`가 HDD인지 확인하는 기능은 없다(원하면 다음 wrapper 판에, ocrserver 쪽 결정).
