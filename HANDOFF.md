@@ -16,6 +16,8 @@
   일요일 되살리기 연습도 빠졌다(마지막 12-16, 9일을 넘기는 12-25부터 `rehearsal_stale`, 다음 차례 12-27 02:50)
 - **12-24: yhjeong의 폴더 소스 PAPER(33)에서 온 새 문서 113편(6,932쪽)을 OCR 우선순위 5로 앞세웠다**(나머지 sync 대기는 10, [175](./devlog/20261224_175_Prioritize_yhjeong_Upload.md)). 12-24 아침에 더 온 13편(2,120쪽)도 5. 12-24 밤~12-25 새벽이면 끝난다
 - **ocrserver 정전(12-23 13:55 리부팅)으로 review가 12-23 16:22~12-24 10:22 전부 실패**했다 — wrapper가 HDD 마운트보다 1초 먼저 떠서 NVMe 빈 폴더에 붙음. ocrserver가 고쳤고 gave_up 384행은 12-24 10:33 다시 대기로([176](./devlog/20261224_176_OCR_Review_Down_After_ocrserver_Reboot.md)). 재발 방지로 ocrserver docker가 `/mnt/disk1` 마운트를 기다린다(12-24 적용 — HDD가 안 붙으면 OCR 전체가 멈춘다)
+- **12-24 10:42~22:41 도판·review가 멈췄다** — ocrserver apt upgrade로 figures_worker가 재시작하며 Codex 로그인 확인이 순간 실패, 래치 정지([177](./devlog/20261224_177_Figures_And_Review_Paused_By_ocrserver_Upgrade.md)). 도판·review가 오래 0이면 ocrserver의 작업자 정지(`/figures/worker/resume`)부터 의심
+- **12-24 mirinaelee가 3,361편(134,986쪽)을 올렸다**(12:54~14:59, 우선순위 10). OCR 대기는 약 6,000편 18만 쪽
 - **새 문서는 OCR review를 거친다**(`PMSERVER_REVIEW=on`, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md)). **옛 문서 백필은 12-16에 멈췄다** — 다시 읽을 문서라서다. 멈춤 파일 `/srv/pmserver/review_backfill.stop`
 - **이 서버 GPU의 Chandra worker 0.2.1이 DiaRUGA에 양보하며 돈다**(12-21~, [163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)). DiaRUGA 검출이 `gpu_lock()` 직후 `/srv/chandra-ocr-worker/signal/yield`를 세우면 worker가 1~2초 안에 모델을 내리고, 신호가 걷히고 GPU가 300초 비면 다시 올라온다(DiaRUGA devlog 356).
   `.env`의 `POWER_MAX_W=150` — 재부팅으로 전력 한도가 풀리면 올라오지 않는다: `sudo nvidia-smi -pl 150`. 재시작 정책은 `unless-stopped`. 손으로 멈추기는 `cd /srv/chandra-ocr-worker && docker compose stop`(또는 `signal/yield`를 만든다). 옛 compose는 `docker-compose.yml.0.1.0`·`.0.2.0`. 이미지는 이 서버가 빌드·push한다(koprifossillab 로그인이 여기만 있다, ocrserver 세션이 요청)
