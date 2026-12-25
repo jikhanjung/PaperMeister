@@ -33,7 +33,7 @@
 
 ## 결정 대기
 
-- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed` + RRF. 모델은 **Qwen3-Embedding-4B**(12-25 사용자 결정, 1024차원 저장), ocrserver GPU 1에서 vLLM. 정할 것 — db 이미지 교체 시점, MCP 기본 mode
+- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed` + RRF. 모델은 **Qwen3-Embedding-4B**(12-25 사용자 결정, 1024차원 저장), ocrserver GPU 1에서 vLLM. **전체 백필(4B로 1주 안팎)은 지금 OCR·review·도판 대기열이 끝난 뒤**(12-25 사용자 결정), 그 전엔 시범·코드 준비만. 정할 것 — db 이미지 교체 시점, MCP 기본 mode
 
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다
