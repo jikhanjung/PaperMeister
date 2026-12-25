@@ -92,3 +92,31 @@ CLAUDE.md "Future Phases — Phase 2: Hybrid search (BM25 + embeddings)"를 서�
 - ocrserver GPU 경합: OCR review·도판 작업과 같은 GPU면 백필이 그쪽을 늦춘다 → 백필은 야간/유휴 때, 질의는 우선.
 - 디스크·메모리: PG에 6~8 GB 추가, HNSW는 메모리에 올라야 빠르다(shared_buffers 4 GB) — 색인 크기를 보고 조정.
 - 모델 교체 비용: 전량 재임베딩. 처음 고를 때 신중히.
+
+
+## ocrserver 답 (12-25)
+
+아무것도 설치하지 않은 상태의 답. 요지:
+
+- **GPU 메모리는 충분, 빈 시간대는 없다.** GPU 0(RTX 8000 48 GB)은 chandra-a 18.6 GB에 사용률 99–100%, GPU 1(RTX 8000 48 GB)은
+  Qwen llama-server 30.5 GB + panels_shadow 3.4 GB에 사용률 40–99%(review 부하). 후보 모델은 FP16 1–2 GB(배치 포함 2–4 GB)라 어디든 상주 가능.
+  지난 7일 OCR이 가장 적은 05시도 시간당 240쪽 — 밤에 비는 때가 없다. → **임베딩은 GPU 1에 두고 review가 밀리면 백필을 늦춘다**(GPU 0은 OCR을 직접 늦춤).
+- **Turing(sm_75) 제약**: vLLM·TEI 기본 이미지·flash-attention 계열은 Ampere 이상 전제가 많다. **llama.cpp server(`--embedding --pooling`)**가
+  가장 쉽다(이미 쓰는 고정 이미지, Turing 검증). Qwen3-Embedding-0.6B는 공식 GGUF, bge-m3도 GGUF 있음. TEI는 Turing 전용 이미지(확인 필요).
+  bge-m3의 sparse 출력은 FlagEmbedding/sentence-transformers가 있어야 — llama.cpp·TEI는 dense만.
+- **multilingual-e5-large는 최대 512토큰**이라 400–500토큰 조각이 경계에 걸린다 → 후보에서 뺀다. 조각 길이는 모델 토크나이저 기준.
+- **처리량(추정)**: 0.6B급 RTX 8000 단독 1만–2만 토큰/초 → 5.5–7억 토큰에 단독 10–20시간, review와 나눠 쓰면 **1–2일**. 새 문서분은 몇 분.
+  질의 1건 단독 10–30 ms, 바쁘면 수십–100 ms 이상.
+- **계약 의견**(반영):
+  - 모델은 서버가 하나로 고정, 다른 `model` 요청은 400. 응답에 `model, revision(파일 sha), dim, normalized` — 이쪽이 벡터와 함께 저장해 재임베딩 대상 판단.
+  - kind별 접두어(Qwen3 query instruction 등)는 **서버가 붙인다**.
+  - 요청당 상한(예: inputs 64개 또는 합계 32K 토큰), 입력별 `tokens`·`truncated`.
+  - `kind=query`는 우선 줄. 백필은 부하가 높으면 429/503 + Retry-After — 클라이언트(embed 단계)가 따른다.
+  - 기본 float, `encoding: "f16b64"`로 고름.
+  - 경로는 OCR wrapper보다 **LLM 쪽(/llm 계열)**이 맞을 수 있다 — OCR wrapper 재시작 때 검색 질의가 같이 끊기지 않게(ocrserver 쪽 결정).
+
+### 이에 따른 수정
+
+- 후보: **Qwen3-Embedding-0.6B vs bge-m3(dense)**, 둘 다 llama.cpp GGUF로 GPU 1에서. 시범에서 비교.
+- `PassageChunk`에 `model`과 함께 `model_revision` 저장. 조각 길이는 고른 모델의 토크나이저로 센다.
+- embed 단계는 429/503·Retry-After를 지키고, 질의 경로는 짧은 타임아웃(예: 1.5 s) 뒤 bm25로 물러난다.
