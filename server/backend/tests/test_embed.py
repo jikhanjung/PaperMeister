@@ -298,9 +298,9 @@ def test_a_run_without_spaces_is_cut_into_chunks():
 
 
 def test_passages_ask_vllm_to_truncate(data_dir, users, api, service, settings):
-    settings.PMSERVER_EMBED_MAX_TOKENS = 8192
+    settings.PMSERVER_EMBED_MAX_TOKENS = 2000
     embeddings.embed(['one'])
-    assert service.bodies[-1]['truncate_prompt_tokens'] == 8192
+    assert service.bodies[-1]['truncate_prompt_tokens'] == 2000
     settings.PMSERVER_EMBED_MAX_TOKENS = 0
     embeddings.embed(['two'])
     assert 'truncate_prompt_tokens' not in service.bodies[-1]

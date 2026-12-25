@@ -114,9 +114,10 @@ PMSERVER_EMBED_BATCH = int(os.environ.get('PMSERVER_EMBED_BATCH', '32'))
 PMSERVER_EMBED_PASS_SECONDS = float(os.environ.get('PMSERVER_EMBED_PASS_SECONDS', '20'))
 #: After each backfill request, rest this × the time it took before the next (GPU 1 is shared
 #: with Qwen review: 1.0 ≈ half the GPU's time, 0 = no rest). ocrserver tunes it by watching review.
-#: Sent as vLLM's truncate_prompt_tokens: an input longer than this is cut, not refused (the
-#: model's context is 8,192). 0 = not sent.
-PMSERVER_EMBED_MAX_TOKENS = int(os.environ.get('PMSERVER_EMBED_MAX_TOKENS', '8192'))
+#: Sent as vLLM's truncate_prompt_tokens: an input longer than this is cut, not refused. ocrserver
+#: serves at most 2,048 tokens (12-26, after long chunked-prefill inputs crashed the engine) and
+#: asks for 2,000 or less. 0 = not sent.
+PMSERVER_EMBED_MAX_TOKENS = int(os.environ.get('PMSERVER_EMBED_MAX_TOKENS', '2000'))
 PMSERVER_EMBED_REST = float(os.environ.get('PMSERVER_EMBED_REST', '1.0'))
 #: A search waits this long for its question's vector, then goes on with words only.
 PMSERVER_EMBED_QUERY_TIMEOUT = float(os.environ.get('PMSERVER_EMBED_QUERY_TIMEOUT', '1.5'))

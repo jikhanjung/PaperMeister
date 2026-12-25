@@ -19,6 +19,14 @@
   - 백필 요청 시간 초과 120 → 60 s, Down 뒤 기다림 2 → 10분: 서비스가 멈춰도 워커가 잃는 시간이 약 10%로.
   - 시험 2개 추가, 서버 379 passed, ruff 통과.
 
+## ocrserver 원인·조치 (06:11 KST 재기동)
+
+- 17:30·17:35 UTC vLLM이 "CUDA error: an illegal memory access"로 두 번 죽음 — 둘 다 약 6천 토큰 입력을 chunked prefill로 나눠 처리하던 중.
+  세 번째 기동 뒤 17:37부터 요청 하나를 붙든 채 멈춤(health는 200). 그동안 GPU를 붙잡아 review도 느려짐(평균 응답 6.0 s, 14.4 tok/s).
+- 조치: **입력 상한 8192 → 2048토큰**, chunked prefill·prefix cache 끔. 2,048을 넘으면 400 → 조각당 2,000 이하로 보내 달라고.
+- 우리: `PMSERVER_EMBED_MAX_TOKENS` 기본 **2000**. 운영 서비스에 확인 — 3,000단어 입력에 `truncate_prompt_tokens: 2000`을 붙이면 200(잘라서 받음),
+  안 붙이면 400 "maximum context length is 2048". 조각 평균 실제 482토큰이라 잘리는 일은 드물다.
+
 ## 다음
 
 서비스가 돌아오면: `truncate_prompt_tokens` 확인 → 병합·버전 → 배포(사용자 확인) → gave_up 3편 다시 대기로 → `PMSERVER_EMBED=on`.
