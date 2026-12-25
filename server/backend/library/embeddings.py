@@ -73,7 +73,7 @@ def normalise(vec: list[float]) -> list[float]:
 last_tokens: int | None = None
 
 
-def embed(texts: list[str], *, query: bool = False, timeout: float = 120.0) -> list[list[float]]:
+def embed(texts: list[str], *, query: bool = False, timeout: float = 60.0) -> list[list[float]]:
     """One vector a text, in order. A question is asked ahead of the backfill: passages carry
     vLLM's `priority` (lower first) and a question none, so it does not wait behind a batch."""
     global last_tokens
@@ -87,6 +87,8 @@ def embed(texts: list[str], *, query: bool = False, timeout: float = 120.0) -> l
             'dimensions': settings.PMSERVER_EMBED_DIM, 'encoding_format': 'float'}
     if not query:
         body['priority'] = BACKFILL_PRIORITY
+    if settings.PMSERVER_EMBED_MAX_TOKENS:      # vLLM: cut a longer input instead of a 400 for the batch
+        body['truncate_prompt_tokens'] = settings.PMSERVER_EMBED_MAX_TOKENS
     try:
         resp = _post(settings.PMSERVER_EMBED_URL + '/v1/embeddings', body, timeout)
     except requests.RequestException as exc:

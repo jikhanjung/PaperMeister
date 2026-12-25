@@ -287,3 +287,20 @@ def test_the_backfill_rests_between_requests(data_dir, users, api, service, sett
     while StageRun.objects.get(document=doc, stage=StageRun.EMBED).state != StageRun.DONE:
         embed_stage.run_pass()
     assert len(service.calls) == 6
+
+
+def test_a_run_without_spaces_is_cut_into_chunks():
+    """A table squashed into one 'word' (12,000 characters) once made an 8,193-token chunk."""
+    text = 'Intro words. ' + 'x1|' * 4000 + ' end.'
+    spans = chunks.spans(text)
+    assert len(spans) > 5 and spans[-1][1] == len(text)
+    assert all(b - a <= chunks.TARGET * 4 + chunks.MAX_WORD for a, b in spans)
+
+
+def test_passages_ask_vllm_to_truncate(data_dir, users, api, service, settings):
+    settings.PMSERVER_EMBED_MAX_TOKENS = 8192
+    embeddings.embed(['one'])
+    assert service.bodies[-1]['truncate_prompt_tokens'] == 8192
+    settings.PMSERVER_EMBED_MAX_TOKENS = 0
+    embeddings.embed(['two'])
+    assert 'truncate_prompt_tokens' not in service.bodies[-1]

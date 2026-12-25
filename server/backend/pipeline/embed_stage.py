@@ -31,7 +31,8 @@ from .models import StageRun
 
 log = logging.getLogger('pmserver.embed')
 
-DOWN_WAIT = timedelta(minutes=2)
+# A hung service costs the worker the request's timeout (60 s) each try, so try seldom.
+DOWN_WAIT = timedelta(minutes=10)
 BUSY_WAIT = timedelta(seconds=60)
 
 # When the next request may go (time.monotonic): the rest after the last one. One worker process.

@@ -18,7 +18,10 @@ MIN_TAIL = 80       # a last piece smaller than this joins the one before
 
 _CJK = 'ᄀ-ᇿ぀-ヿ㄰-㆏ㇰ-ㇿ㐀-䶿一-鿿가-힣豈-﫿'     # Hangul jamo, kana, Hangul compatibility, CJK ideographs, Hangul syllables
 _CJK_CHAR = re.compile(f'[{_CJK}]')
-_UNIT = re.compile(f'[{_CJK}]|[^\\s{_CJK}]+')
+# A run without spaces (a table squashed together, a broken text layer, a long URL) is cut every
+# MAX_WORD characters: one such run made a chunk of 8,193 real tokens, past the model's 8,192.
+MAX_WORD = 64
+_UNIT = re.compile(f'[{_CJK}]|[^\\s{_CJK}]{{1,{MAX_WORD}}}')
 _SENTENCE_END = re.compile(r'[.!?。！？]["\')\]]*$')
 
 
