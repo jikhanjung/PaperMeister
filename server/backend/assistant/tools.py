@@ -132,21 +132,37 @@ def _in_years(doc: Document, year_from, year_to) -> bool:
     return (year_from is None or y >= int(year_from)) and (year_to is None or y <= int(year_to))
 
 
+def _hits(r: dict) -> list[dict]:
+    return [{'page': m['page'], 'snippet': plain(m['snippet']), **({'via': m['via']} if 'via' in m else {})}
+            for m in r['matches'][:3]]
+
+
 def search(ctx: Context, query: str, collection_id=None, year_from=None, year_to=None,
-           limit: int = 20) -> dict:
+           limit: int = 20, mode: str | None = None) -> dict:
     limit = max(1, min(int(limit or 20), 50))
+    if mode is not None and mode not in library_search.MODES:
+        raise ToolError(f'mode is one of {", ".join(library_search.MODES)}')
     found = library_search.search(ctx.user, query, collection=_collection(ctx, collection_id),
-                                  limit=limit if year_from is None and year_to is None else 1000)
+                                  limit=limit if year_from is None and year_to is None else 1000, mode=mode)
     results = []
     for r in found:
         doc = r['document']
         if not _in_years(doc, year_from, year_to):
             continue
-        results.append({**_brief(ctx, doc),
-                        'hits': [{'page': m['page'], 'snippet': plain(m['snippet'])} for m in r['matches'][:3]]})
+        results.append({**_brief(ctx, doc), 'hits': _hits(r)})
         if len(results) >= limit:
             break
     return {'query': query, 'count': len(results), 'results': results}
+
+
+def similar(ctx: Context, doc_id, page=None, limit: int = 20) -> dict:
+    doc = _document(ctx, doc_id)
+    limit = max(1, min(int(limit or 20), 50))
+    found = library_search.similar(ctx.user, doc, None if page in (None, '') else int(page), limit)
+    if found is None:
+        raise ToolError(f'doc {doc.pk} has no embeddings yet' + (f' for page {page}' if page not in (None, '') else ''))
+    return {'doc_id': doc.pk, 'page': page, 'count': len(found),
+            'results': [{**_brief(ctx, r['document']), 'hits': _hits(r)} for r in found]}
 
 
 def _collection_paths(ctx: Context, doc: Document) -> list[str]:
@@ -541,7 +557,17 @@ TOOLS = {
         'Search for names as they are printed (genus names, formations, places), and try '
         'variants and synonyms when results are thin.'),
         {'query': {'type': 'string'}, 'collection_id': _COLLECTION, **_YEARS,
-         'limit': {'type': 'integer', 'description': 'papers, at most 50 (default 20)'}}, ['query']),
+         'limit': {'type': 'integer', 'description': 'papers, at most 50 (default 20)'},
+         'mode': {'type': 'string', 'enum': ['text', 'semantic', 'hybrid'],
+                  'description': 'text: the words as written (default); semantic: by meaning, for a question '
+                                 'put in your own words or papers in other languages; hybrid: both, fused. '
+                                 'A hit found by meaning says via "meaning". Without embeddings every mode is text.'}},
+        ['query']),
+    'similar': (similar, (
+        'Papers whose text is closest in meaning to a page of this paper (or the whole paper), with the '
+        'pages that are — other papers on the same taxa, beds or question, in any language.'),
+        {'doc_id': {'type': 'integer'}, 'page': {'type': 'integer', 'description': '1-based; default: the whole paper'},
+         'limit': {'type': 'integer', 'description': 'papers, at most 50 (default 20)'}}, ['doc_id']),
     'get_document': (get_document, (
         'One paper: bibliography, abstract, collections it is filed in, page count, how many figures '
         'and references it has, how often papers in the library cite it, and its section outline with pages.'),
@@ -647,7 +673,8 @@ def catalogue(writes: bool = False) -> list[dict]:
     return [{'name': name, 'description': desc,
              'inputSchema': {'type': 'object', 'properties': props, 'required': required}}
             for name, (_, desc, props, required) in TOOLS.items()
-            if (writes or name not in WIKI_WRITE) and (name != 'scoda_genus' or _scoda_on())]
+            if (writes or name not in WIKI_WRITE) and (name != 'scoda_genus' or _scoda_on())
+            and (name != 'similar' or library_search.semantic_ready())]
 
 
 def _scoda_on() -> bool:

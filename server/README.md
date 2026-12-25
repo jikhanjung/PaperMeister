@@ -148,6 +148,15 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_I2M_URL` | `PMSERVER_OCR_WRAPPER_URL` + `/i2m` | i2m(Image2Model) 주소. 3D 모델 단계와 `import_recon`이 쓴다. 비면 그 단계가 꺼진다 |
 | `PMSERVER_RECON_DIR` | `<PMSERVER_DATA_DIR>/recon` | 3D 모델 캐시(메시 gzip + 분할 그림 WebP, 모델당 ~0.45 MB). offsite 백업에는 들지 않는다(다시 만들 수 있음) |
 | `PMSERVER_REFS_MAX_JOBS` | `3` | 참고문헌을 동시에 파싱하는 문서 수(데스크톱 `refs_workers`). Qwen을 Info와 함께 쓴다 |
+| `PMSERVER_EMBED_URL` | 없음 | 임베딩 서비스(OpenAI 형식 `/v1/embeddings`, ocrserver vLLM) 주소. 비면 임베딩도 뜻 검색도 없다(아래 임베딩 검색) |
+| `PMSERVER_EMBED` | `off` | `on`이면 워커의 embed 단계가 돈다. 켜기 전엔 새 문서도 임베딩하지 않는다(GPU를 나눠 쓰므로 백필 시점에 켠다) |
+| `PMSERVER_EMBED_MODEL` | `Qwen/Qwen3-Embedding-4B` | 요청에 넣는 모델 이름. 바꾸면 `embed_backfill`이 전부 다시 넣는다 |
+| `PMSERVER_EMBED_DIM` | `1024` | 저장 차원(MRL). halfvec 열의 차원이라 바꾸려면 열을 지우고 전부 다시 |
+| `PMSERVER_EMBED_BATCH` | `32` | 요청 한 번에 보내는 조각 수 |
+| `PMSERVER_EMBED_PASS_SECONDS` | `20` | 워커 한 바퀴에 임베딩에 쓰는 최대 시간. 긴 문서는 다음 바퀴에 이어 간다 |
+| `PMSERVER_EMBED_QUERY_TIMEOUT` | `1.5` | 검색이 질문 벡터를 기다리는 시간(초). 넘으면 단어 검색만 |
+| `PMSERVER_EMBED_QUERY_INSTRUCTION` | 고생물 질문용 문장 | Qwen3-Embedding 질문 앞에 붙이는 지시문(`Instruct: …\nQuery:`). 비우면 안 붙인다 |
+| `PMSERVER_SEARCH_MODE` | `text` | 검색이 따로 말이 없을 때의 방식: `text`(bm25) · `semantic`(벡터) · `hybrid`(둘을 RRF로) |
 
 - **검색**: `GET /api/v1/search?q=…[&scope=all|mine][&collection=<id>][&limit=50]`.
   - 본문(`passage_fts`)과 표시 서지(`document_fts`, 제목·저자)를 bm25로 찾는다. 문서 단위로 `limit`개, 문서마다 스니펫 5개까지(일치는 `**…**`).
@@ -155,6 +164,15 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
   - 순서는 데스크톱의 제목 3단(`papermeister.search_rank`)이다. FTS5 문법 오류면 검색어를 다듬어(`search_rank.repair_query` — `M'Coy`·`Cuen-Romero`에 따옴표, 괄호 옆에 `AND`) 다시 찾고, 그래도 안 되면 전체를 한 구절로 찾는다.
   - `collection`은 내 컬렉션 id다(`GET /collections?source=`가 준다). 그 아래 컬렉션까지 포함한다.
 - FTS 테이블은 마이그레이션 0003이 만들고 트리거가 맞춘다. 직접 쓰지 않는다.
+
+## 임베딩 검색 ([P01](../devlog/20261225_P01_Hybrid_Search_With_Embeddings.md))
+
+- **조각**(`library/chunks.py`, `PassageChunk`): 쪽마다 passage를 이어 붙인 글을 약 450 토큰(추정), 50 토큰 겹침으로 자른다. 조각은 쪽을 넘지 않고 글자 범위(start·end)만 둔다 — 본문은 passage에 있다.
+- **벡터**(`library/vectors`): PostgreSQL에서는 `halfvec(PMSERVER_EMBED_DIM)` 열 + HNSW(cosine). 이 열은 마이그레이션이 아니라 **`manage.py embed_schema`**가 만든다 — db 이미지에 pgvector가 있어야 하기 때문(`pgvector/pgvector:pg18`, compose). `--index`는 HNSW 색인(백필 뒤가 싸다). SQLite는 0018의 BLOB(시험용, 전수 비교).
+- **embed 단계**(`pipeline/embed_stage.py`): `PMSERVER_EMBED=on` + 주소 + 열이 있을 때만. passage가 바뀌면(OCR·검토·글자층 교정) 다시 대기로 가고, 같은 쪽·같은 글의 조각은 다시 보내지 않는다. 429/503(Retry-After)·꺼짐은 기다리고, 쓸 수 없는 답(차원 다름 등)은 시도로 센다.
+- **백필**: `manage.py embed_backfill`(dry run) → `--execute`, `--collection N`(여러 번)·`--priority`·`--limit`. 모델이 바뀌면 옛 모델 조각을 가진 문서도 넣는다.
+- **검색**(`library/search.py`): `mode` = `text` | `semantic` | `hybrid`(bm25 목록과 벡터 목록을 RRF k=60으로). 질문 벡터를 못 얻으면(꺼짐·느림) 어느 mode든 `text`. 발췌에는 `via`(`words`/`meaning`)가 붙는다. 웹 검색은 `?mode=`, MCP `search`는 `mode` 인자, 새 MCP 도구 `similar(doc_id, page?)`(벡터가 있을 때만 목록에 나온다).
+- **평가**: `manage.py embed_eval 질문.json --user ID [--modes text,semantic,hybrid] [--k 10]` — recall@k·nDCG@k(읽기 전용).
 
 ## 조수 도구 — MCP (P01 1단계, 0.12.0)
 

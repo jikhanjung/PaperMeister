@@ -86,8 +86,10 @@ services:
   # `db`: PMSERVER_PG_HOST=db and PMSERVER_PG_PASSWORD in .env.django. Its data goes on a
   # disk of its own, away from the backups under db/backup (paleoserver: PMSERVER_PG_DATA on
   # the SSD, /data2). The major version is the one pg_dump has in the image (Dockerfile).
+  # pgvector/pgvector:pg18 is postgres:18 with the vector extension (embeddings, devlog
+  # 20261225_P01): the same data directory runs on either. Changing it is a restart of db.
   db:
-    image: postgres:18
+    image: pgvector/pgvector:pg18
     profiles: ["postgres"]
     environment:
       POSTGRES_USER: pmserver

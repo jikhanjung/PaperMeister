@@ -87,6 +87,7 @@ class Command(BaseCommand):
     def run_pass(self, once: bool = False) -> None:
         """Collect finished external jobs, then submit due ones, stage by stage."""
         from pipeline import (
+            embed_stage,
             figs_stage,
             info_stage,
             ocr_stage,
@@ -101,6 +102,7 @@ class Command(BaseCommand):
             ('refs', refs_stage.run_pass),
             ('figs', figs_stage.run_pass),
             ('recon', recon_stage.run_pass),
+            ('embed', embed_stage.run_pass),
         ):
             try:
                 counts = stage_pass()

@@ -244,6 +244,11 @@ def run(path: Path, into: str | None = None, tell=lambda _msg: None) -> dict:
     return {**report, 'database': into or live, 'seconds': round(time.monotonic() - started, 1)}
 
 
+#: Columns only SQLite has: the vectors' BLOB (on PostgreSQL a halfvec made by embed_schema).
+#: Vectors do not come over — the documents are embedded again.
+SQLITE_ONLY = {'library_passagechunk': {'embedding'}}
+
+
 def _fill(source, name: str, say) -> dict:
     with connect(name, autocommit=True) as con, con.cursor() as cur:
         columns = _columns(cur)
@@ -258,7 +263,7 @@ def _fill(source, name: str, say) -> dict:
         if left or columns.keys() - tables:
             raise Failed(f'tables differ: {sorted(left | (columns.keys() - tables))}')
         for table, cols in columns.items():
-            have = {r[1] for r in source.execute(f'PRAGMA table_info({_q(table)})')}
+            have = {r[1] for r in source.execute(f'PRAGMA table_info({_q(table)})')} - SQLITE_ONLY.get(table, set())
             if have != {c for c, _ in cols}:
                 raise Failed(f'{table}: columns differ: {sorted(have ^ {c for c, _ in cols})}')
 

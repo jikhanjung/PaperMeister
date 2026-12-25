@@ -1,0 +1,231 @@
+"""Embeddings: chunks, the embed stage, meaning search and the MCP tools (devlog 20261225_P01)."""
+import zlib
+
+import pytest
+from django.core.management import call_command
+from django.db import connection
+
+from assistant import tools
+from library import chunks, embeddings, search, vectors
+from library.models import PassageChunk
+from pipeline import embed_stage, ocr_stage
+from pipeline.models import StageRun
+
+from .test_search import doc_with
+
+DIM = 16
+# Words that mean the same go to the same dimension: what a real model does, in small.
+CONCEPTS = {'trilobite': 0, 'trilobites': 0, 'arthropod': 0, 'arthropods': 0,
+            'boring': 1, 'borings': 1, 'drill': 1, 'drilled': 1, 'holes': 1,
+            'brachiopod': 2, 'brachiopods': 2, 'shells': 2, 'lamp': 2}
+
+
+def fake_vector(text: str) -> list[float]:
+    vec = [0.0] * DIM
+    for word in text.lower().replace('.', ' ').split():
+        dim = CONCEPTS.get(word, 3 + zlib.crc32(word.encode()) % (DIM - 3))
+        vec[dim] += 3.0 if word in CONCEPTS else 0.2
+    return vec if any(vec) else [1.0] + [0.0] * (DIM - 1)
+
+
+class FakeService:
+    """POST /v1/embeddings: records each call's inputs; `status`/`dims` make it misbehave."""
+
+    def __init__(self):
+        self.calls, self.status, self.dims, self.retry_after = [], 200, DIM, None
+
+    def __call__(self, url, body, timeout):
+        assert url.endswith('/v1/embeddings') and body['dimensions'] == DIM
+        self.calls.append(list(body['input']))
+        service = self
+
+        class Resp:
+            status_code = service.status
+            headers = {'Retry-After': str(service.retry_after)} if service.retry_after else {}
+            text = 'busy'
+
+            @staticmethod
+            def json():
+                return {'data': [{'index': i, 'embedding': (fake_vector(t) + [0.0] * DIM)[:service.dims]}
+                                 for i, t in enumerate(body['input'])]}
+        return Resp()
+
+
+@pytest.fixture
+def service(settings, monkeypatch):
+    settings.PMSERVER_EMBED_URL = 'http://ocrserver:8001'
+    settings.PMSERVER_EMBED = True
+    settings.PMSERVER_EMBED_DIM = DIM
+    settings.PMSERVER_EMBED_MODEL = 'test-embed'
+    settings.PMSERVER_EMBED_QUERY_INSTRUCTION = ''
+    fake = FakeService()
+    monkeypatch.setattr(embeddings, '_post', fake)
+    if connection.vendor == 'postgresql':      # pgvector: what manage.py embed_schema makes
+        from library.vectors import postgres
+        postgres.ensure_schema(index=True)
+    return fake
+
+
+def run_all():
+    total = {'embedded': 0, 'done': 0}
+    for _ in range(10):
+        counts = embed_stage.run_pass()
+        if not counts or not any(counts.values()):
+            break
+        for k in total:
+            total[k] += counts[k]
+    return total
+
+
+# ── chunks ──────────────────────────────────────────────────────────────────
+
+def test_spans_cover_the_text_overlap_and_end_at_sentences():
+    text = ' '.join(f'Sentence {i} is about the trilobites of Korea.' for i in range(400))
+    spans = chunks.spans(text)
+    assert spans[0][0] == 0 and spans[-1][1] == len(text)
+    for (a0, a1), (b0, b1) in zip(spans, spans[1:], strict=False):
+        assert b0 < a1 < b1                      # overlapping, moving on
+        assert text[a0:a1].endswith('.')         # cut at a sentence's end
+    assert chunks.spans('') == [] and chunks.spans('just a few words') == [(0, 16)]
+    hangul = '삼엽충' * 500
+    assert all(b - a <= chunks.TARGET for a, b in chunks.spans(hangul))   # a character a token
+
+
+# ── the stage ───────────────────────────────────────────────────────────────
+
+def test_the_stage_is_off_unless_asked(data_dir, users, api, settings):
+    settings.PMSERVER_EMBED_URL = 'http://ocrserver:8001'
+    settings.PMSERVER_EMBED = False
+    doc_with(api, 'alice', 'off', ['trilobites everywhere'])
+    assert not StageRun.objects.filter(stage=StageRun.EMBED).exists()
+    assert embed_stage.run_pass() == {}
+
+
+def test_embeds_a_document_and_sends_only_changed_words_again(data_dir, users, api, service):
+    pages = ['Trilobite borings in a Cambrian shale. ' * 5, 'Brachiopod shells on page two. ' * 5]
+    doc = doc_with(api, 'alice', 'emb', pages)
+    run = StageRun.objects.get(document=doc, stage=StageRun.EMBED)
+    assert run.state == StageRun.PENDING
+    assert run_all() == {'embedded': 2, 'done': 1}
+    run.refresh_from_db()
+    assert run.state == StageRun.DONE
+    rows = list(PassageChunk.objects.filter(document=doc).order_by('page'))
+    assert [r.page for r in rows] == [1, 2] and {r.model for r in rows} == {'test-embed@16'}
+    assert len(vectors.of_document(doc.pk)) == 2 and len(vectors.of_document(doc.pk, 2)) == 1
+    # The second page is corrected: only it goes back to the service; the first keeps its vector.
+    first = rows[0].pk
+    service.calls.clear()
+    ocr_stage.rebuild_passages(doc, {'pages': [{'page': 0, 'markdown': pages[0]},
+                                               {'page': 1, 'markdown': 'Brachiopod valves, corrected. ' * 5}]})
+    run.refresh_from_db()
+    assert run.state == StageRun.PENDING
+    assert run_all() == {'embedded': 1, 'done': 1}
+    assert service.calls == [['Brachiopod valves, corrected. ' * 4 + 'Brachiopod valves, corrected.']]
+    assert PassageChunk.objects.filter(document=doc).count() == 2
+    assert PassageChunk.objects.filter(pk=first).exists()
+
+
+def test_a_new_model_embeds_everything_again(data_dir, users, api, service, settings):
+    doc = doc_with(api, 'alice', 'model', ['Trilobite borings. ' * 5])
+    run_all()
+    settings.PMSERVER_EMBED_MODEL = 'test-embed-2'
+    call_command('embed_backfill', '--execute', stdout=open('/dev/null', 'w'))
+    assert run_all()['done'] == 1
+    assert set(PassageChunk.objects.filter(document=doc).values_list('model', flat=True)) == {'test-embed-2@16'}
+
+
+def test_busy_is_waited_for_and_a_wrong_answer_counts(data_dir, users, api, service):
+    doc = doc_with(api, 'alice', 'busy', ['Trilobite borings. ' * 5])
+    run = StageRun.objects.get(document=doc, stage=StageRun.EMBED)
+    service.status, service.retry_after = 503, 30
+    assert embed_stage.run_pass() == {'embedded': 0, 'done': 0}
+    run.refresh_from_db()
+    assert run.state == StageRun.PENDING and run.attempts == 0 and run.next_check_at is not None
+    assert embed_stage.run_pass() == {'embedded': 0, 'done': 0}    # not due yet: nothing sent
+    assert len(service.calls) == 1
+    StageRun.objects.filter(pk=run.pk).update(next_check_at=None)
+    service.status, service.dims = 200, DIM - 1
+    embed_stage.run_pass()
+    run.refresh_from_db()
+    assert run.attempts == 1 and 'dimensions' in run.error and not PassageChunk.objects.filter(document=doc).exists()
+
+
+def test_backfill_queues_what_has_no_vectors(data_dir, users, api, settings, service):
+    settings.PMSERVER_EMBED = False
+    a = doc_with(api, 'alice', 'bf1', ['Trilobite borings. ' * 5])
+    doc_with(api, 'alice', 'bf2', ['Brachiopod shells. ' * 5])
+    assert not StageRun.objects.filter(stage=StageRun.EMBED).exists()
+    call_command('embed_backfill', stdout=open('/dev/null', 'w'))             # a dry run queues nothing
+    assert not StageRun.objects.filter(stage=StageRun.EMBED).exists()
+    call_command('embed_backfill', '--execute', '--limit', '1', stdout=open('/dev/null', 'w'))
+    assert list(StageRun.objects.filter(stage=StageRun.EMBED).values_list('document_id', 'priority')) == [(a.pk, StageRun.BACKFILL)]
+
+
+# ── search ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def library(data_dir, users, api, service):
+    bored = doc_with(api, 'alice', 'bored', ['Trilobite borings: round holes made by a predator. ' * 3],
+                     title='Predation on Cambrian faunas')
+    shells = doc_with(api, 'bob', 'shells', ['Brachiopod shells from the Ordovician of Korea. ' * 3])
+    run_all()
+    return bored, shells
+
+
+def found(user, q, **kw):
+    return [r['document'].pk for r in search.search(user, q, **kw)]
+
+
+def test_meaning_finds_what_the_words_do_not(library, users):
+    bored, shells = library
+    alice = users[0]
+    assert found(alice, 'arthropod drill', mode='text') == []
+    assert found(alice, 'arthropod drill', mode='semantic')[0] == bored.pk
+    assert found(alice, 'arthropod drill', mode='hybrid')[0] == bored.pk
+    hit = search.search(alice, 'arthropod drill', mode='hybrid')[0]
+    assert hit['matches'][0]['via'] == 'meaning' and 'Trilobite borings' in hit['matches'][0]['snippet']
+    # By words and by meaning, the word match is shown first.
+    both = search.search(alice, 'brachiopod', mode='hybrid')[0]
+    assert both['document'].pk == shells.pk and both['matches'][0]['via'] == 'words'
+
+
+def test_without_a_question_vector_every_mode_is_text(library, users, service, settings):
+    alice = users[0]
+    service.status = 503
+    assert found(alice, 'brachiopod', mode='semantic') == [library[1].pk]
+    settings.PMSERVER_EMBED_URL = ''
+    assert found(alice, 'arthropod drill', mode='hybrid') == []
+    assert search.semantic_ready() is False
+
+
+def test_the_default_mode_is_the_setting(library, users, settings):
+    settings.PMSERVER_SEARCH_MODE = 'text'
+    assert found(users[0], 'arthropod drill') == []
+    settings.PMSERVER_SEARCH_MODE = 'hybrid'
+    assert found(users[0], 'arthropod drill')[0] == library[0].pk
+
+
+def test_similar_papers(library, users):
+    bored, shells = library
+    near = search.similar(users[0], shells)
+    assert [r['document'].pk for r in near][:1] == [bored.pk] and near[0]['matches'][0]['via'] == 'meaning'
+    assert search.similar(users[0], shells, page=9) is None
+
+
+# ── MCP ─────────────────────────────────────────────────────────────────────
+
+def test_mcp_search_mode_and_similar(library, users):
+    bored, shells = library
+    ctx = tools.Context(user=users[0], url=lambda path: 'http://testserver' + path)
+    out = tools.call(ctx, 'search', {'query': 'arthropod drill', 'mode': 'semantic'})
+    assert out['results'][0]['doc_id'] == bored.pk and out['results'][0]['hits'][0]['via'] == 'meaning'
+    with pytest.raises(tools.ToolError):
+        tools.call(ctx, 'search', {'query': 'x', 'mode': 'vibes'})
+    assert 'similar' in [t['name'] for t in tools.catalogue()]
+    near = tools.call(ctx, 'similar', {'doc_id': shells.pk})
+    assert near['results'][0]['doc_id'] == bored.pk
+
+
+def test_mcp_has_no_similar_without_embeddings(data_dir, users, settings):
+    settings.PMSERVER_EMBED_URL = ''
+    assert 'similar' not in [t['name'] for t in tools.catalogue()]

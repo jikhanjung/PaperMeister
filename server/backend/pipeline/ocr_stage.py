@@ -84,6 +84,10 @@ def _replace_passages(doc: Document, rows: list[Passage]) -> None:
     lock_document(doc.pk)
     Passage.objects.filter(document=doc).delete()
     Passage.objects.bulk_create(rows, batch_size=1000)
+    from . import embed_stage  # new words: their vectors (kept chunks are not sent again)
+    priority = (StageRun.objects.filter(document=doc, stage=StageRun.OCR)
+                .values_list('priority', flat=True).first())
+    embed_stage.enqueue(doc, StageRun.SYNC if priority is None else priority)
 
 
 def rebuild_passages(doc: Document, raw: dict) -> int:

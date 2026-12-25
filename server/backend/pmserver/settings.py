@@ -99,6 +99,26 @@ PMSERVER_FIGS_MAX_JOBS = int(os.environ.get('PMSERVER_FIGS_MAX_JOBS', '2'))
 PMSERVER_I2M_URL = (os.environ.get('PMSERVER_I2M_URL')
                     or (PMSERVER_OCR_WRAPPER_URL + '/i2m' if PMSERVER_OCR_WRAPPER_URL else '')).rstrip('/')
 PMSERVER_RECON_DIR = Path(os.environ.get('PMSERVER_RECON_DIR') or PMSERVER_DATA_DIR / 'recon')
+# Embeddings (pipeline/embed_stage.py, library/embeddings.py, devlog 20261225_P01): an
+# OpenAI-style /v1/embeddings (vLLM on ocrserver). Empty URL → no embedding and no meaning search.
+PMSERVER_EMBED_URL = os.environ.get('PMSERVER_EMBED_URL', '').rstrip('/')
+#: The worker's embed stage — off until the backfill is meant to run (the GPU is shared).
+PMSERVER_EMBED = os.environ.get('PMSERVER_EMBED', 'off').strip().lower() in ('1', 'on', 'true', 'yes')
+PMSERVER_EMBED_MODEL = os.environ.get('PMSERVER_EMBED_MODEL', 'Qwen/Qwen3-Embedding-4B')
+#: Stored dimensions (the model's Matryoshka prefix); changing it means embedding everything again.
+PMSERVER_EMBED_DIM = int(os.environ.get('PMSERVER_EMBED_DIM', '1024'))
+PMSERVER_EMBED_BATCH = int(os.environ.get('PMSERVER_EMBED_BATCH', '32'))
+#: Seconds a worker pass may spend embedding, so the other stages are not kept waiting.
+PMSERVER_EMBED_PASS_SECONDS = float(os.environ.get('PMSERVER_EMBED_PASS_SECONDS', '20'))
+#: A search waits this long for its question's vector, then goes on with words only.
+PMSERVER_EMBED_QUERY_TIMEOUT = float(os.environ.get('PMSERVER_EMBED_QUERY_TIMEOUT', '1.5'))
+#: Qwen3-Embedding reads a question with an instruction before it; passages go in as they are.
+PMSERVER_EMBED_QUERY_INSTRUCTION = os.environ.get(
+    'PMSERVER_EMBED_QUERY_INSTRUCTION',
+    'Given a question about palaeontology, stratigraphy or geology, retrieve passages of '
+    'scientific papers that answer it')
+#: What search does when not told: text (bm25 only), semantic (vectors only) or hybrid (both, RRF).
+PMSERVER_SEARCH_MODE = os.environ.get('PMSERVER_SEARCH_MODE', 'text').strip().lower()
 #: Papers parsed for references at once — Qwen is shared with Info and the desktop (refs_workers 4).
 PMSERVER_REFS_MAX_JOBS = int(os.environ.get('PMSERVER_REFS_MAX_JOBS', '3'))
 

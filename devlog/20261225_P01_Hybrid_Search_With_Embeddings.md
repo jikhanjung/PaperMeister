@@ -73,6 +73,10 @@ CLAUDE.md "Future Phases — Phase 2: Hybrid search (BM25 + embeddings)"를 서�
 3. text / semantic / hybrid를 recall@10, nDCG@10으로 비교, 모델 2개 비교.
 4. hybrid가 정확명칭형에서 text보다 나빠지지 않고 개념·다국어형에서 뚜렷이 나으면 전체로.
 
+## 진행
+
+- 12-25 서버 코드 완료(브랜치 `embed-search`, [178](./20261225_178_Embedding_Search_Server_Code.md)) — 운영 미반영.
+
 ## 순서
 
 1. ocrserver: GPU 여유·모델 후보·`/embed` 계약 확인 (12-25 요청)

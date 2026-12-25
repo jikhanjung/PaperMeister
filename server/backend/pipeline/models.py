@@ -36,8 +36,9 @@ class StageRun(models.Model):
     FIGS = 'figs'
     REVIEW = 'review'    # ocrserver's look at doubtful OCR words (devlog 20261215_P03)
     RECON = 'recon'      # i2m 3-D models of cranidium panels (devlog 20261214_P01)
+    EMBED = 'embed'      # vectors of the text, for meaning search (devlog 20261225_P01)
     STAGES = [(OCR, 'OCR'), (REVIEW, 'OCR review'), (INFO, 'Info'), (REFS, 'References'), (FIGS, 'Figures'),
-              (RECON, '3-D models')]
+              (RECON, '3-D models'), (EMBED, 'Embeddings')]
 
     PENDING = 'pending'
     SUBMITTED = 'submitted'

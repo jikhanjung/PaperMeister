@@ -69,6 +69,7 @@ from .queries import (
     visible_collections,
     visible_documents,
 )
+from .search import MODES as SEARCH_MODES
 from .search import collection_documents, search, shown_subtree, subtree_ids, with_snippets
 from .snapshot import FOLDER_ROOT
 from .text_view import (
@@ -339,12 +340,14 @@ def search_page(request):
         # Who I share with and what they keep private are part of the key: a change shows at once.
         peers = sorted(peer_ids(request.user))
         sharing = (peers, sorted(hidden_collection_ids(peers)))
-        key = 'search-ranked:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk, sharing)).encode()).hexdigest()
+        mode = request.GET.get('mode') if request.GET.get('mode') in SEARCH_MODES else None
+        key = 'search-ranked:' + hashlib.sha256(repr((request.user.pk, q, scope, collection and collection.pk, sharing,
+                                                      mode or settings.PMSERVER_SEARCH_MODE)).encode()).hexdigest()
         cached = cache.get(key)
         if cached is None:
             started = time.monotonic()
             results = search(request.user, q, scope=scope, collection=collection, limit=SEARCH_CAP,
-                             snippets=False)
+                             snippets=False, mode=mode)
             took = time.monotonic() - started
             cache.set(key, (results, took), SEARCH_CACHE_SECONDS)
         else:

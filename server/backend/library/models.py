@@ -190,6 +190,27 @@ class ItemCollection(models.Model):
         constraints = [models.UniqueConstraint(fields=['item', 'collection'], name='item_in_collection_once')]
 
 
+class PassageChunk(models.Model):
+    """A span of one page's text (library.chunks) and its embedding (devlog 20261225_P01).
+
+    The vector is not a Django field: `embedding` is a halfvec column on PostgreSQL (made by
+    `manage.py embed_schema`, which needs pgvector) and a float16 BLOB on SQLite (migration
+    0018), read and written through library.vectors only. `model` names what made it
+    (embeddings.model_tag); a row whose model is not the current one is embedded again.
+    """
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='chunks')
+    page = models.IntegerField()
+    ord = models.IntegerField()                  # order on the page
+    start = models.IntegerField()                # span of chunks.page_text(the page's passages)
+    end = models.IntegerField()
+    text_hash = models.CharField(max_length=40)
+    model = models.CharField(max_length=128)
+
+    class Meta:
+        indexes = [models.Index(fields=['document', 'page'])]
+
+
 class Passage(models.Model):
     """A paragraph-level piece of a document's OCR text (papermeister.ocr_text).
 
