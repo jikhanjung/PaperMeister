@@ -65,6 +65,15 @@ ocrserver가 상시 엔드포인트(`<OCR 주소>/embed`, 인증 없음 — 내�
   워커가 다른 단계를 오래 못 보는 일이 없게. 실패한 요청도 걸린 만큼 쉰다(`finally`).
 - 시험 `test_the_backfill_rests_between_requests`(가짜 시계). 서버 전체 377 passed, ruff 통과.
 
+## 운영 배포 (12-25 19:29 KST, 사용자 확인)
+
+- `/srv/pmserver/docker-compose.yml` db 이미지 `postgres:18` → `pgvector/pgvector:pg18`(백업 `.bak-20261225-pgvector`), `.env.django`에
+  `PMSERVER_EMBED_URL=http://172.16.112.150:8080/embed`, `PMSERVER_EMBED=off`(백업 `.bak-20261225-embed`).
+- `deploy.sh 0.33.0`: pre_deploy 덤프 0.80 GB(22,484문서) 뒤 db 포함 재생성, 0.33.0 정상(healthz의 degraded는 예전부터인 `rehearsal_stale`).
+  마이그레이션 library 0018·pipeline 0008 적용, `embed_schema` → 확장 vector + `embedding halfvec(1024)` 열.
+- `embed_backfill` dry run: 서비스 설정됨, 단계 꺼짐, 열 준비됨, 대상 17,045문서. 엔드포인트에 시험 요청 1개 200(0.06 s).
+- 다음: 컬렉션 하나 시범(스위치 켬 + 워커 재시작) → `embed_eval` → 전체.
+
 ## 남은 것 / 열린 점
 
 - 조각 길이 추정은 영어에서 실제보다 큼(1,333자 ≈ 추정 450, 실제 약 300토큰) — 시범에서 응답의 토큰 수를 보고 TARGET 조정.

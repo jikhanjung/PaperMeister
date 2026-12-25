@@ -33,7 +33,7 @@
 
 ## 결정 대기
 
-- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed` + RRF. 모델은 **Qwen3-Embedding-4B**(12-25 사용자 결정, 1024차원 저장), ocrserver GPU 1에서 vLLM. 서버 코드는 브랜치 `embed-search`에 완료·미배포([178](./devlog/20261225_178_Embedding_Search_Server_Code.md), 스위치 꺼진 채 배포 가능). **전체 백필(4B로 1주 안팎)은 지금 OCR·review·도판 대기열이 끝난 뒤**(12-25 사용자 결정), 그 전엔 시범·코드 준비만. 정할 것 — db 이미지 교체 시점, MCP 기본 mode
+- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed`(`http://172.16.112.150:8080/embed`, 인증 없음) + RRF. 모델 **Qwen3-Embedding-4B**(1024차원), ocrserver GPU 1 vLLM. **0.33.0 운영 배포 완료**(12-25 19:29, db 이미지 pgvector/pgvector:pg18, `embed_schema` 완료, `PMSERVER_EMBED=off`) — [178](./devlog/20261225_178_Embedding_Search_Server_Code.md). 백필은 **대기열을 기다리지 않고 지금 느리게**(12-25 사용자 결정 변경, ocrserver 요청): `PMSERVER_EMBED_REST`(기본 1.0 = 요청 시간만큼 쉼, GPU 절반) — ocrserver가 review 속도를 보고 조정 요청. 다음: 컬렉션 시범(후보 "1. Cloudina" 109편) → `embed_eval` → 전체(17,045편, 3–4일) → `embed_schema --index` → MCP 기본 mode 결정
 
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다
