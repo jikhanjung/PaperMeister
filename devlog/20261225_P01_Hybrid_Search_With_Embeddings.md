@@ -1,0 +1,94 @@
+# P01 — 임베딩(벡터) 검색을 더해 하이브리드 검색으로
+
+2026-12-25 계획. 사용자 제안("MCP로 전문 검색을 서비스하고 있으니 vector DB로 embedding도 같이"), 진행 결정 12-25.
+CLAUDE.md "Future Phases — Phase 2: Hybrid search (BM25 + embeddings)"를 서버에서 먼저 한다.
+
+## 목표
+
+- MCP `search`(과 웹 검색)가 **뜻으로 찾기**를 한다 — 질문 단어와 논문 표현이 달라도(boring / drill hole / healed injury),
+  **다른 언어로 쓰인 논문**도(중·러·한·독·불 논문을 영어 질문으로).
+- **비슷한 대목/논문 찾기**(`similar`)를 새로 연다.
+- 지금의 bm25는 **그대로 남긴다** — 학명·지층명·표본 번호처럼 글자가 맞아야 하는 검색은 bm25가 낫다. 둘을 순위 합치기(RRF)로 섞는다.
+
+## 하지 않는 것
+
+- 별도 벡터 DB(Qdrant·Milvus 등). 같은 PostgreSQL에 pgvector — 권한·컬렉션·연도 필터와 bm25를 한 SQL에서 합치고,
+  백업·되살리기 연습(pgbackup)에 그대로 들어가게.
+- 데스크톱 앱 변경. 데스크톱 검색(SQLite FTS5)은 손대지 않는다.
+- LLM 재랭킹, 질의 해석. 필요하면 다음 단계.
+
+## 현재 조건 (12-25 측정)
+
+| 항목 | 값 |
+|---|---|
+| Passage | 511,688행, 평균 4,329자, 합계 약 22억 자(≈ 5.5억 토큰). 문서 약 2.2만 편(OCR 끝난 것 1.67만) |
+| DB | 이미지 `postgres:18` — **pgvector 없음**(pg_trgm만). passage 테이블 4.7 GB |
+| paleoserver GPU | RTX 3060 Ti 8 GB — Chandra OCR이 98% 쓰고 DiaRUGA에 양보 중. 임베딩에 쓸 수 없다 |
+| ocrserver | wrapper(OCR review·도판·LLM·i2m)가 이미 있다 — 임베딩 엔드포인트를 여기에 더하는 것이 자연스럽다 |
+
+## 설계
+
+### 1. DB: pgvector
+
+- `docker-compose.yml`의 db 이미지를 `pgvector/pgvector:pg18`로(같은 PG 18 + vector 확장, 데이터 디렉터리 호환).
+  컨테이너 재생성 = 짧은 정지. 마이그레이션에서 `CREATE EXTENSION IF NOT EXISTS vector`.
+- 서버 이미지에 `pgvector`(Python, Django 필드) 추가. **SQLite에서도 코드가 돌아야 한다**(테스트·개발) — 벡터 열은
+  PostgreSQL에서만 만들고, SQLite에서는 BLOB에 float16을 넣고 작은 표본을 numpy로 훑는다(테스트용).
+
+### 2. 조각: `PassageChunk`
+
+- passage를 **약 400~500 토큰, 50 토큰 겹침**으로 자른다. 쪽 경계를 넘지 않는다 → 각 조각에 document·page가 있어
+  인용 `[doc N p.M]`이 그대로 된다. 도판 캡션(Figure·FigureEntry)도 조각으로 넣는다(`kind`).
+- 열: document, page, passage(nullable), figure(nullable), kind, ord, text_hash, `embedding halfvec(D)`, model.
+- 예상: 110만~150만 행. D=1024 halfvec로 벡터 ≈ 2.5~3 GB, HNSW(m=16) 색인 비슷한 크기 → **6~8 GB 늘어남**.
+- 본문이 바뀌면(OCR review, 글자층 교정 등 passage를 다시 쓰는 곳) 그 문서의 조각을 지우고 다시 임베딩 대기로.
+  `text_hash`가 같은 조각은 벡터를 재사용.
+
+### 3. 파이프라인: `embed` 단계
+
+- `StageRun.stage='embed'`. OCR(+review)이 passage를 쓰면 Info·References·Figures와 나란히 넣는다.
+- 배치로 조각 텍스트를 ocrserver에 보내 벡터를 받아 저장. 동시 작업 상한(`PMSERVER_EMBED_MAX_JOBS`), 실패 재시도는 기존 단계와 같게.
+- **백필**: 끝난 1.67만 편 전체를 우선순위 BACKFILL로. 새 문서가 먼저.
+
+### 4. ocrserver 엔드포인트 (ocrserver 세션에 요청할 계약 초안)
+
+- `POST /embed` `{model, inputs: [str], kind: "passage"|"query"}` → `{model, dim, vectors: [[float]]}`(또는 base64 float16).
+- 질의 임베딩은 **검색 때마다** 부르므로 짧은 지연(수십 ms)이 필요 — 배치 백필과 큐를 나눈다(질의 우선).
+- 모델 후보(로컬, 다국어): **bge-m3**(1024차원, 8k 문맥, 100+ 언어), **Qwen3-Embedding-0.6B**(1024차원, 다국어, 지시문 지원),
+  multilingual-e5-large. 시범에서 둘 이상 비교해 고른다. 모델을 바꾸면 전부 다시 임베딩해야 하므로 `model` 열로 구분.
+- 계산량: 5.5억 토큰 1회 — 소형 모델·GPU 한 장으로 대략 하루 안팎(GPU에 따라). 이후엔 새 문서분만(하루 수천 쪽).
+
+### 5. 검색: 하이브리드
+
+- `library/search.py`에 `mode='hybrid'|'text'|'semantic'`. hybrid = bm25 상위 N개 문서 + 벡터 상위 N개 조각(문서로 묶음)을
+  **RRF**(k=60)로 합친다. 허용 문서 집합(권한·컬렉션) 필터는 지금 그대로, 벡터 쪽은 HNSW 검색 뒤 필터(넉넉히 뽑아서).
+- 결과 모양은 지금과 같다(문서 + 쪽 + 발췌). 벡터로만 찾은 문서는 조각 본문을 발췌로.
+- MCP: `search`에 `mode`(기본값은 시범 평가 뒤 결정), 새 도구 `similar(doc_id, page?)`. 웹 검색 화면에도 같은 옵션.
+- 질의 임베딩이 실패하면(ocrserver 꺼짐) **bm25만으로 조용히 돌아간다**.
+
+## 시범과 평가 (전체 백필 전에)
+
+1. 컬렉션 하나(약 500편, 다국어가 섞인 것)를 임베딩.
+2. 평가 질문 30~50개: 실제 MCP 질의 기록 + 개념형·다국어형·정확명칭형을 고르게. 각 질문에 "맞는 문서" 표시.
+3. text / semantic / hybrid를 recall@10, nDCG@10으로 비교, 모델 2개 비교.
+4. hybrid가 정확명칭형에서 text보다 나빠지지 않고 개념·다국어형에서 뚜렷이 나으면 전체로.
+
+## 순서
+
+1. ocrserver: GPU 여유·모델 후보·`/embed` 계약 확인 (12-25 요청)
+2. 서버 코드: pgvector 필드·`PassageChunk`·조각내기·`embed` 단계·하이브리드 검색·MCP `mode`/`similar` + 테스트(SQLite 경로 포함)
+3. 운영: db 이미지 교체(사용자 확인 후, 짧은 정지) → 마이그레이션 → 시범 컬렉션 → 평가
+4. 전체 백필 → MCP 기본값 결정 → 매뉴얼·HANDOFF
+
+## 정할 것
+
+- 임베딩 모델(시범 비교 후), 계산 위치(ocrserver GPU 여유에 달림)
+- db 이미지 교체 시점(운영 정지)
+- MCP `search`의 기본 mode
+- 도판 캡션을 같은 색인에 넣을지 따로 둘지(시범에서 결정)
+
+## 위험
+
+- ocrserver GPU 경합: OCR review·도판 작업과 같은 GPU면 백필이 그쪽을 늦춘다 → 백필은 야간/유휴 때, 질의는 우선.
+- 디스크·메모리: PG에 6~8 GB 추가, HNSW는 메모리에 올라야 빠르다(shared_buffers 4 GB) — 색인 크기를 보고 조정.
+- 모델 교체 비용: 전량 재임베딩. 처음 고를 때 신중히.

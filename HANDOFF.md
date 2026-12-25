@@ -33,6 +33,8 @@
 
 ## 결정 대기
 
+- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed` + RRF. ocrserver GPU 여유·모델·계약을 묻는 중. 정할 것 — 모델, db 이미지 교체 시점, MCP 기본 mode
+
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다
 - **다시 읽기 3단계를 어디까지**([P02](./devlog/20261216_P02_Reread_Old_OCR.md)) — 순서는 정해졌다(새 PDF → 끊긴 쪽 → temperature 1.0 문서). 키릴·한중일을 먼저 하고, 나머지 40만 쪽은 그 결과를 보고 다시 묻는다
