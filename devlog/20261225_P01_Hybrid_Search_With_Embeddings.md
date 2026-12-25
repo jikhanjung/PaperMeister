@@ -136,3 +136,16 @@ CLAUDE.md "Future Phases — Phase 2: Hybrid search (BM25 + embeddings)"를 서�
 
 → 계약은 `/v1/embeddings`(OpenAI 호환)를 기본으로 하고, 앞 절의 요구(서버 고정 모델·revision·정규화 여부·kind별 접두어·상한·429)는
 그 앞의 얇은 래퍼(LLM 쪽 경로)가 맡는다. 시범 순서: **Qwen3-Embedding-0.6B(vLLM) 먼저**, bge-m3는 인코더가 도는지 함께 확인.
+
+
+## 모델 결정: Qwen3-Embedding-4B (12-25 사용자 결정)
+
+후보 비교(0.6B vs 4B, bge-m3) 없이 **Qwen3-Embedding-4B**로 간다. 근거: 다국어 검색 품질(0.6B보다 뚜렷이 높음), 디코더라 vLLM·Turing 경로가 chandra와 같음,
+32K 문맥, 질의 지시문, MRL로 차원을 줄여 저장, Apache 2.0.
+
+- 저장 차원 **1024**(MRL, 원래 2560) — 벡터·색인 크기는 앞 추정 그대로. 시범에서 1024와 2560을 몇 건 비교만.
+- vLLM: `--runner pooling --dtype float16`, GPU 1. FP16 가중치 ≈ 8 GB + 여유 → `--gpu-memory-utilization` ≈ 0.22–0.25(약 11–12 GB).
+  GPU 1 여유 약 15 GB라 빠듯 — ocrserver가 실제 사용량을 보고 정한다.
+- 처리량: 0.6B의 대략 1/5–1/6 → 백필은 GPU 1을 review와 나눠 쓰면 **3–6일** 추정(시범 1만 조각으로 잰다). 새 문서분은 여전히 금방.
+- 질의 지연이 0.6B보다 늘어난다 — 질의 우선 줄과 1.5 s 타임아웃(넘으면 bm25만)은 그대로.
+- **다음 단계 후보**: 재정렬 모델(Qwen3-Reranker)로 하이브리드 상위 50개 다시 순위. bge-m3는 예비.
