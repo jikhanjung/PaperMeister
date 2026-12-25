@@ -74,6 +74,15 @@ ocrserver가 상시 엔드포인트(`<OCR 주소>/embed`, 인증 없음 — 내�
 - `embed_backfill` dry run: 서비스 설정됨, 단계 꺼짐, 열 준비됨, 대상 17,045문서. 엔드포인트에 시험 요청 1개 200(0.06 s).
 - 다음: 컬렉션 하나 시범(스위치 켬 + 워커 재시작) → `embed_eval` → 전체.
 
+## 시범과 전체 백필 (12-25 저녁)
+
+- 19:31:50 KST 시범 시작: `.env.django` `PMSERVER_EMBED=on`, `docker compose up -d --no-deps worker`(web·assistant는 재생성 안 함 —
+  web 컨테이너는 아직 off라 web에서 쓰는 passage(데스크톱 결과 가져오기 등)는 embed로 안 들어간다. 나중 `embed_backfill`이 줍는다).
+  컬렉션 30 "1. Cloudina" 109편 + 실수로 컬렉션 109 "Automatic landmark" 7편, 우선순위 5.
+- 속도 약 1,570–1,600토큰/초(ocrserver 측정과 일치), 조각당 실제 466–482토큰(TARGET 450과 맞음), 오류 0.
+- ocrserver review 비교: 시작 전 1,744건/h·응답 3.42 s·39.1 tok/s → 시작 후 1,487건/h·3.71 s(+8%)·29.2 tok/s(−25%). k=1.0 유지 권고.
+- 20:16:38 KST 사용자 결정으로 전체 백필: 16,925편 우선순위 30. 예상 4–5일. 끝나면 `embed_schema --index`, `embed_eval`, MCP 기본 mode.
+
 ## 남은 것 / 열린 점
 
 - 조각 길이 추정은 영어에서 실제보다 큼(1,333자 ≈ 추정 450, 실제 약 300토큰) — 시범에서 응답의 토큰 수를 보고 TARGET 조정.
