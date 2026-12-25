@@ -102,6 +102,8 @@ PMSERVER_RECON_DIR = Path(os.environ.get('PMSERVER_RECON_DIR') or PMSERVER_DATA_
 # Embeddings (pipeline/embed_stage.py, library/embeddings.py, devlog 20261225_P01): an
 # OpenAI-style /v1/embeddings (vLLM on ocrserver). Empty URL → no embedding and no meaning search.
 PMSERVER_EMBED_URL = os.environ.get('PMSERVER_EMBED_URL', '').rstrip('/')
+#: Sent as `Authorization: Bearer` when set (the nginx path / vLLM --api-key in front of it).
+PMSERVER_EMBED_API_KEY = os.environ.get('PMSERVER_EMBED_API_KEY', '')
 #: The worker's embed stage — off until the backfill is meant to run (the GPU is shared).
 PMSERVER_EMBED = os.environ.get('PMSERVER_EMBED', 'off').strip().lower() in ('1', 'on', 'true', 'yes')
 PMSERVER_EMBED_MODEL = os.environ.get('PMSERVER_EMBED_MODEL', 'Qwen/Qwen3-Embedding-4B')

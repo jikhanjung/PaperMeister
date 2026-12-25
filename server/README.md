@@ -149,6 +149,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_RECON_DIR` | `<PMSERVER_DATA_DIR>/recon` | 3D 모델 캐시(메시 gzip + 분할 그림 WebP, 모델당 ~0.45 MB). offsite 백업에는 들지 않는다(다시 만들 수 있음) |
 | `PMSERVER_REFS_MAX_JOBS` | `3` | 참고문헌을 동시에 파싱하는 문서 수(데스크톱 `refs_workers`). Qwen을 Info와 함께 쓴다 |
 | `PMSERVER_EMBED_URL` | 없음 | 임베딩 서비스(OpenAI 형식 `/v1/embeddings`, ocrserver vLLM) 주소. 비면 임베딩도 뜻 검색도 없다(아래 임베딩 검색) |
+| `PMSERVER_EMBED_API_KEY` | 없음 | 있으면 `Authorization: Bearer`로 보낸다(ocrserver nginx 경로의 키) |
 | `PMSERVER_EMBED` | `off` | `on`이면 워커의 embed 단계가 돈다. 켜기 전엔 새 문서도 임베딩하지 않는다(GPU를 나눠 쓰므로 백필 시점에 켠다) |
 | `PMSERVER_EMBED_MODEL` | `Qwen/Qwen3-Embedding-4B` | 요청에 넣는 모델 이름. 바꾸면 `embed_backfill`이 전부 다시 넣는다 |
 | `PMSERVER_EMBED_DIM` | `1024` | 저장 차원(MRL). halfvec 열의 차원이라 바꾸려면 열을 지우고 전부 다시 |

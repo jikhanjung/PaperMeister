@@ -89,6 +89,8 @@ def advance(doc_id: int, deadline: float) -> tuple[bool, int]:
             return False, done
         batch = need[i:i + settings.PMSERVER_EMBED_BATCH]
         vecs = embeddings.embed([c['text'] for c in batch])
+        if embeddings.last_tokens:
+            _count_tokens(doc_id, len(batch), embeddings.last_tokens)
         with transaction.atomic():
             made = PassageChunk.objects.bulk_create([
                 PassageChunk(document_id=doc_id, page=c['page'], ord=c['ord'], start=c['start'], end=c['end'],
@@ -112,6 +114,16 @@ def advance(doc_id: int, deadline: float) -> tuple[bool, int]:
         PassageChunk.objects.filter(pk__in=gone).delete()
         PassageChunk.objects.bulk_update(kept, ['ord', 'start', 'end'], batch_size=500)
     return True, done
+
+
+def _count_tokens(doc_id: int, n_chunks: int, tokens: int) -> None:
+    """Real tokens a chunk, kept on the run (embed_backfill reports the mean): TARGET is an estimate."""
+    run = StageRun.objects.filter(document_id=doc_id, stage=StageRun.EMBED).first()
+    if run is not None:
+        data = dict(run.data or {})
+        data['chunks'] = data.get('chunks', 0) + n_chunks
+        data['tokens'] = data.get('tokens', 0) + tokens
+        StageRun.objects.filter(pk=run.pk).update(data=data)
 
 
 # ── the worker's pass ───────────────────────────────────────────────────────

@@ -37,6 +37,7 @@ class FakeService:
     def __call__(self, url, body, timeout):
         assert url.endswith('/v1/embeddings') and body['dimensions'] == DIM
         self.calls.append(list(body['input']))
+        self.bodies = getattr(self, 'bodies', []) + [body]
         service = self
 
         class Resp:
@@ -47,7 +48,8 @@ class FakeService:
             @staticmethod
             def json():
                 return {'data': [{'index': i, 'embedding': (fake_vector(t) + [0.0] * DIM)[:service.dims]}
-                                 for i, t in enumerate(body['input'])]}
+                                 for i, t in enumerate(body['input'])],
+                        'usage': {'prompt_tokens': 7 * len(body['input'])}}
         return Resp()
 
 
@@ -229,3 +231,25 @@ def test_mcp_search_mode_and_similar(library, users):
 def test_mcp_has_no_similar_without_embeddings(data_dir, users, settings):
     settings.PMSERVER_EMBED_URL = ''
     assert 'similar' not in [t['name'] for t in tools.catalogue()]
+
+
+def test_passages_wait_behind_questions_and_tokens_are_counted(library, users, service):
+    bored, _ = library
+    assert all(b.get('priority') == embeddings.BACKFILL_PRIORITY for b in service.bodies)   # the backfill
+    search.search(users[0], 'arthropod drill', mode='semantic')
+    assert 'priority' not in service.bodies[-1]                                              # a question
+    run = StageRun.objects.get(document=bored, stage=StageRun.EMBED)
+    assert run.data == {'chunks': 1, 'tokens': 7}
+
+
+def test_the_key_goes_as_a_bearer_token(settings, monkeypatch):
+    seen = {}
+
+    def post(url, json, timeout, headers):
+        seen['headers'] = headers
+        raise embeddings.requests.ConnectionError('no')
+    monkeypatch.setattr(embeddings.requests, 'post', post)
+    settings.PMSERVER_EMBED_URL, settings.PMSERVER_EMBED_API_KEY = 'http://x', 'k3y'
+    with pytest.raises(embeddings.Down):
+        embeddings.embed(['a'])
+    assert seen['headers'] == {'Authorization': 'Bearer k3y'}

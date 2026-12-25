@@ -36,6 +36,11 @@ class Command(BaseCommand):
                           f'vector column {"ready" if vectors.ready() else "missing (manage.py embed_schema)"}')
         self.stdout.write(f'embed runs: {runs or "none"}; chunks {PassageChunk.objects.count()} '
                           f'(this model {PassageChunk.objects.filter(model=tag).count()})')
+        sized = list(StageRun.objects.filter(stage=StageRun.EMBED, data__has_key='tokens')
+                     .values_list('data', flat=True))
+        if sized:
+            n, t = sum(d['chunks'] for d in sized), sum(d['tokens'] for d in sized)
+            self.stdout.write(f'real tokens a chunk: {t / n:.0f} over {n} chunks (chunks.TARGET is an estimate)')
         docs = Document.objects.filter(ocr_state=Stage.DONE)
         if collection:
             ids = set()

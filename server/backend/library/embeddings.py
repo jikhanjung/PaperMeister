@@ -13,6 +13,9 @@ import math
 import requests
 from django.conf import settings
 
+#: vLLM `--scheduling-policy priority`: passages wait behind questions (priority 0, the default).
+BACKFILL_PRIORITY = 10
+
 
 class EmbedError(Exception):
     pass
@@ -47,7 +50,9 @@ def query_text(question: str) -> str:
 
 
 def _post(url: str, body: dict, timeout: float):
-    return requests.post(url, json=body, timeout=timeout)
+    key = settings.PMSERVER_EMBED_API_KEY
+    return requests.post(url, json=body, timeout=timeout,
+                         headers={'Authorization': f'Bearer {key}'} if key else None)
 
 
 def _retry_after(resp) -> float | None:
@@ -64,8 +69,15 @@ def normalise(vec: list[float]) -> list[float]:
     return [x / norm for x in vec]
 
 
+#: prompt tokens the last answer reported (usage.prompt_tokens), or None — chunk sizes are tuned by it.
+last_tokens: int | None = None
+
+
 def embed(texts: list[str], *, query: bool = False, timeout: float = 120.0) -> list[list[float]]:
-    """One vector a text, in order."""
+    """One vector a text, in order. A question is asked ahead of the backfill: passages carry
+    vLLM's `priority` (lower first) and a question none, so it does not wait behind a batch."""
+    global last_tokens
+    last_tokens = None
     if not texts:
         return []
     if not configured():
@@ -73,6 +85,8 @@ def embed(texts: list[str], *, query: bool = False, timeout: float = 120.0) -> l
     inputs = [query_text(t) for t in texts] if query else list(texts)
     body = {'model': settings.PMSERVER_EMBED_MODEL, 'input': inputs,
             'dimensions': settings.PMSERVER_EMBED_DIM, 'encoding_format': 'float'}
+    if not query:
+        body['priority'] = BACKFILL_PRIORITY
     try:
         resp = _post(settings.PMSERVER_EMBED_URL + '/v1/embeddings', body, timeout)
     except requests.RequestException as exc:
@@ -88,6 +102,10 @@ def embed(texts: list[str], *, query: bool = False, timeout: float = 120.0) -> l
         vectors = [[float(x) for x in d['embedding']] for d in data]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise Wrong(f'embed: an answer without vectors ({exc})') from exc
+    try:
+        last_tokens = int(resp.json().get('usage', {}).get('prompt_tokens'))
+    except (TypeError, ValueError, AttributeError):
+        last_tokens = None
     if len(vectors) != len(texts):
         raise Wrong(f'embed: {len(vectors)} vectors for {len(texts)} texts')
     dim = settings.PMSERVER_EMBED_DIM

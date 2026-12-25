@@ -39,6 +39,19 @@
 3. ocrserver `/v1/embeddings`(Qwen3-Embedding-4B) 주소를 `PMSERVER_EMBED_URL`에. 시범: `embed_backfill --collection N --execute` + `PMSERVER_EMBED=on`, 평가 질문으로 `embed_eval`.
 4. 전체 백필은 지금 대기열이 끝난 뒤(사용자 결정) → `embed_schema --index` → MCP 기본 mode 결정.
 
+## ocrserver 시범 결과 반영 (12-25 저녁)
+
+ocrserver가 Qwen3-Embedding-4B를 GPU 1에서 vLLM으로 띄워 잰 결과(컨테이너는 내림, 상시 엔드포인트는 백필 때):
+`dimensions=1024` 됨(로컬 경로라 `--hf-overrides '{"is_matryoshka": true}'` 필요), 응답은 정규화됨. GPU 1에 +10.1 GB(남는 것 4.4 GB), review 오류 없음.
+처리량 약 4,800 tok/s(GPU 1을 Qwen과 나눠) → 백필 약 1.4–1.7일. fp16 대 bf16 코사인 0.9998+, 순위 같음.
+질의 지연: 한가할 때 25–55 ms, 백필 중 우선순위 없으면 13–24 **초**, `--scheduling-policy priority` + 묶음 2048이면 0.46–0.92 s.
+
+그래서 서버 코드에:
+- 문서 조각 요청 body에 `"priority": 10`(vLLM 확장, 작을수록 먼저), 질의는 없이(0) — `embeddings.BACKFILL_PRIORITY`.
+- `PMSERVER_EMBED_API_KEY` → `Authorization: Bearer`(ocrserver가 nginx 경로에 키를 붙여 열 예정).
+- 응답의 `usage.prompt_tokens`를 run.data(chunks·tokens)에 쌓고 `embed_backfill`이 조각당 실제 토큰 평균을 보인다 — TARGET 보정용.
+  (시범 조각은 OCR 마크다운 1,700자에 평균 693토큰, 글자당 0.41 — HTML 태그가 섞인 원본이라 passage 본문보다 많을 것.)
+
 ## 남은 것 / 열린 점
 
 - 조각 길이 추정은 영어에서 실제보다 큼(1,333자 ≈ 추정 450, 실제 약 300토큰) — 시범에서 응답의 토큰 수를 보고 TARGET 조정.
