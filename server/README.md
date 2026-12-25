@@ -155,6 +155,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `PMSERVER_EMBED_DIM` | `1024` | 저장 차원(MRL). halfvec 열의 차원이라 바꾸려면 열을 지우고 전부 다시 |
 | `PMSERVER_EMBED_BATCH` | `32` | 요청 한 번에 보내는 조각 수 |
 | `PMSERVER_EMBED_PASS_SECONDS` | `20` | 워커 한 바퀴에 임베딩에 쓰는 최대 시간. 긴 문서는 다음 바퀴에 이어 간다 |
+| `PMSERVER_EMBED_REST` | `1.0` | 요청 하나가 끝나면 그 요청에 걸린 시간 × 이 값만큼 쉬고 다음을 보낸다(GPU 1을 Qwen 검토와 나눠 쓴다. 1.0이면 GPU 시간의 약 절반, 0이면 쉬지 않음) |
 | `PMSERVER_EMBED_QUERY_TIMEOUT` | `1.5` | 검색이 질문 벡터를 기다리는 시간(초). 넘으면 단어 검색만 |
 | `PMSERVER_EMBED_QUERY_INSTRUCTION` | 고생물 질문용 문장 | Qwen3-Embedding 질문 앞에 붙이는 지시문(`Instruct: …\nQuery:`). 비우면 안 붙인다 |
 | `PMSERVER_SEARCH_MODE` | `text` | 검색이 따로 말이 없을 때의 방식: `text`(bm25) · `semantic`(벡터) · `hybrid`(둘을 RRF로) |

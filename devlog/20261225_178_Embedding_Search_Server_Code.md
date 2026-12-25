@@ -37,7 +37,7 @@
 1. 브랜치 병합 → 버전 올림 → 빌드·배포. 스위치가 꺼져 있어 동작은 그대로(마이그레이션: 빈 표 하나, stage 선택지).
 2. 호스트 compose의 db 이미지를 `pgvector/pgvector:pg18`로 → db 재시작(짧은 정지). 이후 `embed_schema`.
 3. ocrserver `/v1/embeddings`(Qwen3-Embedding-4B) 주소를 `PMSERVER_EMBED_URL`에. 시범: `embed_backfill --collection N --execute` + `PMSERVER_EMBED=on`, 평가 질문으로 `embed_eval`.
-4. 전체 백필은 지금 대기열이 끝난 뒤(사용자 결정) → `embed_schema --index` → MCP 기본 mode 결정.
+4. ~~전체 백필은 지금 대기열이 끝난 뒤~~ → 12-25 사용자 결정 변경: **지금 느리게 시작**(아래 "쉬는 시간") → 끝나면 `embed_schema --index` → MCP 기본 mode 결정.
 
 ## ocrserver 시범 결과 반영 (12-25 저녁)
 
@@ -51,6 +51,19 @@ ocrserver가 Qwen3-Embedding-4B를 GPU 1에서 vLLM으로 띄워 잰 결과(컨�
 - `PMSERVER_EMBED_API_KEY` → `Authorization: Bearer`(ocrserver가 nginx 경로에 키를 붙여 열 예정).
 - 응답의 `usage.prompt_tokens`를 run.data(chunks·tokens)에 쌓고 `embed_backfill`이 조각당 실제 토큰 평균을 보인다 — TARGET 보정용.
   (시범 조각은 OCR 마크다운 1,700자에 평균 693토큰, 글자당 0.41 — HTML 태그가 섞인 원본이라 passage 본문보다 많을 것.)
+
+## 쉬는 시간 (12-25 밤, ocrserver 요청)
+
+ocrserver가 상시 엔드포인트(`<OCR 주소>/embed`, 인증 없음 — 내부망 정책)를 열면서 백필을 대기열을 기다리지 않고 지금
+느리게 시작하자고 했고 사용자가 동의했다(A). GPU 1은 평소에도 Qwen 검토로 평균 76% 바쁘고, 시범 때 쉬지 않고 보내니 검토가
+시간당 1,859건 → 약 990건으로 줄었다. vLLM은 요청 하나 안의 32개를 연달아 처리하므로 동시 요청을 1로 줄이는 것만으로는
+느려지지 않는다 — 요청 사이에 쉬어야 한다.
+
+- `PMSERVER_EMBED_REST`(기본 1.0): 요청 하나가 끝나면 걸린 시간 × 이 값만큼 쉬고 다음을 보낸다. 1.0 ≈ GPU 시간의 절반.
+  ocrserver가 검토 속도를 보고 키우자고 하면 env만 바꾼다. 예상 속도 초당 2,000–2,400토큰, 3–4일.
+- 쉬는 시간은 바퀴(`PASS_SECONDS`) 안에서만 잔다. 바퀴를 넘기는 쉼은 다음 바퀴들이 바로 돌아가며 기다린다 —
+  워커가 다른 단계를 오래 못 보는 일이 없게. 실패한 요청도 걸린 만큼 쉰다(`finally`).
+- 시험 `test_the_backfill_rests_between_requests`(가짜 시계). 서버 전체 377 passed, ruff 통과.
 
 ## 남은 것 / 열린 점
 

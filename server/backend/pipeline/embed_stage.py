@@ -7,6 +7,10 @@ document carries on next pass — each batch of chunks is kept as it comes, and 
 embedded with the current model (same page, same text) is not sent again. That is also what
 makes a corrected text cheap: only the chunks whose words changed go back to the GPU.
 
+- The GPU is shared (Qwen review runs on it), so after each request the stage rests for
+  `PMSERVER_EMBED_REST` × the time the request took before sending the next: 1.0 leaves the GPU
+  about half the time to the others. Resting is kept within the pass; a rest that runs past it is
+  waited out in the next passes (they return at once), so the worker never sleeps longer.
 - The service busy (429/503) or down is waited for, not counted.
 - An answer that cannot be used counts; three make gave_up.
 """
@@ -29,6 +33,20 @@ log = logging.getLogger('pmserver.embed')
 
 DOWN_WAIT = timedelta(minutes=2)
 BUSY_WAIT = timedelta(seconds=60)
+
+# When the next request may go (time.monotonic): the rest after the last one. One worker process.
+_resume_at = 0.0
+_clock = time.monotonic
+_sleep = time.sleep
+
+
+def _rest_left() -> float:
+    return max(0.0, _resume_at - _clock())
+
+
+def _rested(elapsed: float) -> None:
+    global _resume_at
+    _resume_at = _clock() + max(0.0, elapsed) * max(0.0, settings.PMSERVER_EMBED_REST)
 
 
 def enabled() -> bool:
@@ -85,10 +103,19 @@ def advance(doc_id: int, deadline: float) -> tuple[bool, int]:
             need.append(c)
     done = 0
     for i in range(0, len(need), settings.PMSERVER_EMBED_BATCH):
-        if done and time.monotonic() > deadline:
+        if done and _clock() > deadline:
             return False, done
+        rest = _rest_left()
+        if rest:
+            if _clock() + rest > deadline:
+                return False, done
+            _sleep(rest)
         batch = need[i:i + settings.PMSERVER_EMBED_BATCH]
-        vecs = embeddings.embed([c['text'] for c in batch])
+        sent = _clock()
+        try:
+            vecs = embeddings.embed([c['text'] for c in batch])
+        finally:
+            _rested(_clock() - sent)
         if embeddings.last_tokens:
             _count_tokens(doc_id, len(batch), embeddings.last_tokens)
         with transaction.atomic():
@@ -131,8 +158,10 @@ def _count_tokens(doc_id: int, n_chunks: int, tokens: int) -> None:
 def run_pass(now: datetime | None = None) -> dict:
     if not enabled() or not vectors.ready():
         return {}
+    deadline = _clock() + settings.PMSERVER_EMBED_PASS_SECONDS
+    if _clock() + _rest_left() > deadline:      # still resting after the last request
+        return {}
     now = now or timezone.now()
-    deadline = time.monotonic() + settings.PMSERVER_EMBED_PASS_SECONDS
     counts = {'embedded': 0, 'done': 0}
     due = (StageRun.objects.filter(Q(next_check_at__isnull=True) | Q(next_check_at__lte=now),
                                    stage=StageRun.EMBED, state=StageRun.PENDING)
@@ -156,7 +185,7 @@ def run_pass(now: datetime | None = None) -> dict:
             run.state, run.error, run.attempts, run.next_check_at = StageRun.DONE, '', 0, None
             run.save(update_fields=['state', 'error', 'attempts', 'next_check_at', 'updated_at'])
             counts['done'] += 1
-        if time.monotonic() > deadline:
+        if _clock() > deadline or (not finished and _rest_left()):
             break
     return counts
 

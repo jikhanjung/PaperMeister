@@ -112,6 +112,9 @@ PMSERVER_EMBED_DIM = int(os.environ.get('PMSERVER_EMBED_DIM', '1024'))
 PMSERVER_EMBED_BATCH = int(os.environ.get('PMSERVER_EMBED_BATCH', '32'))
 #: Seconds a worker pass may spend embedding, so the other stages are not kept waiting.
 PMSERVER_EMBED_PASS_SECONDS = float(os.environ.get('PMSERVER_EMBED_PASS_SECONDS', '20'))
+#: After each backfill request, rest this × the time it took before the next (GPU 1 is shared
+#: with Qwen review: 1.0 ≈ half the GPU's time, 0 = no rest). ocrserver tunes it by watching review.
+PMSERVER_EMBED_REST = float(os.environ.get('PMSERVER_EMBED_REST', '1.0'))
 #: A search waits this long for its question's vector, then goes on with words only.
 PMSERVER_EMBED_QUERY_TIMEOUT = float(os.environ.get('PMSERVER_EMBED_QUERY_TIMEOUT', '1.5'))
 #: Qwen3-Embedding reads a question with an instruction before it; passages go in as they are.

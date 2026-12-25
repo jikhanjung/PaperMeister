@@ -60,6 +60,8 @@ def service(settings, monkeypatch):
     settings.PMSERVER_EMBED_DIM = DIM
     settings.PMSERVER_EMBED_MODEL = 'test-embed'
     settings.PMSERVER_EMBED_QUERY_INSTRUCTION = ''
+    settings.PMSERVER_EMBED_REST = 0.0
+    monkeypatch.setattr(embed_stage, '_resume_at', 0.0)
     fake = FakeService()
     monkeypatch.setattr(embeddings, '_post', fake)
     if connection.vendor == 'postgresql':      # pgvector: what manage.py embed_schema makes
@@ -253,3 +255,35 @@ def test_the_key_goes_as_a_bearer_token(settings, monkeypatch):
     with pytest.raises(embeddings.Down):
         embeddings.embed(['a'])
     assert seen['headers'] == {'Authorization': 'Bearer k3y'}
+
+
+def test_the_backfill_rests_between_requests(data_dir, users, api, service, settings, monkeypatch):
+    """Each request is followed by a rest of REST × its time; a rest past the pass ends the pass."""
+    clock = {'t': 1000.0}
+    slept = []
+    monkeypatch.setattr(embed_stage, '_clock', lambda: clock['t'])
+    monkeypatch.setattr(embed_stage, '_sleep', lambda s: (slept.append(s), clock.__setitem__('t', clock['t'] + s)))
+    real = embeddings._post
+
+    def slow(url, body, timeout):          # every request takes 4 s of GPU
+        clock['t'] += 4.0
+        return real(url, body, timeout)
+    monkeypatch.setattr(embeddings, '_post', slow)
+    settings.PMSERVER_EMBED_BATCH = 1
+    settings.PMSERVER_EMBED_REST = 1.5
+    settings.PMSERVER_EMBED_PASS_SECONDS = 18
+    doc = doc_with(api, 'alice', 'rest', [f'Trilobite page {i}. ' * 5 for i in range(6)])
+    counts = embed_stage.run_pass()
+    # 4 s request, 6 s rest, 4 s request; the next rest would end past the 18 s pass.
+    assert counts == {'embedded': 2, 'done': 0} and slept == [6.0]
+    # The next pass waits out the rest left, then goes on the same way.
+    assert embed_stage.run_pass() == {'embedded': 2, 'done': 0} and slept == [6.0, 6.0, 6.0]
+    # A rest longer than a pass: the pass returns at once, without sleeping.
+    settings.PMSERVER_EMBED_REST = 10.0
+    embed_stage._rested(4.0)
+    assert embed_stage.run_pass() == {} and len(slept) == 3
+    settings.PMSERVER_EMBED_REST = 0.0
+    clock['t'] += 100
+    while StageRun.objects.get(document=doc, stage=StageRun.EMBED).state != StageRun.DONE:
+        embed_stage.run_pass()
+    assert len(service.calls) == 6
