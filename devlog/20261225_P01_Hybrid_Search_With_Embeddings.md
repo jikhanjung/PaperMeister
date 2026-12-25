@@ -120,3 +120,19 @@ CLAUDE.md "Future Phases — Phase 2: Hybrid search (BM25 + embeddings)"를 서�
 - 후보: **Qwen3-Embedding-0.6B vs bge-m3(dense)**, 둘 다 llama.cpp GGUF로 GPU 1에서. 시범에서 비교.
 - `PassageChunk`에 `model`과 함께 `model_revision` 저장. 조각 길이는 고른 모델의 토크나이저로 센다.
 - embed 단계는 429/503·Retry-After를 지키고, 질의 경로는 짧은 타임아웃(예: 1.5 s) 뒤 bm25로 물러난다.
+
+
+## 서빙은 vLLM으로 (12-25 정정)
+
+사용자 지적("vLLM 잘 쓰고 있는데 왜") — ocrserver의 Chandra(chandra-a)가 바로 그 RTX 8000에서 vLLM으로 돈다. ocrserver가 정정하고 다시 조사(설치 없음):
+
+- chandra-a: vLLM 0.21.0, torch 2.11 + CUDA 13.0, attention 백엔드 FLASHINFER, sm_75에서 정상. 단 `--dtype float16`(Turing엔 bf16 없음).
+- **Qwen3-Embedding-0.6B**: upstream `vllm/vllm-openai:v0.21.0` + HF 캐시, `--runner pooling`, `--dtype float16`, GPU 1,
+  `--gpu-memory-utilization 0.08`(≈3.9 GB). 디코더라 chandra와 같은 attention 경로 — **가장 확실한 후보**. 원래 bf16이라 시범에서 fp16 결과를 bf16과 몇 건 비교.
+- **bge-m3**: 인코더(XLM-RoBERTa, 양방향 attention) — vLLM 지원 목록엔 있으나 Turing에서 실제로 도는지 띄워 봐야 안다. sparse는 vLLM에서도 안 나옴.
+- vLLM 장점: 연속 배치·CUDA graph로 백필 처리량↑, OpenAI 호환 `/v1/embeddings`, Qwen3 `dimensions`(MRL), HF 원본 가중치(GGUF 변환 걱정 없음),
+  `--scheduling-policy priority`(임베딩에서도 되는지 확인 필요). 단점: 이미지 10 GB대, 첫 기동 몇 분, 메모리 1–2 GB 더.
+- 처리량: 앞 추정의 위쪽(단독 ~2만 토큰/초). GPU 1을 review와 나눠 쓰므로 **백필 하루 안팎**. 정확한 값은 시범 1만 조각으로.
+
+→ 계약은 `/v1/embeddings`(OpenAI 호환)를 기본으로 하고, 앞 절의 요구(서버 고정 모델·revision·정규화 여부·kind별 접두어·상한·429)는
+그 앞의 얇은 래퍼(LLM 쪽 경로)가 맡는다. 시범 순서: **Qwen3-Embedding-0.6B(vLLM) 먼저**, bge-m3는 인코더가 도는지 함께 확인.
