@@ -33,7 +33,7 @@
 
 ## 결정 대기
 
-- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed`(`http://172.16.112.150:8080/embed`, 인증 없음) + RRF. 모델 **Qwen3-Embedding-4B**(1024차원), ocrserver GPU 1 vLLM. **0.33.0 운영 배포 완료**(12-25 19:29, db 이미지 pgvector/pgvector:pg18, `embed_schema` 완료, `PMSERVER_EMBED=off`) — [178](./devlog/20261225_178_Embedding_Search_Server_Code.md). **전체 백필 진행 중**(12-25 20:16 KST, 16,925편 우선순위 30 + 시범 Cloudina 116편, 1,600 tok/s, 예상 4–5일 → 12-30 전후). `PMSERVER_EMBED_REST=1.0`(ocrserver가 review −8% 응답 확인, 유지 권고). worker만 `PMSERVER_EMBED=on`(web은 off — web에서 쓴 passage는 나중 `embed_backfill`로). 끝나면 `embed_schema --index` → `embed_eval` → MCP 기본 mode 결정
+- **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed`(`http://172.16.112.150:8080/embed`, 인증 없음) + RRF. 모델 **Qwen3-Embedding-4B**(1024차원), ocrserver GPU 1 vLLM. **0.33.1 운영**(12-25 19:29, db 이미지 pgvector/pgvector:pg18, `embed_schema` 완료, `PMSERVER_EMBED=off`) — [178](./devlog/20261225_178_Embedding_Search_Server_Code.md). **전체 백필 진행 중**(12-25 20:16 KST, 16,925편 우선순위 30 + 시범 Cloudina 116편, 1,600 tok/s, 예상 4–5일 → 12-30 전후). `PMSERVER_EMBED_REST=1.0`(ocrserver가 review −8% 응답 확인, 유지 권고). 12-26 02:30–06:11 KST ocrserver vLLM이 긴 입력(chunked prefill)에서 죽고 멈춤 → ocrserver 입력 상한 2,048토큰, 우리는 `truncate_prompt_tokens` 2000·긴 단어 끊기·시간 초과 60 s/Down 10분([179](./devlog/20261226_179_Embed_Service_Hang_And_Long_Chunks.md)), 06:32 재개(web·worker 모두 on). 끝나면 `embed_schema --index` → `embed_eval` → MCP 기본 mode 결정
 
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다

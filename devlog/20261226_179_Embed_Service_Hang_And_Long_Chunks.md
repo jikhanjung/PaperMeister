@@ -27,6 +27,6 @@
 - 우리: `PMSERVER_EMBED_MAX_TOKENS` 기본 **2000**. 운영 서비스에 확인 — 3,000단어 입력에 `truncate_prompt_tokens: 2000`을 붙이면 200(잘라서 받음),
   안 붙이면 400 "maximum context length is 2048". 조각 평균 실제 482토큰이라 잘리는 일은 드물다.
 
-## 다음
+## 재개 (06:32 KST, 사용자 확인)
 
-서비스가 돌아오면: `truncate_prompt_tokens` 확인 → 병합·버전 → 배포(사용자 확인) → gave_up 3편 다시 대기로 → `PMSERVER_EMBED=on`.
+`.env.django` `PMSERVER_EMBED=on` → `deploy.sh 0.33.1`(이번엔 web·assistant도 재생성되어 web도 on) → gave_up 3편 pending으로. ocrserver에 알림.
