@@ -9,7 +9,7 @@ gunicorn>=27.0.1
 whitenoise>=6.12.0
 # the web screens (S4): OCR layout HTML is model output — sanitised with an allow-list;
 # the older OCR results are markdown
-nh3>=0.3.0
+nh3>=0.3.8
 Markdown>=3.8
 # used by the shared papermeister/ core
 requests>=2.34.2
