@@ -77,14 +77,37 @@ PM의 figure 26622·26623은 인쇄된 대로 정확히 들어 있었고, 패널
 | crop 65409 | 10443 | 1 | high | Our figure box covers only the two Velociraptor views (A, B). Panels C-F (Cathartes) are missing, and the box takes in body text on the right. The caption is fine. The 5 mm bar visible on B does not match the caption sca |
 | link 253725 | 16333 | 16 | high | This record is named "Figure 13" and carries the Figure 13 caption (limestone layers within basalt, Sample 27-261-34-1), but the box on p.16 is Figure 9 (radiolarian claystone: A = SEM of manganese-carbonate rhombs, B =  |
 
-- **link 6건**(126, 52935, 80169, 83681, 28783, 그 밖)은 같은 모양이다. 플레이트 설명에서 **앞 분류군 이름이 다음 항목 앞에 붙어 들어갔다**.
-  캡션 파싱 규칙을 고칠 일이며, 아직 손대지 않았다.
+- **link 5건**(126, 52935, 80169, 83681, 28783)은 같은 모양이다. 플레이트 설명에서 **앞 분류군 이름이 다음 항목 앞에 붙어 들어갔다**.
+  아래 "앞 분류군이 붙던 항목"에서 고쳤다(0.33.4).
 - **crop 2건**(65409, 64147)은 상자가 도판 일부만 덮는다.
+
+## 앞 분류군이 붙던 항목 (0.33.4)
+
+원인은 모델이 아니라 `papermeister/figure_segs.py`의 조립이었다. 캡션 연결은 segs 형식으로 답을 받는다.
+항목 설명은 열린 `h1` + `h2` + 항목 글로 만든다. 그런데 프롬프트는 "번호 줄이 분류군을 함께 실으면 그 줄 전체가 `e`"라고 시킨다.
+그래서 그 `e` 앞에 이전 분류군의 `h1`이 그대로 붙었다("Fig. 21. Stenopareia …" → "Pseudostygina … Stenopareia …").
+
+- `link.segs.md`: 자기 분류군을 실은 `e` 앞에서 열린 제목이 남아 있으면 빈 `h1 ::`로 먼저 닫게 했다.
+  빈 `h1`은 원래 코드에서도 제목을 비운다. 캡션에 빈 줄도 생기지 않는다(테스트 추가).
+- 프롬프트가 바뀌면 판이 `link-v1-03d093d264e1`이 된다. 직전 segs 판 `link-v1-8d37240149cd`도 `ACCEPTED_VERSIONS`에 넣었다.
+  그래서 전체 도판이 다시 나가지 않고, 지목한 것만 다시 묻는다.
+- 정규식으로 기존 항목을 고치는 길은 버렸다. 전체 항목에 시험하니 정상 항목이 약 3,000건 걸렸다.
+  "분류군 이름처럼 보이는 문장"과 "그룹 제목"을 글자만으로는 가를 수 없었다.
+- 서버 `manage.py relink_figures IDS [--execute]`: 데스크톱 `link_figures.py --relink`와 같다. 키·캡션·항목·시도를 지우고
+  문서를 UPLOAD 우선순위로 다시 큐에 넣는다. 사람이 잠근 캡션은 거부한다.
+- 12-28 17:39 0.33.4 배포 뒤 5개를 다시 보냈다. 5개 모두 새 판으로 연결됐고, 앞 분류군이 붙지 않았다.
+  예: 83681 #21 "Stenopareia aff. bowmanni …", 52935 #37 "Apheorthis cf. A. emmonsi …", 28783 #26 "Otarion sp. …".
+  126에는 `entries_changed_unmapped` 표시가 붙었다. 항목이 바뀌어 패널 짝을 다시 지어야 한다는 뜻이고, 검토 대상으로 남는다.
+
+## 사람 확인
+
+suspected 59건은 확인용 artifact(비공개)로 만들었다. 도판마다 판정 근거, 교정안, 원문 PDF 쪽 링크, 판정 버튼이 있다.
+결과가 오면 confirmed로 올리거나 지운다.
 
 ## 남은 일
 
 - suspected 59건을 사람이 PDF로 확인한다. 확인되면 `--confirmed`로 다시 기록하거나 status를 올린다.
-- 앞 분류군이 항목에 붙는 캡션 파싱 버그, 그리고 crop 2건.
+- crop 2건(65409, 64147).
 - 패널 메모에서 원문 오류 후보를 새로 찾는 작업을 정기적으로 할지는 정하지 않았다.
 
 검토 원자료: 스크래치패드 `errata_review{1,2,3}.json`, `errata_plan.json` (세션 임시).
