@@ -1,6 +1,6 @@
 PyQt6>=6.12.1,<6.13
 peewee~=4.5.3
-pypdfium2~=5.15
+pypdfium2~=5.16
 Pillow>=13.0.0
 requests>=2.34.2
 pyzotero~=1.18.0
