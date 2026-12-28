@@ -1,16 +1,27 @@
 """Cutting a page's text into the pieces that are embedded (devlog 20261225_P01).
 
-A page's text is its passages, in order, joined by a newline (`page_text`). A chunk is a span
-of it, so a hit names its document and page and is cited as [doc N p.M] like any other.
-Chunks never cross a page.
+A chunk is a span of a page's reading text (`page_text`), so a hit names its document and page
+and is cited as [doc N p.M] like any other. Chunks never cross a page.
+
+The reading text is the page's passages without the OCR's layout: Chandra2 returns HTML whose
+tags and bounding boxes were 39% of what was embedded (devlog 180). Running heads and page
+numbers are dropped, a picture is its description, and reference lists are left out — a
+bibliography is near every question about its topic and answers none of them.
 
 Sizes are counted in estimated tokens — the server has no tokenizer: a CJK character is
 about one token, other words about one per four characters. The embedding answer reports
 the real count; the target leaves room for the error.
 """
 import hashlib
+import html
 import math
 import re
+
+from papermeister import biblio, ocr_layout
+
+# What `page_text` makes: part of a vector's model tag, so a change embeds everything again.
+# 1 was the passages as stored (layout HTML and all); 2 is the reading text.
+TEXT_VERSION = 2
 
 TARGET = 450        # estimated tokens a chunk
 OVERLAP = 50        # carried into the next chunk
@@ -25,8 +36,96 @@ _UNIT = re.compile(f'[{_CJK}]|[^\\s{_CJK}]{{1,{MAX_WORD}}}')
 _SENTENCE_END = re.compile(r'[.!?。！？]["\')\]]*$')
 
 
+_TAG = re.compile(r'<[^<>]*>')
+_BREAK = re.compile(r'</(?:p|div|li|tr|h[1-6]|table|caption|ol|ul)>|<br\s*/?>', re.I)
+_CELL = re.compile(r'</t[dh]>', re.I)
+_SPACES = re.compile(r'[ \t\r\f\v]+')
+_COMMENT = re.compile(r'<!--.*?-->', re.S)
+_PRE = re.compile(r'<pre\b.*?</pre>', re.S | re.I)       # Chandra's "hierarchy box" diagrams
+REF_LABELS = frozenset({'Bibliography'})
+MIN_ENTRIES = 3          # a block of at least this many lines …
+CITATION_SHARE = 0.6     # … this share of which start like a reference, is a reference list
+PROSE = 300              # on a page of references, a block longer than this is kept
+SENTENCE_WORDS = 6       # in a picture, a line of this many words is kept (a label is shorter)
+
+
+def plain(markup: str) -> str:
+    """Markup as text: one line a paragraph, entities read, spaces squeezed."""
+    text = _PRE.sub('\n', _COMMENT.sub('', markup or ''))
+    text = _CELL.sub(' | ', _BREAK.sub('\n', text))
+    text = html.unescape(_TAG.sub('', text))
+    lines = (_SPACES.sub(' ', line).strip() for line in text.split('\n'))
+    return '\n'.join(line for line in lines if line)
+
+
+def is_reference_list(text: str) -> bool:
+    """Most of its lines start like a reference entry (author, year)."""
+    lines = [line for line in text.split('\n') if line.strip()]
+    if len(lines) < MIN_ENTRIES:
+        return False
+    return sum(1 for line in lines if biblio.looks_like_citation(line)) >= CITATION_SHARE * len(lines)
+
+
+def _structured(markup: str) -> list[str]:
+    out, in_refs = [], False
+    for block in ocr_layout.parse_blocks(markup):
+        if block.label in ocr_layout.CHROME_LABELS or block.label in REF_LABELS:
+            continue
+        if block.label in ocr_layout.PICTURE_LABELS:
+            # its description, and any sentences inside: a core log or a table the OCR calls a
+            # figure has its words there, a drawing has scattered labels (left out)
+            alt = ' '.join(ocr_layout.alt_text(block.html).split())
+            said = [line for line in plain(block.html).split('\n') if len(line.split()) >= SENTENCE_WORDS]
+            text = '\n'.join(([alt] if alt else []) + said)
+            if text:
+                out.append(text)
+            continue
+        text = plain(block.html)
+        if not text:
+            continue
+        if block.label in ocr_layout.HEADING_LABELS:
+            in_refs = biblio.is_references_heading(text)
+            if in_refs:
+                continue
+        elif in_refs or is_reference_list(text):
+            continue
+        out.append(text)
+    return out
+
+
+def _markdown(text: str) -> list[str]:
+    out, in_refs = [], False
+    for raw in re.split(r'\n\s*\n', text):
+        para = plain(raw)
+        if not para:
+            continue
+        first = para.split('\n', 1)[0]
+        if biblio.is_references_heading(first):
+            in_refs = True
+            continue
+        if first.startswith('#') or (in_refs and biblio.is_back_matter_heading(first)):
+            in_refs = False                     # another section
+            para = para.lstrip('# ')
+        if in_refs or is_reference_list(para):
+            continue
+        out.append(para)
+    return out
+
+
+def _without_scattered_refs(blocks: list[str]) -> list[str]:
+    """A page that is mostly reference lines, one a block (a list carried over from the page
+    before, no heading): only its long prose stays."""
+    if not is_reference_list('\n'.join(blocks)):
+        return blocks
+    return [b for b in blocks if len(b) > PROSE and not biblio.looks_like_citation(b)]
+
+
 def page_text(passages: list[str]) -> str:
-    return '\n'.join(passages)
+    """The page's reading text (see the module's docstring): what is cut into chunks."""
+    markup = '\n'.join(passages)
+    blocks = _structured(markup) if ocr_layout.is_structured(markup) else _markdown(markup)
+    blocks = _without_scattered_refs(blocks)
+    return '\n\n'.join(blocks)
 
 
 def _cost(unit: str) -> int:

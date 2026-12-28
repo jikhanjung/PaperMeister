@@ -173,7 +173,8 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 - **조각**(`library/chunks.py`, `PassageChunk`): 쪽마다 passage를 이어 붙인 글을 약 450 토큰(추정), 50 토큰 겹침으로 자른다. 조각은 쪽을 넘지 않고 글자 범위(start·end)만 둔다 — 본문은 passage에 있다.
 - **벡터**(`library/vectors`): PostgreSQL에서는 `halfvec(PMSERVER_EMBED_DIM)` 열 + HNSW(cosine). 이 열은 마이그레이션이 아니라 **`manage.py embed_schema`**가 만든다 — db 이미지에 pgvector가 있어야 하기 때문(`pgvector/pgvector:pg18`, compose). `--index`는 HNSW 색인(백필 뒤가 싸다). SQLite는 0018의 BLOB(시험용, 전수 비교).
 - **embed 단계**(`pipeline/embed_stage.py`): `PMSERVER_EMBED=on` + 주소 + 열이 있을 때만. passage가 바뀌면(OCR·검토·글자층 교정) 다시 대기로 가고, 같은 쪽·같은 글의 조각은 다시 보내지 않는다. 429/503(Retry-After)·꺼짐은 기다리고, 쓸 수 없는 답(차원 다름 등)은 시도로 센다.
-- **백필**: `manage.py embed_backfill`(dry run) → `--execute`, `--collection N`(여러 번)·`--priority`·`--limit`. 모델이 바뀌면 옛 모델 조각을 가진 문서도 넣는다.
+- **백필**: `manage.py embed_backfill`(dry run) → `--execute`, `--collection N`(여러 번)·`--priority`·`--limit`. 모델이 바뀌면 옛 모델 조각을 가진 문서도 넣는다. 끝난 문서라도 지금 모델 조각이 없으면 다시 넣는다. `--drop-stale`은 다른 모델(또는 텍스트 판) 조각을 먼저 지운다.
+- **조각의 본문**(`chunks.page_text`, 텍스트 판 `chunks.TEXT_VERSION`=2, 모델 태그에 `/t2`로 붙음): OCR 레이아웃 HTML의 태그·bbox, 쪽머리·쪽번호, 참고문헌 목록을 뺀 읽기용 본문이다. 그림은 설명(alt)과 안의 문장 줄만 남긴다. 이 규칙을 바꾸면 `TEXT_VERSION`을 올리고 `embed_backfill --drop-stale --execute`로 다시 넣는다 (devlog 180).
 - **검색**(`library/search.py`): `mode` = `text` | `semantic` | `hybrid`(bm25 목록과 벡터 목록을 RRF k=60으로). 질문 벡터를 못 얻으면(꺼짐·느림) 어느 mode든 `text`. 발췌에는 `via`(`words`/`meaning`)가 붙는다. 웹 검색은 `?mode=`, MCP `search`는 `mode` 인자, 새 MCP 도구 `similar(doc_id, page?)`(벡터가 있을 때만 목록에 나온다).
 - **평가**: `manage.py embed_eval 질문.json --user ID [--modes text,semantic,hybrid] [--k 10]` — recall@k·nDCG@k(읽기 전용).
 

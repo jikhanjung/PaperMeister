@@ -13,6 +13,8 @@ import math
 import requests
 from django.conf import settings
 
+from library import chunks
+
 #: vLLM `--scheduling-policy priority`: passages wait behind questions (priority 0, the default).
 BACKFILL_PRIORITY = 10
 
@@ -41,7 +43,7 @@ def configured() -> bool:
 
 def model_tag() -> str:
     """What a stored vector says it was made with: a different tag means embedding it again."""
-    return f'{settings.PMSERVER_EMBED_MODEL}@{settings.PMSERVER_EMBED_DIM}'
+    return f'{settings.PMSERVER_EMBED_MODEL}@{settings.PMSERVER_EMBED_DIM}/t{chunks.TEXT_VERSION}'
 
 
 def query_text(question: str) -> str:

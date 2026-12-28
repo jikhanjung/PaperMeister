@@ -595,6 +595,16 @@ _REF_STOP_RE = re.compile(
 )
 
 
+
+def is_references_heading(line: str) -> bool:
+    """True when the line is only a references heading ("References", "Literatur", "참고문헌" …)."""
+    return bool(_REF_HEADING_RE.match(line or ''))
+
+
+def is_back_matter_heading(line: str) -> bool:
+    """True for a heading that ends a references section (appendix, acknowledgements …)."""
+    return bool(_REF_STOP_RE.match(line or ''))
+
 # Chandra2's OCR `markdown` is heterogeneous: simple docs come out as plain
 # markdown, but complex layouts come out as HTML with bounding-box + semantic
 # labels — `<div data-bbox="..." data-label="Section-Header"><h2>References</h2>
@@ -665,6 +675,16 @@ def _extract_refs_html(full: str) -> tuple[str, str]:
 # density in multi-article journal issues / multi-chapter books.
 _CITATION_HEAD_RE = re.compile(
     r'^\s{0,4}\S.{0,55}?\(?(?:18|19|20)\d{2}[a-z]?\)?\s*[.:：,，、]')
+
+
+def looks_like_citation(line: str) -> bool:
+    """True when the line starts like a reference entry: author(s), then a year near the start."""
+    line = line or ''
+    if _CITATION_HEAD_RE.match(line):
+        return True
+    # "12. Smith J (2001) …" — a numbered line counts only with a year in it ("2. Methods" is not one)
+    return bool(_NUMBERED_ENTRY_RE.match(line) and re.search(r'\b(?:18|19|20)\d{2}[a-z]?\b', line))
+
 
 # Tuning for _capture_refs_section (multi-article path only).
 _REFS_GAP_STOP = 12      # consecutive non-head lines ⇒ references region ended

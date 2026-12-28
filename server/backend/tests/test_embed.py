@@ -114,7 +114,7 @@ def test_embeds_a_document_and_sends_only_changed_words_again(data_dir, users, a
     run.refresh_from_db()
     assert run.state == StageRun.DONE
     rows = list(PassageChunk.objects.filter(document=doc).order_by('page'))
-    assert [r.page for r in rows] == [1, 2] and {r.model for r in rows} == {'test-embed@16'}
+    assert [r.page for r in rows] == [1, 2] and {r.model for r in rows} == {embeddings.model_tag()}
     assert len(vectors.of_document(doc.pk)) == 2 and len(vectors.of_document(doc.pk, 2)) == 1
     # The second page is corrected: only it goes back to the service; the first keeps its vector.
     first = rows[0].pk
@@ -135,7 +135,7 @@ def test_a_new_model_embeds_everything_again(data_dir, users, api, service, sett
     settings.PMSERVER_EMBED_MODEL = 'test-embed-2'
     call_command('embed_backfill', '--execute', stdout=open('/dev/null', 'w'))
     assert run_all()['done'] == 1
-    assert set(PassageChunk.objects.filter(document=doc).values_list('model', flat=True)) == {'test-embed-2@16'}
+    assert set(PassageChunk.objects.filter(document=doc).values_list('model', flat=True)) == {embeddings.model_tag()}
 
 
 def test_busy_is_waited_for_and_a_wrong_answer_counts(data_dir, users, api, service):
@@ -304,3 +304,60 @@ def test_passages_ask_vllm_to_truncate(data_dir, users, api, service, settings):
     settings.PMSERVER_EMBED_MAX_TOKENS = 0
     embeddings.embed(['two'])
     assert 'truncate_prompt_tokens' not in service.bodies[-1]
+
+
+# ── the reading text (devlog 180) ───────────────────────────────────────────
+
+LAYOUT_PAGE = '\n'.join([
+    '<div data-bbox="110 141 137 152" data-label="Page-Header">580</div>',
+    '<div data-bbox="331 141 653 152" data-label="Page-Header">C. R. Palevol 2 (2003) 577&ndash;585</div>',
+    '<div data-bbox="110 167 469 182" data-label="Section-Header"><h2>2. The visual complex</h2></div>',
+    '<div data-bbox="110 196 491 400" data-label="Text"><p>Each <i>calcite</i> lens is separate &amp; large.</p></div>',
+    '<div data-bbox="100 400 900 700" data-label="Figure"><img alt="Figure 4: Possible predatory holes in Cloudina."/>'
+    '<div style="border:1px">pastiche</div></div>',
+    '<div data-bbox="110 700 469 720" data-label="Section-Header"><h2>References</h2></div>',
+    '<div data-bbox="110 720 491 900" data-label="List-Group"><p>Clarkson, E. N. K., 1975. The evolution of the eye.</p>'
+    '<p>Fortey, R. A., 1985: Pelagic trilobites.</p></div>',
+    '<div data-bbox="110 900 491 940" data-label="Bibliography"><p>Zhao, Y. 2001. Borings.</p></div>',
+])
+
+
+def test_the_reading_text_has_no_layout_running_heads_or_references():
+    text = chunks.page_text([LAYOUT_PAGE])
+    assert text == ('2. The visual complex\n\nEach calcite lens is separate & large.\n\n'
+                    'Figure 4: Possible predatory holes in Cloudina.')
+    # a core log the OCR calls a figure keeps its sentences, not its cells
+    log = ('<div data-bbox="1 1 9 9" data-label="Figure"><table><tr><td>1.0</td><td>SY 4/1</td></tr></table>'
+           '<p>NANNOFOSSIL CHALK, very light gray, with thin green laminae.</p></div>')
+    assert chunks.page_text([log]) == 'NANNOFOSSIL CHALK, very light gray, with thin green laminae.'
+
+
+def test_a_reference_list_without_a_heading_is_left_out_but_prose_stays():
+    refs = '\n'.join(f'<p>Author{i}, A. B., 19{50 + i}. A paper about trilobites. J. Pal. {i}: 1-10.</p>' for i in range(6))
+    page = (f'<div data-bbox="1 1 9 9" data-label="Text">{refs}</div>'
+            '<div data-bbox="1 1 9 9" data-label="Text"><p>The trilobites of the Taebaek Group are described here.</p></div>')
+    assert chunks.page_text([page]) == 'The trilobites of the Taebaek Group are described here.'
+    # plain markdown (older OCR): the heading starts the references, the next heading ends them
+    md = ('## Results\n\nCalcite lenses were found.\n\n## References\n\n'
+          'Smith, J., 2001. Eyes. Nature 1: 2.\n\n## Appendix\n\nThe specimens are kept in Seoul.')
+    assert chunks.page_text([md]) == 'Results\n\nCalcite lenses were found.\n\nAppendix\n\nThe specimens are kept in Seoul.'
+    # a page carried over from the list, one reference a paragraph and no heading
+    carried = '\n\n'.join(f'Author{i}, A., 19{60 + i}. Title {i}. Journal {i}: 1-2.' for i in range(8))
+    assert chunks.page_text([carried]) == ''
+    # numbered sections are not references
+    assert chunks.page_text(['1. Introduction\n2. Methods\n3. Results']) == '1. Introduction\n2. Methods\n3. Results'
+
+
+def test_a_new_text_version_embeds_everything_again(data_dir, users, api, service, monkeypatch):
+    doc = doc_with(api, 'alice', 'tv', ['Trilobite borings. ' * 5])
+    run_all()
+    old = embeddings.model_tag()
+    monkeypatch.setattr(chunks, 'TEXT_VERSION', chunks.TEXT_VERSION + 1)
+    out = open('/dev/null', 'w')
+    call_command('embed_backfill', '--drop-stale', stdout=out)                 # a dry run drops nothing
+    assert PassageChunk.objects.filter(document=doc, model=old).exists()
+    call_command('embed_backfill', '--drop-stale', '--execute', stdout=out)
+    assert not PassageChunk.objects.filter(document=doc).exists()
+    assert StageRun.objects.get(document=doc, stage=StageRun.EMBED).state == StageRun.PENDING
+    run_all()
+    assert {r.model for r in PassageChunk.objects.filter(document=doc)} == {embeddings.model_tag()} != {old}
