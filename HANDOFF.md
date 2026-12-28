@@ -9,7 +9,7 @@
 
 ### 서버 (paleoserver, `http://paleolab/PaperMeister/`)
 
-- **0.32.2 운영 중**, DB는 PostgreSQL 18(12-16부터, [158](./devlog/20261216_158_Production_Runs_On_PostgreSQL.md)). 계약은 `server/README.md`
+- **0.33.3 운영 중**(12-28 17:22 KST), DB는 PostgreSQL 18(12-16부터, [158](./devlog/20261216_158_Production_Runs_On_PostgreSQL.md)). 계약은 `server/README.md`
 - **PDF 처리**(12-21 09:56): 문서 18,953편 중 14,790편이 도판까지 끝남. **OCR 대기 4,159편 70,601쪽**(ocrserver 한 대로 하루 8,000~8,700쪽 → 12-29 전후).
   Info·도판은 밀린 것 없음. 포기: References 35(28편은 데스크톱에서 PARTIAL로 넘어온 것), OCR 1(doc 90 Pillet 1972), 검토 1(doc 12921, ocrserver 자르기 좌표 오류)
 - **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 빠진 NAS 백업은 12-21 01:20에 돌아 `/healthz`는 `ok`로 돌아왔다.
@@ -34,6 +34,7 @@
 ## 결정 대기
 
 - **임베딩 하이브리드 검색**(12-25 계획 [P01](./devlog/20261225_P01_Hybrid_Search_With_Embeddings.md)): pgvector(같은 PG) + ocrserver `/embed`(`http://172.16.112.150:8080/embed`, 인증 없음) + RRF. 모델 **Qwen3-Embedding-4B**(1024차원), ocrserver GPU 1 vLLM. **0.33.1 운영**(12-25 19:29, db 이미지 pgvector/pgvector:pg18, `embed_schema` 완료, `PMSERVER_EMBED=off`) — [178](./devlog/20261225_178_Embedding_Search_Server_Code.md). **전체 백필 진행 중**(12-25 20:16 KST, 16,925편 우선순위 30 + 시범 Cloudina 116편, 1,600 tok/s, 예상 4–5일 → 12-30 전후). `PMSERVER_EMBED_REST=1.0`(ocrserver가 review −8% 응답 확인, 유지 권고). 12-26 02:30–06:11 KST ocrserver vLLM이 긴 입력(chunked prefill)에서 죽고 멈춤 → ocrserver 입력 상한 2,048토큰, 우리는 `truncate_prompt_tokens` 2000·긴 단어 끊기·시간 초과 60 s/Down 10분([179](./devlog/20261226_179_Embed_Service_Hang_And_Long_Chunks.md)), 06:32 재개(web·worker 모두 on). 끝나면 `embed_schema --index` → `embed_eval` → MCP 기본 mode 결정 **12-28 결정: 조각 본문을 읽기용으로 바꾸고 처음부터 다시 백필**([180](./devlog/20261228_180_Embedding_Reading_Text.md)) — 옛 조각의 39%가 OCR 레이아웃 태그였다. **0.33.2 운영**(12-28 12:52 KST, `chunks.TEXT_VERSION=2`, 태그·쪽머리·참고문헌 제외, 토큰 0.63배). 옛 조각 679,535개를 지우고 전 문서(약 18.6k편)를 처음부터 다시 백필하는 중이다.
+- **원문 인쇄 오류**(12-28, [181](./devlog/20261228_181_Printed_Figure_Errata.md), 0.33.3): 논문이 캡션을 틀리게 인쇄한 도판은 캡션을 그대로 두고 `FigureErratum`에 오류·교정을 적는다(`manage.py figure_errata`, MCP `printed_caption_errors`). 기록 61건: confirmed 2(doc 9544 図19↔20, 사용자 PDF 확인), suspected 59(패널 메모 77개 검토에서). **남은 일**: suspected를 PDF로 확인, 캡션 파싱이 앞 분류군을 다음 항목에 붙이는 버그(6건), 상자 crop 2건(65409, 64147)
 
 **서버·OCR**
 - **`/data2` SSD 교체** — 운영 DB와 Docker가 있는 디스크에 읽기 실패 기록이 쌓여 있다. 급하지 않지만 바꾸기를 권했다(161). 교체된 블록 601·읽기 실패 37,023이 늘면 바로 옮긴다
