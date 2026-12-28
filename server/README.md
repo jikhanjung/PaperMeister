@@ -187,6 +187,13 @@ streamable HTTP이지만 요청마다 JSON 한 덩이로 답한다(세션·SSE �
 `figure_entry_fts`(항목 라벨·표본번호·설명)를 0007에서 만들었고 트리거로 따라간다(`passage_fts`와 같은 모양,
 직접 쓰지 말 것). 모델 쪽(Claude Code, `claude -p`, API 러너)과 평가 질문은 [`askpapers/`](askpapers/README.md).
 
+**원문 인쇄 오류**(`FigureErratum`, 0019, devlog 181): 논문 자체가 캡션을 틀리게 인쇄한 도판은 캡션·항목을
+인쇄된 그대로 두고 오류와 교정을 따로 적는다 — `swapped_caption`(두 도판 캡션이 뒤바뀜, 상대 도판의 캡션·항목이
+교정)과 `caption_error`(그 밖의 틀림, `summary`), `confirmed`(사람이 PDF로 확인)·`suspected`. `get_figure`는
+`printed_caption_errors`에 교정까지, `find_figures`는 표시만, 웹 Figures 탭은 캡션 위에 띠로 보인다. 기록하면
+캡션이 잠긴다(`caption_locked`). 기록·목록은 `manage.py figure_errata`(`--swap A B` / `--error A --summary`,
+`--evidence`, `--confirmed`, `--execute`; 인자 없으면 목록).
+
 ## 조수 — 웹 채팅 (P01 2단계, 0.13.0)
 
 `/ask` — 질문하면 모델이 위 MCP 도구로 라이브러리를 뒤져 출처를 달아 답한다. 모델은 질문마다 고른다: **Claude**(`claude -p`,

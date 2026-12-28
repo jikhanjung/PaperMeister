@@ -1019,3 +1019,12 @@ msgstr "3D 모델과 분할이 있는 도판 %(n)s개"
 #, python-format
 msgid "Panels with a 3-D model and segmentation: %(n)s"
 msgstr "3D 모델과 분할이 있는 패널 %(n)s개"
+
+msgid "Printed error (checked against the PDF)"
+msgstr "원문 인쇄 오류 (PDF로 확인함)"
+
+msgid "Suspected printed error"
+msgstr "원문 인쇄 오류로 보임 (확인 전)"
+
+msgid "What this image shows:"
+msgstr "이 그림의 실제 내용:"

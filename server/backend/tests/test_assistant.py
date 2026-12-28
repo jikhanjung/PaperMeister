@@ -128,6 +128,41 @@ def test_get_figure_carries_the_picture(data_dir, users, api, ctx, monkeypatch):
     assert '_image' not in tools.get_figure(ctx, fig.pk, include_image=False)
 
 
+def test_a_caption_the_paper_printed_under_the_wrong_figure(data_dir, users, api, ctx, monkeypatch):
+    """Shiomi et al. 2013 printed the captions of figs 19 and 20 the other way round (devlog 181):
+    the printed captions stay, each figure carries the other's as its correction."""
+    from django.core.management import call_command
+
+    from library import errata, figure_rows
+    from library.models import FigureErratum
+    doc = add_doc(api, 'alice', 'sw', [PAGE_1, PAGE_2])
+    a = add_figure(doc, 'Fig. 19. Nitzschia littoralis.', [('a', 'Nitzschia littoralis.')], name='Fig. 19')
+    b = add_figure(doc, 'Fig. 20. Thalassiosira sp.', [('a', 'Thalassiosira sp.')], page=1, name='Fig. 20')
+    call_command('figure_errata', '--swap', str(a.pk), str(b.pk), '--evidence', 'PDF')      # a dry run
+    assert not FigureErratum.objects.exists()
+    errata.record_swap(a, b, evidence='PDF pp. 20-21', status=FigureErratum.CONFIRMED, recorded_by='t')
+    a.refresh_from_db()
+    assert a.caption == 'Fig. 19. Nitzschia littoralis.' and a.caption_locked     # the printed one stays
+
+    monkeypatch.setattr(tools, 'figure_image', lambda f: ('AAAA', 'image/jpeg'))
+    out = tools.get_figure(ctx, a.pk)
+    assert out['caption'].startswith('Fig. 19. Nitzschia') and out['entries'][0]['description'] == 'Nitzschia littoralis.'
+    [x] = out['printed_caption_errors']
+    assert x['kind'] == 'swapped_caption' and x['status'] == 'confirmed' and x['counterpart_figure_id'] == b.pk
+    assert x['corrected_caption'] == 'Fig. 20. Thalassiosira sp.'
+    assert x['corrected_entries'] == [{'label': 'a', 'specimen_number': '', 'description': 'Thalassiosira sp.'}]
+    # a search that finds the printed caption says the paper got it wrong, and where the image is
+    [hit] = tools.find_figures(ctx, 'Thalassiosira')['results']
+    assert hit['figure_id'] == b.pk and hit['printed_caption_errors'][0]['counterpart_figure_id'] == a.pk
+    assert 'corrected_caption' not in hit['printed_caption_errors'][0]
+    assert figure_rows.view(figure_rows.shown(doc)[0])['printed_errors'][0]['kind'] == 'swapped_caption'
+    # recorded again: replaced, not doubled
+    errata.record_swap(a, b, evidence='again')
+    assert FigureErratum.objects.count() == 2
+    with pytest.raises(ValueError):
+        errata.record_swap(a, a, evidence='x')
+
+
 def test_references_and_cited_by(data_dir, users, api, ctx):
     cited = add_doc(api, 'alice', 'cited', [PAGE_2], title='Old monograph')
     citing = add_doc(api, 'alice', 'citing', [PAGE_1], title='New paper')

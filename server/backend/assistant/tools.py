@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from django.db.models import Count, Q
 from django.urls import reverse
 
-from library import fulltext, recon, recon_views
+from library import errata, fulltext, recon, recon_views
 from library import search as library_search
 from library.models import (
     Collection,
@@ -255,6 +255,11 @@ def _figure_brief(ctx: Context, fig: Figure, entries: list | None = None) -> dic
     if entries:
         out['matching_entries'] = [{'label': e.label, 'specimen_number': e.specimen_number,
                                     'description': clip(e.description, 300)} for e in entries[:6]]
+    printed = errata.for_figure(fig)
+    if printed:   # the caption above is as printed, and the paper got it wrong
+        out['printed_caption_errors'] = [{k: v for k, v in p.items() if k in ('kind', 'status', 'summary',
+                                                                           'counterpart_figure_id')}
+                                         for p in printed]
     return out
 
 
@@ -283,7 +288,7 @@ def find_figures(ctx: Context, query: str, collection_id=None, year_from=None, y
         allowed = allowed.filter(pk__in=library_search.collection_documents(
             coll, library_search.shown_subtree(ctx.user, coll)))
     figs = (Figure.objects.filter(pk__in=list(rank), dismissed=False, document__in=allowed)
-            .exclude(assembly=PAGE).select_related('document'))
+            .exclude(assembly=PAGE).select_related('document').prefetch_related('errata'))
     figs = [f for f in figs if _in_years(f.document, year_from, year_to)]
     with_models: dict[int, list[str]] = {}
     for fid, label in (ReconModel.objects.filter(figure__in=[f.pk for f in figs], accepted=True)
@@ -363,6 +368,9 @@ def get_figure(ctx: Context, figure_id, include_image: bool = True) -> dict:
                        for e in entries],
            'panels': [{'label': p.label, 'entries': json.loads(p.entry_orders_json or '[]')} for p in panels
                       if not p.annotation]}
+    if out.get('printed_caption_errors'):
+        # In full: the caption and entries above are as printed; these say what the image really shows.
+        out['printed_caption_errors'] = errata.for_figure(fig)
     models = recon.models_by_panel([fig])
     for p, row in zip((p for p in panels if not p.annotation), out['panels'], strict=True):
         m = recon.model_for_panel(models, fig, p.label, p.bbox_figure_1000) if models else None
@@ -580,7 +588,9 @@ TOOLS = {
     'find_figures': (find_figures, (
         'Find figures and plates by their caption and by their entries (each figured specimen: label, '
         'specimen number, description — usually the taxon name). Same query syntax as search. '
-        'Returns figures with caption, matching entries, page and an image_url a person can open.'),
+        'Returns figures with caption, matching entries, page and an image_url a person can open. '
+        'printed_caption_errors marks a figure whose printed caption the paper itself got wrong '
+        '(get_figure has the correction).'),
         {'query': {'type': 'string'}, 'collection_id': _COLLECTION, **_YEARS,
          'limit': {'type': 'integer', 'description': 'figures, at most 60 (default 20)'},
          'with_3d_models': {'type': 'boolean', 'description': 'only figures with a 3-D model of a panel'}},
@@ -589,7 +599,9 @@ TOOLS = {
         'One figure in full: caption, every entry, the panels, and the image itself so you can look at it. '
         'A panel with a 3-D model of its specimen (a trilobite cranidium in dorsal view, reconstructed '
         'by Image2Model) carries model_3d: model_key, relief_E, and URLs for the viewer, the mesh (PLY), '
-        'the model data (JSON) and the two segmentation pictures.'),
+        'the model data (JSON) and the two segmentation pictures. Caption and entries are as printed; '
+        'printed_caption_errors, when present, says what the paper got wrong and gives the corrected '
+        'caption and entries (status confirmed: checked against the PDF; suspected: not yet).'),
         {'figure_id': {'type': 'integer'},
          'include_image': {'type': 'boolean', 'description': 'default true'}}, ['figure_id']),
     'get_model_3d': (get_model_3d, (

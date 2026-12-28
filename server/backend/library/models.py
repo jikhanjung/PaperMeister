@@ -462,6 +462,40 @@ class FigurePanel(models.Model):
         constraints = [models.UniqueConstraint(fields=['figure', 'order'], name='one_panel_per_order')]
 
 
+class FigureErratum(models.Model):
+    """An error printed in the paper itself about one figure, as a person found it
+    (devlog 20261228_181): the caption, the entries and the panels stay as printed —
+    they are what the paper says, and what a citation quotes — and this row says
+    what is wrong with them and what is right.
+
+    `swapped_caption`: the paper printed this figure's caption under another figure
+    (`counterpart`) and the other's under this one, so `corrected_caption` and
+    `corrected_entries_json` are the counterpart's printed ones. `caption_error`:
+    the printed caption is wrong in some other way, said in `summary`.
+    `confirmed` rows were checked against the PDF by a person; `suspected` ones
+    were found by reading the figure and are waiting for that.
+    """
+
+    SWAPPED, ERROR = 'swapped_caption', 'caption_error'
+    KINDS = [(SWAPPED, 'caption printed under another figure'), (ERROR, 'printed caption is wrong')]
+    CONFIRMED, SUSPECTED = 'confirmed', 'suspected'
+    STATUSES = [(CONFIRMED, 'checked against the PDF'), (SUSPECTED, 'found by reading the figure')]
+
+    figure = models.ForeignKey(Figure, on_delete=models.CASCADE, related_name='errata')
+    kind = models.CharField(max_length=24, choices=KINDS)
+    status = models.CharField(max_length=12, choices=STATUSES, default=SUSPECTED)
+    summary = models.TextField()                                  # what is wrong, in a sentence or two
+    counterpart = models.ForeignKey(Figure, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    corrected_caption = models.TextField(blank=True, default='')  # the caption that describes this image
+    corrected_entries_json = models.TextField(default='[]')       # [{label, specimen_number, description}]
+    evidence = models.TextField(blank=True, default='')           # how it is known
+    recorded_by = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f'{self.figure} {self.kind} ({self.status})'
+
+
 class ReconModel(models.Model):
     """One i2m (Image2Model) 3-D reconstruction of a figure panel — a trilobite
     cranidium in dorsal view — cached on the server (devlog 20261214_P01).

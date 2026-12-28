@@ -12,6 +12,7 @@ from django.db import transaction
 
 from papermeister.figure_store import PAGE
 
+from . import errata
 from .models import Document, Figure, FigureEntry, FigurePanel
 
 
@@ -44,7 +45,7 @@ def shown(doc: Document) -> list[Figure]:
     """A document's figures as a reader sees them: in page order, without folded
     rows or page placeholders (the desktop's `figures_for_paper`)."""
     return list(Figure.objects.filter(document=doc, dismissed=False).exclude(assembly=PAGE)
-                .order_by('page', 'id').prefetch_related('entries', 'panels'))
+                .order_by('page', 'id').prefetch_related('entries', 'panels', 'errata'))
 
 
 def view(fig: Figure) -> dict:
@@ -77,4 +78,6 @@ def view(fig: Figure) -> dict:
         'panels': out_panels,
         'reasons': json.loads(fig.uncertain_reasons_json or '[]'),
         'origin': fig.origin,
+        # errors printed in the paper itself; the caption above stays as printed
+        'printed_errors': errata.for_figure(fig),
     }

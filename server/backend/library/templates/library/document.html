@@ -32,6 +32,7 @@
   .refs ol { padding-left: 2.6rem; } .refs li { margin: .35rem 0; line-height: 1.45; }
   .refs .t { color: var(--text); } .refs .w { color: var(--muted); font-size: .88rem; }
   .refs .held { font-size: .8rem; margin-left: .3rem; }
+  .erratum { border-left: 3px solid #f59e0b; padding: .3rem .6rem; margin: 0 0 .6rem; background: rgba(245,158,11,.08); }
   .fig { display: block; }   /* the figure at full width, its caption and entries underneath */
   .fig .cap { margin-top: .8rem; }
   .fig .pic { position: relative; background: #fff; border-radius: .25rem; line-height: 0; }
@@ -111,6 +112,8 @@
       <div class="pic"><img loading="lazy" src="{{ f.img }}" alt="{{ f.name }}">
         {% for p in f.panels %}<span class="box" style="{{ p.style }}" data-e="{{ p.entries_attr }}" data-tip="{{ p.tip }}">{% if p.label %}<i>{{ p.label }}</i>{% endif %}{% if p.recon %}<img class="seg{% if p.seg_fitted %} fitted{% endif %}" style="{{ p.seg_style }}" data-mask="{{ p.seg_mask }}" data-parts="{{ p.seg_parts }}" alt="" hidden><a class="r3d" href="{{ p.recon }}" target="_blank" rel="noopener" data-name="{{ f.name }} {{ p.label }}" title="{% translate "3-D model of this panel" %}">3D</a>{% endif %}</span>{% endfor %}</div>
       <div class="cap">
+        {% for x in f.printed_errors %}<div class="erratum"><b>{% if x.status == 'confirmed' %}{% translate "Printed error (checked against the PDF)" %}{% else %}{% translate "Suspected printed error" %}{% endif %}</b> — {{ x.summary }}
+          {% if x.corrected_caption %}<p class="small">{% translate "What this image shows:" %} {{ x.corrected_caption }}</p>{% endif %}</div>{% endfor %}
         {% if f.caption %}<p>{{ f.caption }}</p>{% else %}<p class="muted">{% translate "No caption found yet." %}</p>{% endif %}
         {% if f.entries %}<ol class="entries">{% for e in f.entries %}
           <li data-o="{{ e.order }}"><b>{{ e.label|default:"·" }}</b>{{ e.description }}{% if e.specimen_number %}<span class="spec">{{ e.specimen_number }}</span>{% endif %}</li>
