@@ -35,7 +35,11 @@ kinds:
                      never when the open headings + the entry's text already make the description
                      (sub-entries "а", "б" under a numbered taxon need no `d`). `d` is rare.
        When a label starts a line that also carries the taxon ("1. Bathyuriscellus parvus …;
-       Кранидий …"), the whole line is one `e` piece (label in `L`), not an `h1`.
+       Кранидий …"), the whole line is one `e` piece (label in `L`), not an `h1`. Such a line
+       names its own taxon, so the heading of the taxa before it must not run on into it: when
+       an `h1` (or `h2`) is still open, write an empty `h1 ::` line first to close it
+       ("Fig. 20. Pseudostygina lepida …" then "Fig. 21. Stenopareia aff. bowmanni …" →
+       `h1 ::` before `e 21`; otherwise entry 21 reads "Pseudostygina lepida … Stenopareia …").
 - `t` / `t <labels>` a trailing remark that applies to entries: with labels (`t 1,2 :: Scale
        bars = 200 μm.`) to those entries; without labels to every entry since the last `h1`.
        A remark that applies only under a condition you cannot express as labels is `x`.

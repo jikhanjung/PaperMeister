@@ -132,6 +132,7 @@ def expand_figure(figure: dict) -> tuple[dict, list[str]]:
         if s.bad:
             warnings.append('unparsed: ' + s.text[:60])
         if s.kind == 'h1':
+            # An empty one closes the open headings: the next entry names its own taxon.
             h1, h2, group = s.text, '', []
         elif s.kind == 'h2':
             h2 = s.text

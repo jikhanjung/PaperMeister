@@ -119,3 +119,22 @@ def test_a_japanese_caption_cut_mid_sentence_is_joined_as_printed():
     by = {e['label']: e['description'] for e in full['entries']}
     assert by['b'] == '各種猿人頭骨（Au. afarensis）の比較. b・cは華奢型猿人。'
     assert by['a'] == '中期中新世の原始的なホミノイド（Proconsul）'
+
+
+@pytest.mark.unit
+def test_an_empty_heading_closes_the_taxon_before_an_entry_that_names_its_own():
+    """Doc 4152 Pl. 61 (devlog 181): entry 21 carries its own taxon; the open heading of
+    figs 19-20 must not run on into it, and the caption gains no empty line."""
+    segs = '\n'.join([
+        'h1 :: Pseudostygina lepida Zhou in Zhou et al. 1982. Bed 12.',
+        'e 20 | L=20, :: left librigena, NI 80645, × 5.',
+        'h1 :: ',
+        'e 21 | L=Fig. 21. :: Stenopareia aff. bowmanni (Salter, 1848). Bed 12. Cranidium NI 80646, × 4.',
+    ])
+    full, warnings = figure_segs.expand_figure(figure(segs))
+    assert warnings == []
+    by = {e['label']: e['description'] for e in full['entries']}
+    assert by['20'].startswith('Pseudostygina lepida')
+    assert by['21'] == 'Stenopareia aff. bowmanni (Salter, 1848). Bed 12. Cranidium NI 80646, × 4.'
+    assert '\n\n' not in full['caption'] and full['caption'].endswith('Fig. 21. Stenopareia aff. bowmanni '
+                                                                     '(Salter, 1848). Bed 12. Cranidium NI 80646, × 4.')

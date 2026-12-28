@@ -372,3 +372,29 @@ def test_an_empty_correction_writes_nothing(data_dir, users, api, server):
         ocr_stage.correct_text(doc, {'pages': []}, backup='pre-review-20261215_100000')
     assert ocr_stage.load_json(doc) == old and figs_stage._backups(doc) == []
     assert Passage.objects.filter(document=doc).exists()
+
+
+def test_relink_figures_sends_a_figure_back_to_the_caption_stage(data_dir, users, api):
+    """devlog 181: a reply the checks let through but that is wrong is asked again by name."""
+    from django.core.management import call_command
+
+    from .test_assistant import PAGE_1, add_doc, add_figure
+    doc = add_doc(api, 'alice', 'relink', [PAGE_1])
+    fig = add_figure(doc, 'Plate 61. Pseudostygina lepida. Stenopareia aff. bowmanni.', [('21', 'carried')])
+    mine = add_figure(doc, 'A caption a person fixed.', [('1', 'kept')], name='Fig. 2')
+    Figure.objects.filter(pk=fig.pk).update(link_key='k', link_result_digest='d', link_attempts=2,
+                                            uncertain_reasons_json=json.dumps(['caption_shared', 'other']))
+    Figure.objects.filter(pk=mine.pk).update(caption_locked=True)
+    StageRun.objects.filter(document=doc, stage=StageRun.FIGS).delete()
+    StageRun.objects.create(document=doc, stage=StageRun.FIGS, state=StageRun.DONE, priority=StageRun.SYNC)
+
+    call_command('relink_figures', str(fig.pk), str(mine.pk))                    # a dry run
+    assert Figure.objects.get(pk=fig.pk).link_key == 'k'
+    call_command('relink_figures', str(fig.pk), str(mine.pk), '--execute')
+    fig.refresh_from_db()
+    assert (fig.link_key, fig.caption, fig.link_attempts) == ('', '', 0)
+    assert json.loads(fig.uncertain_reasons_json) == ['other']
+    assert not FigureEntry.objects.filter(figure=fig).exists()
+    assert Figure.objects.get(pk=mine.pk).caption == 'A caption a person fixed.'    # a person's stays
+    run = StageRun.objects.get(document=doc, stage=StageRun.FIGS)
+    assert run.state == StageRun.PENDING and run.priority == StageRun.UPLOAD

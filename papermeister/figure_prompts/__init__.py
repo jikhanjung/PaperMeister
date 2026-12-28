@@ -32,7 +32,10 @@ LINK_FORMAT = 'segs'
 #: results are as good as a new run would give, so the rows it linked are not
 #: sent again. Keyed by kind.
 ACCEPTED_VERSIONS: dict[str, frozenset[str]] = {
-    'link': frozenset({'link-v1-533479a75b9f'}),   # full format, 2026-09-22 .. 09-30
+    'link': frozenset({'link-v1-533479a75b9f',     # full format, 2026-09-22 .. 09-30
+                       # segs, 2026-09-30 .. 12-28: only the run-on heading (devlog 181) was
+                       # wrong, in a few plates; those are sent again by name, not all of them
+                       'link-v1-8d37240149cd'}),
 }
 
 
