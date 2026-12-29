@@ -9,8 +9,8 @@
 
 ### 서버 (paleoserver, `http://paleolab/PaperMeister/`)
 
-- **0.33.5 준비됨, 배포 전**(12-29): 처리 현황에 사용자별 표와 OCR 대기열(이어지는 스크롤) — [182](./devlog/20261229_182_Status_By_User_And_OCR_Queue.md). 이 서버에서 `build.sh` 뒤 `deploy.sh 0.33.5`(사용자 확인 뒤)
-- **0.33.4 운영 중**(12-28 17:39 KST), DB는 PostgreSQL 18(12-16부터, [158](./devlog/20261216_158_Production_Runs_On_PostgreSQL.md)). 계약은 `server/README.md`
+- **0.33.5 운영 중**(12-29 18:10 KST): 처리 현황에 사용자별 표와 OCR 대기열(이어지는 스크롤) — [182](./devlog/20261229_182_Status_By_User_And_OCR_Queue.md)
+- 직전 판 0.33.4(12-28 17:39 KST), DB는 PostgreSQL 18(12-16부터, [158](./devlog/20261216_158_Production_Runs_On_PostgreSQL.md)). 계약은 `server/README.md`
 - **PDF 처리**(12-21 09:56): 문서 18,953편 중 14,790편이 도판까지 끝남. **OCR 대기 4,159편 70,601쪽**(ocrserver 한 대로 하루 8,000~8,700쪽 → 12-29 전후).
   Info·도판은 밀린 것 없음. 포기: References 35(28편은 데스크톱에서 PARTIAL로 넘어온 것), OCR 1(doc 90 Pillet 1972), 검토 1(doc 12921, ocrserver 자르기 좌표 오류)
 - **12-18 21:41 ~ 12-20 오후에 서버가 멈춰 있었다** — 버스에서 떨어진 GPU가 종료를 막았다([161](./devlog/20261217_161_Chandra_Worker.md)). 빠진 NAS 백업은 12-21 01:20에 돌아 `/healthz`는 `ok`로 돌아왔다.
