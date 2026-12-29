@@ -1,0 +1,2 @@
+{% load i18n %}{% for r in queue %}{% include "library/_queue_row.html" %}{% endfor %}
+{% if queue_next %}<tr class="more" data-next="{{ queue_next }}"><td colspan="6" class="muted small">{% translate "Loading more…" %}</td></tr>{% endif %}

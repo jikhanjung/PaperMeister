@@ -32,6 +32,7 @@ urlpatterns = [
     path('users/groups/add', users.group_add, name='web-groups-add'),
     path('users/groups/<int:pk>/delete', users.group_delete, name='web-groups-delete'),
     path('users/<int:pk>', users.change, name='web-users-change'),
+    path('status/queue', pages.status_queue, name='web-status-queue'),
     path('status/pause', pages.status_pause, name='web-status-pause'),
     path('status/retry/<int:run_id>', pages.status_retry, name='web-status-retry'),
     path('robots.txt', pages.robots),

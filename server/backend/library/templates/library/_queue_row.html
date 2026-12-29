@@ -1,0 +1,5 @@
+{% load i18n %}{% load rich %}<tr><td class="n">{% if r.place %}{{ r.place }}{% else %}<span class="badge running">{% translate "reading" %}</span>{% endif %}</td>
+  <td class="t"><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:120 }}</a>{% if r.held %} <span class="badge">{% blocktranslate trimmed with at=r.next_check_at|date:"m-d H:i" %}again after {{ at }}{% endblocktranslate %}</span>{% endif %}</td>
+  <td>{{ r.document.first_uploader.username|default:"—" }}</td><td class="n">{{ r.document.page_count|default:"" }}</td>
+  <td>{% if r.priority == 0 %}{% translate "uploaded" %}{% elif r.priority == 10 %}{% translate "synced" %}{% elif r.priority == 20 %}{% translate "imported" %}{% elif r.priority == 30 %}{% translate "backfill" %}{% else %}{{ r.priority }}{% endif %}</td>
+  <td class="small">{{ r.created_at|date:"m-d H:i" }}</td></tr>

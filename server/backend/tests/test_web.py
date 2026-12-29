@@ -180,6 +180,36 @@ def test_the_status_page_is_for_admins_and_pauses_and_retries(data_dir, web, api
     assert as_(bob).post(f'/status/retry/{run.pk}').status_code == 302      # not an admin: sent to sign in
 
 
+def test_the_status_page_counts_by_user_and_scrolls_the_ocr_queue_in_order(data_dir, web, api, monkeypatch):
+    from library import pages
+    monkeypatch.setattr(pages, 'QUEUE_PAGE', 2)
+    as_, alice, bob = web
+    docs = [put_doc(api, 'alice' if i < 4 else 'bob', f'q{i}', title=f'Paper {i}')[0] for i in range(6)]
+    runs = [StageRun.objects.get(document=d, stage=StageRun.OCR) for d in docs]
+    for run, priority in zip(runs, (10, 10, 20, 10, 0, 10), strict=True):       # bob's first was uploaded: ahead
+        StageRun.objects.filter(pk=run.pk).update(priority=priority)
+    StageRun.objects.filter(pk=runs[3].pk).update(state=StageRun.SUBMITTED)     # being read: not waiting any more
+    assert as_(bob).get('/status/queue?after=0:0:0').status_code == 302
+    alice.is_staff = True
+    alice.save()
+    c = as_(alice)
+    unlock_admin(c)
+    r = c.get('/status')
+    rows = {u['name']: u for u in r.context['users']}
+    assert [(rows[n]['documents'], rows[n]['ocr_wait'], rows[n]['ocr_done']) for n in ('alice', 'bob')] == [(4, 4, 0), (2, 2, 0)]
+    assert [x.pk for x in r.context['reading']] == [runs[3].pk] and r.context['queue_total'] == 5
+    seen, nxt = [(x.place, x.pk) for x in r.context['queue']], r.context['queue_next']
+    assert f'data-next="{nxt}"' in r.content.decode()
+    StageRun.objects.filter(pk=runs[4].pk).update(state=StageRun.SUBMITTED)     # the head leaves while it is read: nothing is skipped
+    while nxt:
+        r = c.get('/status/queue', {'after': nxt})
+        assert '<html' not in r.content.decode()
+        seen += [(x.place, x.pk) for x in r.context['queue']]
+        nxt = r.context['queue_next']
+    assert seen == [(n, runs[i].pk) for n, i in enumerate((4, 0, 1, 5, 2), 1)]
+    assert c.get('/status/queue?after=x').status_code == 404
+
+
 def test_robots(client, db):
     assert 'Disallow: /' in client.get('/robots.txt').content.decode()
 

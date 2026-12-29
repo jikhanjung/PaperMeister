@@ -1028,3 +1028,63 @@ msgstr "원문 인쇄 오류로 보임 (확인 전)"
 
 msgid "What this image shows:"
 msgstr "이 그림의 실제 내용:"
+
+msgid "reading"
+msgstr "읽는 중"
+
+msgid "uploaded"
+msgstr "업로드"
+
+msgid "synced"
+msgstr "동기화"
+
+msgid "imported"
+msgstr "가져오기"
+
+msgid "backfill"
+msgstr "백필"
+
+msgid "again after %(at)s"
+msgstr "%(at)s 이후 다시"
+
+msgid "By user"
+msgstr "사용자별"
+
+msgid "User"
+msgstr "사용자"
+
+msgid "Documents"
+msgstr "문서"
+
+msgid "OCR done"
+msgstr "OCR 끝남"
+
+msgid "OCR waiting"
+msgstr "OCR 대기"
+
+msgid "Review waiting"
+msgstr "검토 대기"
+
+msgid "Figures done"
+msgstr "도판 끝남"
+
+msgid "Figures waiting"
+msgstr "도판 대기"
+
+msgid "Embedded"
+msgstr "임베딩 끝남"
+
+msgid "Failed"
+msgstr "실패"
+
+msgid "A PDF several people have counts once, for whoever brought it first. OCR done includes documents still waiting for review."
+msgstr "여러 사람이 가진 PDF는 처음 올린 사람 쪽에 한 번만 셉니다. OCR 끝남에는 검토를 기다리는 문서도 들어 있습니다."
+
+msgid "Came by"
+msgstr "들어온 방식"
+
+msgid "Queued"
+msgstr "대기 시작"
+
+msgid "OCR queue (%(queue_total)s waiting, in the order they will be read)"
+msgstr "OCR 대기열 (%(queue_total)s편 대기, 읽을 순서대로)"

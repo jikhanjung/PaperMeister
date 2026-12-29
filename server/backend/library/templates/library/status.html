@@ -2,6 +2,15 @@
 {% load i18n %}
 {% load rich %}
 {% block title %}{% translate "Processing" %}{% endblock %}
+{% block style %}
+  .users { width: auto; } .users td.n, .users th.n, .queue td.n, .queue th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .users-box { overflow-x: auto; }
+  /* The queue scrolls in its own box, so thousands of rows don't push the lists below out of reach. */
+  .queue-box { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: .4rem; }
+  .queue thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  .queue td { white-space: nowrap; } .queue td.t { white-space: normal; min-width: 16rem; }
+  .queue tr.more td { text-align: center; padding: .8rem; }
+{% endblock %}
 {% block main %}
 <h2>{% translate "Processing" %}</h2>
 <div style="display:flex;gap:2rem;flex-wrap:wrap;align-items:flex-start">
@@ -23,6 +32,21 @@
     </table>
   </div>
 </div>
+<h3 class="muted" style="font-weight:500;margin-top:2rem">{% translate "By user" %}</h3>
+<div class="users-box"><table class="users"><tr><th>{% translate "User" %}</th><th class="n">{% translate "Documents" %}</th><th class="n">{% translate "Pages" %}</th>
+    <th class="n">{% translate "OCR done" %}</th><th class="n">{% translate "OCR waiting" %}</th><th class="n">{% translate "Review waiting" %}</th>
+    <th class="n">{% translate "Figures done" %}</th><th class="n">{% translate "Figures waiting" %}</th><th class="n">{% translate "Embedded" %}</th><th class="n">{% translate "Failed" %}</th></tr>
+  {% for u in users %}<tr><td>{{ u.name|default:"—" }}</td><td class="n">{{ u.documents }}</td><td class="n">{{ u.pages }}</td>
+    <td class="n">{{ u.ocr_done }}</td><td class="n">{{ u.ocr_wait }}</td><td class="n">{{ u.review_wait }}</td>
+    <td class="n">{{ u.figs_done }}</td><td class="n">{{ u.figs_wait }}</td><td class="n">{{ u.embed_done }}</td><td class="n">{% if u.trouble %}<span class="bad">{{ u.trouble }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
+</table></div>
+<p class="muted small">{% translate "A PDF several people have counts once, for whoever brought it first. OCR done includes documents still waiting for review." %}</p>
+<h3 class="muted" style="font-weight:500;margin-top:2rem">{% blocktranslate trimmed %}OCR queue ({{ queue_total }} waiting, in the order they will be read){% endblocktranslate %}</h3>
+<div class="queue-box" data-url="{% url 'web-status-queue' %}"><table class="queue">
+  <thead><tr><th class="n">#</th><th>{% translate "Title" %}</th><th>{% translate "User" %}</th><th class="n">{% translate "Pages" %}</th><th>{% translate "Came by" %}</th><th>{% translate "Queued" %}</th></tr></thead>
+  <tbody>{% for r in reading %}{% include "library/_queue_row.html" %}{% endfor %}
+  {% include "library/_queue_rows.html" %}
+  {% if not queue and not reading %}<tr><td colspan="6" class="muted">{% translate "none" %}</td></tr>{% endif %}</tbody></table></div>
 <h3 class="muted" style="font-weight:500;margin-top:2rem">{% blocktranslate trimmed with n=running|length %}Running ({{ n }}){% endblocktranslate %}</h3>
 <table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:90 }}</a></td>
   <td>{{ r.stage }}</td><td class="small">{{ r.external_id }}</td><td class="small">{{ r.updated_at|date:"m-d H:i" }}</td></tr>
@@ -32,4 +56,25 @@
   <td>{{ r.stage }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span> {% blocktranslate trimmed with n=r.attempts %}{{ n }} tries{% endblocktranslate %}</td><td class="small">{{ r.error|truncatechars:160 }}</td>
   <td><form method="post" action="{% url 'web-status-retry' r.pk %}">{% csrf_token %}<button type="submit">{% translate "Retry" %}</button></form></td></tr>
   {% empty %}<tr><td class="muted">{% translate "none" %}</td></tr>{% endfor %}</table>
+{% translate "Could not load more — scroll to try again" as t_more %}
+<script>
+(function () {   // endless scrolling: the last row (`.more[data-next]`) fetches the rows after it as it comes near
+  var box = document.querySelector('.queue-box'), busy = false;
+  function more() {
+    var m = box.querySelector('.more[data-next]');
+    if (!m || busy || m.getBoundingClientRect().top > box.getBoundingClientRect().bottom + 600) return;
+    busy = true;
+    fetch(box.dataset.url + '?after=' + encodeURIComponent(m.dataset.next), {credentials: 'same-origin'})
+      .then(function (r) { return r.ok && !r.redirected ? r.text() : Promise.reject(r.status); })   // redirected: the admin password again
+      .then(function (html) {
+        var t = document.createElement('template'); t.innerHTML = html;
+        m.replaceWith(t.content);
+        busy = false; more();
+      }, function () { m.querySelector('td').textContent = "{{ t_more|escapejs }}"; busy = false; });
+  }
+  box.addEventListener('scroll', more, {passive: true});
+  window.addEventListener('resize', more);
+  more();
+})();
+</script>
 {% endblock %}

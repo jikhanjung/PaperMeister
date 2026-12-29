@@ -25,6 +25,7 @@ from django.db.models import (
     Prefetch,
     Q,
     Subquery,
+    Sum,
     TextField,
     Value,
     When,
@@ -82,6 +83,7 @@ from .text_view import (
 )
 
 PAGE_SIZE = 50
+QUEUE_PAGE = 100          # rows of the OCR queue fetched at a time (processing status)
 #: Items that carry no bibliography of their own: a folder's PDF ('document'; '' from an older client),
 #: a Zotero PDF with no parent ('attachment').
 BARE_ITEM_TYPES = ('', 'document', 'attachment')
@@ -526,6 +528,61 @@ def upload(request):
 
 # ── processing status (admins) ──────────────────────────────────────────────
 
+#: The per-user table's columns after documents and pages: stage and the states counted.
+_WAITING = (StageRun.PENDING, StageRun.SUBMITTED)
+USER_COLUMNS = {'ocr_done': (StageRun.OCR, (StageRun.DONE,)), 'ocr_wait': (StageRun.OCR, _WAITING),
+                'review_wait': (StageRun.REVIEW, _WAITING), 'figs_done': (StageRun.FIGS, (StageRun.DONE,)),
+                'figs_wait': (StageRun.FIGS, _WAITING), 'embed_done': (StageRun.EMBED, (StageRun.DONE,))}
+
+
+def _by_user() -> list[dict]:
+    """How far each user's documents are, most documents first. A PDF several people
+    have counts once, for whoever brought it first."""
+    rows = {r['first_uploader']: {'name': r['first_uploader__username'], 'documents': r['n'], 'pages': r['pages'] or 0,
+                                  'trouble': 0, **dict.fromkeys(USER_COLUMNS, 0)}
+            for r in Document.objects.order_by().values('first_uploader', 'first_uploader__username')
+            .annotate(n=Count('id'), pages=Sum('page_count'))}
+    for r in (StageRun.objects.order_by().values('document__first_uploader', 'stage', 'state').annotate(n=Count('id'))):
+        row = rows.get(r['document__first_uploader'])
+        if row is None:                 # a document that came between the two queries
+            continue
+        if r['state'] in (StageRun.FAILED, StageRun.GAVE_UP):
+            row['trouble'] += r['n']
+        for column, (stage, states) in USER_COLUMNS.items():
+            if r['stage'] == stage and r['state'] in states:
+                row[column] += r['n']
+    return sorted(rows.values(), key=lambda r: (-r['documents'], r['name'] or ''))
+
+
+def _ocr_queue(after: tuple[int, int] | None = None, start: int = 0) -> dict:
+    """The next rows of the OCR queue, in the order the worker takes them
+    (`ocr_stage.run_pass`: priority, then id). Read on from the last row's (priority, id),
+    not from a page number: the queue's head moves on while it is being read, and page
+    numbers would skip as many rows as have left."""
+    waiting = StageRun.objects.filter(stage=StageRun.OCR, state=StageRun.PENDING)
+    if after is not None:
+        waiting = waiting.filter(Q(priority__gt=after[0]) | Q(priority=after[0], id__gt=after[1]))
+    runs = list(waiting.select_related('document__first_uploader').order_by('priority', 'id')[:QUEUE_PAGE + 1])
+    more = len(runs) > QUEUE_PAGE
+    runs = runs[:QUEUE_PAGE]
+    now = timezone.now()
+    for n, run in enumerate(runs, start + 1):
+        run.place = n
+        run.held = run.next_check_at is not None and run.next_check_at > now     # passed over until then
+    return {'queue': runs, 'queue_next': f'{runs[-1].priority}:{runs[-1].pk}:{runs[-1].place}' if more else ''}
+
+
+@staff_member_required(login_url='sign-in')
+@require_GET
+def status_queue(request):
+    """The rows after `?after=<priority>:<id>:<place>`, for the queue's endless scrolling."""
+    m = re.fullmatch(r'(\d{1,9}):(\d{1,18}):(\d{1,9})', request.GET.get('after', ''), re.ASCII)
+    if m is None:
+        raise Http404('no such place in the queue')
+    priority, pk, place = map(int, m.groups())
+    return render(request, 'library/_queue_rows.html', _ocr_queue((priority, pk), place))
+
+
 def _pause_file() -> Path:
     return Path(settings.PMSERVER_DATA_DIR) / PAUSE_NAME
 
@@ -547,6 +604,11 @@ def status(request):
                    .select_related('document').order_by('-updated_at')[:100],
         'running': StageRun.objects.filter(state=StageRun.SUBMITTED).select_related('document').order_by('updated_at'),
         'documents': Document.objects.count(),
+        'users': _by_user(),
+        'reading': StageRun.objects.filter(stage=StageRun.OCR, state=StageRun.SUBMITTED)
+                   .select_related('document__first_uploader').order_by('priority', 'id'),
+        'queue_total': StageRun.objects.filter(stage=StageRun.OCR, state=StageRun.PENDING).count(),
+        **_ocr_queue(),
     })
 
 
