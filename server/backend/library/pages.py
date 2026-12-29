@@ -600,6 +600,7 @@ def status(request):
         'counts': counts, 'states': states, 'section': 'status',
         'beat': beat, 'beat_age': (timezone.now() - beat.beat_at).total_seconds() if beat else None,
         'paused': _pause_file().exists(),
+        'trouble_total': sum(c.get(s, 0) for c in by_stage.values() for s in (StageRun.FAILED, StageRun.GAVE_UP)),
         'trouble': StageRun.objects.filter(state__in=[StageRun.FAILED, StageRun.GAVE_UP])
                    .select_related('document').order_by('-updated_at')[:100],
         'running': StageRun.objects.filter(state=StageRun.SUBMITTED).select_related('document').order_by('updated_at'),
@@ -629,7 +630,7 @@ def status_pause(request):
 def status_retry(request, run_id: int):
     StageRun.objects.filter(pk=run_id, state__in=[StageRun.FAILED, StageRun.GAVE_UP]).update(
         state=StageRun.PENDING, attempts=0, error='', next_check_at=None, external_id='')
-    return redirect('web-status')
+    return redirect(reverse('web-status') + '#failed')          # back to the list it was pressed in
 
 
 @require_GET

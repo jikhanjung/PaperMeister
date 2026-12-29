@@ -5,8 +5,11 @@
 {% block style %}
   .users { width: auto; } .users td.n, .users th.n, .queue td.n, .queue th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .users-box { overflow-x: auto; }
-  /* The queue scrolls in its own box, so thousands of rows don't push the lists below out of reach. */
-  .queue-box { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: .4rem; }
+  .tabs { display: flex; flex-wrap: wrap; gap: .2rem; border-bottom: 1px solid var(--line); margin: 2rem 0 1rem; }
+  .tabs a { padding: .4rem .9rem; color: var(--muted); border: 1px solid transparent; border-bottom: 0; border-radius: .35rem .35rem 0 0; }
+  .tabs a.on { color: var(--text); border-color: var(--line); background: var(--panel); }
+  /* The queue scrolls in its own box, so its heading and the tabs stay in reach. */
+  .queue-box { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: .4rem; }
   .queue thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
   .queue td { white-space: nowrap; } .queue td.t { white-space: normal; min-width: 16rem; }
   .queue tr.more td { text-align: center; padding: .8rem; }
@@ -41,28 +44,38 @@
     <td class="n">{{ u.figs_done }}</td><td class="n">{{ u.figs_wait }}</td><td class="n">{{ u.embed_done }}</td><td class="n">{% if u.trouble %}<span class="bad">{{ u.trouble }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
 </table></div>
 <p class="muted small">{% translate "A PDF several people have counts once, for whoever brought it first. OCR done includes documents still waiting for review." %}</p>
-<h3 class="muted" style="font-weight:500;margin-top:2rem">{% blocktranslate trimmed %}OCR queue ({{ queue_total }} waiting, in the order they will be read){% endblocktranslate %}</h3>
+<div class="tabs" role="tablist">
+  <a href="#queue" class="on" role="tab">{% blocktranslate trimmed %}OCR queue ({{ queue_total }}){% endblocktranslate %}</a>
+  <a href="#running" role="tab">{% blocktranslate trimmed with n=running|length %}Running ({{ n }}){% endblocktranslate %}</a>
+  <a href="#failed" role="tab">{% blocktranslate trimmed with n=trouble_total %}Failed · gave up ({{ n }}){% endblocktranslate %}</a>
+</div>
+<section data-tab="queue">
+<p class="muted small">{% translate "In the order they will be read. What a person uploaded goes first, then what a sync brought." %}</p>
 <div class="queue-box" data-url="{% url 'web-status-queue' %}"><table class="queue">
   <thead><tr><th class="n">#</th><th>{% translate "Title" %}</th><th>{% translate "User" %}</th><th class="n">{% translate "Pages" %}</th><th>{% translate "Came by" %}</th><th>{% translate "Queued" %}</th></tr></thead>
   <tbody>{% for r in reading %}{% include "library/_queue_row.html" %}{% endfor %}
   {% include "library/_queue_rows.html" %}
   {% if not queue and not reading %}<tr><td colspan="6" class="muted">{% translate "none" %}</td></tr>{% endif %}</tbody></table></div>
-<h3 class="muted" style="font-weight:500;margin-top:2rem">{% blocktranslate trimmed with n=running|length %}Running ({{ n }}){% endblocktranslate %}</h3>
+</section>
+<section data-tab="running" hidden>
 <table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:90 }}</a></td>
   <td>{{ r.stage }}</td><td class="small">{{ r.external_id }}</td><td class="small">{{ r.updated_at|date:"m-d H:i" }}</td></tr>
   {% empty %}<tr><td class="muted">{% translate "none" %}</td></tr>{% endfor %}</table>
-<h3 class="muted" style="font-weight:500;margin-top:2rem">{% translate "Failed · gave up (latest 100)" %}</h3>
+</section>
+<section data-tab="failed" hidden>
+{% if trouble_total > trouble|length %}<p class="muted small">{% blocktranslate trimmed with n=trouble|length %}The latest {{ n }}.{% endblocktranslate %}</p>{% endif %}
 <table>{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:80 }}</a></td>
   <td>{{ r.stage }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span> {% blocktranslate trimmed with n=r.attempts %}{{ n }} tries{% endblocktranslate %}</td><td class="small">{{ r.error|truncatechars:160 }}</td>
   <td><form method="post" action="{% url 'web-status-retry' r.pk %}">{% csrf_token %}<button type="submit">{% translate "Retry" %}</button></form></td></tr>
   {% empty %}<tr><td class="muted">{% translate "none" %}</td></tr>{% endfor %}</table>
+</section>
 {% translate "Could not load more — scroll to try again" as t_more %}
 <script>
 (function () {   // endless scrolling: the last row (`.more[data-next]`) fetches the rows after it as it comes near
   var box = document.querySelector('.queue-box'), busy = false;
   function more() {
     var m = box.querySelector('.more[data-next]');
-    if (!m || busy || m.getBoundingClientRect().top > box.getBoundingClientRect().bottom + 600) return;
+    if (!m || busy || box.closest('[hidden]') || m.getBoundingClientRect().top > box.getBoundingClientRect().bottom + 600) return;
     busy = true;
     fetch(box.dataset.url + '?after=' + encodeURIComponent(m.dataset.next), {credentials: 'same-origin'})
       .then(function (r) { return r.ok && !r.redirected ? r.text() : Promise.reject(r.status); })   // redirected: the admin password again
@@ -74,7 +87,20 @@
   }
   box.addEventListener('scroll', more, {passive: true});
   window.addEventListener('resize', more);
-  more();
+  // The tabs: which one is open is in the address (#failed), so reloading or a retry comes back to it.
+  var tabs = document.querySelectorAll('.tabs a'), panels = document.querySelectorAll('section[data-tab]');
+  function show(name) {
+    if (!document.querySelector('.tabs a[href="#' + name + '"]')) name = 'queue';
+    tabs.forEach(function (a) { var on = a.hash === '#' + name; a.classList.toggle('on', on); a.setAttribute('aria-selected', on); });
+    panels.forEach(function (p) { p.hidden = p.dataset.tab !== name; });
+    more();
+  }
+  function open() { show(/^#[a-z]+$/.test(location.hash) ? location.hash.slice(1) : 'queue'); }
+  tabs.forEach(function (a) {
+    a.addEventListener('click', function (ev) { ev.preventDefault(); history.replaceState(null, '', a.hash); show(a.hash.slice(1)); });
+  });
+  window.addEventListener('hashchange', open);
+  open();
 })();
 </script>
 {% endblock %}

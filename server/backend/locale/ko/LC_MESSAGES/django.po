@@ -149,9 +149,6 @@ msgstr "암호"
 msgid "Error"
 msgstr "오류"
 
-msgid "Failed · gave up (latest 100)"
-msgstr "실패 · 포기 (최근 100)"
-
 msgid "Failed."
 msgstr "실패했습니다."
 
@@ -1086,5 +1083,14 @@ msgstr "들어온 방식"
 msgid "Queued"
 msgstr "대기 시작"
 
-msgid "OCR queue (%(queue_total)s waiting, in the order they will be read)"
-msgstr "OCR 대기열 (%(queue_total)s편 대기, 읽을 순서대로)"
+msgid "OCR queue (%(queue_total)s)"
+msgstr "OCR 대기열 (%(queue_total)s)"
+
+msgid "Failed · gave up (%(n)s)"
+msgstr "실패 · 포기 (%(n)s)"
+
+msgid "The latest %(n)s."
+msgstr "가장 최근 %(n)s건입니다."
+
+msgid "In the order they will be read. What a person uploaded goes first, then what a sync brought."
+msgstr "읽을 순서대로입니다. 사람이 직접 업로드한 것이 먼저이고, 동기화로 들어온 것이 그다음입니다."

@@ -174,7 +174,8 @@ def test_the_status_page_is_for_admins_and_pauses_and_retries(data_dir, web, api
     as_(alice).post('/status/pause', {'pause': '0'})
     assert not (settings.PMSERVER_DATA_DIR / 'pipeline.stop').exists()
     run = StageRun.objects.get(document=doc)
-    as_(alice).post(f'/status/retry/{run.pk}')
+    assert '실패 · 포기 (1)' in page                                          # the count is on its tab
+    assert as_(alice).post(f'/status/retry/{run.pk}')['Location'] == '/status#failed'
     run.refresh_from_db()
     assert (run.state, run.attempts, run.error) == ('pending', 0, '')
     assert as_(bob).post(f'/status/retry/{run.pk}').status_code == 302      # not an admin: sent to sign in
