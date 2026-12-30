@@ -22,7 +22,7 @@
 - **12-24 mirinaelee가 3,361편(134,986쪽)을 올렸다**(12:54~14:59, 우선순위 10). OCR 대기는 약 6,000편 18만 쪽
 - **새 문서는 OCR review를 거친다**(`PMSERVER_REVIEW=on`, [149](./devlog/20261215_149_OCR_Review_On_The_Server.md)). **옛 문서 백필은 12-16에 멈췄다** — 다시 읽을 문서라서다. 멈춤 파일 `/srv/pmserver/review_backfill.stop`
 - **이 서버 GPU의 Chandra worker 0.2.1이 DiaRUGA에 양보하며 돈다**(12-21~, [163](./devlog/20261221_163_GPU_Yield_For_DiaRUGA.md)). DiaRUGA 검출이 `gpu_lock()` 직후 `/srv/chandra-ocr-worker/signal/yield`를 세우면 worker가 1~2초 안에 모델을 내리고, 신호가 걷히고 GPU가 300초 비면 다시 올라온다(DiaRUGA devlog 356).
-  `.env`의 `POWER_MAX_W=150` — 재부팅으로 전력 한도가 풀리면 올라오지 않는다: `sudo nvidia-smi -pl 150`. 재시작 정책은 `unless-stopped`. 손으로 멈추기는 `cd /srv/chandra-ocr-worker && docker compose stop`(또는 `signal/yield`를 만든다). 옛 compose는 `docker-compose.yml.0.1.0`·`.0.2.0`. 이미지는 이 서버가 빌드·push한다(koprifossillab 로그인이 여기만 있다, ocrserver 세션이 요청)
+  `.env`의 `POWER_MAX_W=150` — 전력 한도가 150 W보다 높으면 올라오지 않는다. 재부팅하면 200 W로 풀리므로 12-30부터 `nvidia-power-limit.service`가 부팅 때 150 W를 건다(원본 `/srv/chandra-ocr-worker/`, 실제 재부팅으로는 아직 시험 전 — 안 걸렸으면 `sudo nvidia-smi -pl 150`). 재시작 정책은 둘 다 `unless-stopped`(gate는 12-30에 다시 만들어 맞췄다). 손으로 멈추기는 `cd /srv/chandra-ocr-worker && docker compose stop`(또는 `signal/yield`를 만든다). 옛 compose는 `docker-compose.yml.0.1.0`·`.0.2.0`. 이미지는 이 서버가 빌드·push한다(koprifossillab 로그인이 여기만 있다, ocrserver 세션이 요청)
 - pmsync **0.5.0** 릴리스·서버 반영 완료([153](./devlog/20261216_153_pmsync_Watches_For_New_PDFs.md))
 
 ### 데스크톱 (kopridesktop)
