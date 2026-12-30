@@ -155,6 +155,63 @@ def test_wrong_answers_count_and_three_give_up(data_dir, users, api, wrapper):
     assert len(wrapper.submitted) == 3
 
 
+def pages_ok(*ok, total=4):
+    """A job that ended with only the 0-based pages `ok` read."""
+    return {'status': 'done' if len(ok) == total else 'done_with_errors', 'total_pages': total, 'done_pages': len(ok),
+            'pages': [{'page': n, 'status': 'ok', 'markdown': f'{TEXT} {n}'} if n in ok
+                      else {'page': n, 'status': 'error', 'error': 'HTTP 502'} for n in range(total)]}
+
+
+def answers(wrapper, *jobs):
+    wrapper.answer = lambda n: jobs[n]
+
+
+def rounds(wrapper, n, start=0):
+    """Submit and collect `n` times, each far enough on that nothing is still waiting."""
+    for i in range(start, start + n):
+        ocr_stage.run_pass(later(20 * i))
+        wrapper.finish()
+        ocr_stage.run_pass(later(20 * i + 1))
+
+
+def test_missing_pages_are_asked_for_again(data_dir, users, api, wrapper):
+    """ocrserver restarted under a job and six pages were lost for good (2026-12-30)."""
+    doc = upload(api, 'alice', make_pdf(4, 'm'))
+    answers(wrapper, pages_ok(0, 1, 3), pages_ok(0, 1, 2, 3))
+    rounds(wrapper, 1)
+    run = StageRun.objects.get(document=doc, stage='ocr')
+    assert (run.state, run.attempts, run.external_id) == ('pending', 0, '') and '1 of 4 pages missing ([3])' in run.error
+    doc.refresh_from_db()
+    assert doc.ocr_state == 'pending' and ocr_stage.load_json(doc) is None
+    ocr_stage.run_pass(later(5))
+    assert len(wrapper.submitted) == 1                       # not before SHORT_WAIT
+    rounds(wrapper, 1, start=1)
+    run.refresh_from_db()
+    assert (run.state, run.error, run.data) == ('done', '', {})
+    assert len(ocr_stage.load_json(doc)['pages']) == 4
+
+
+def test_pages_that_never_load_do_not_hold_the_document(data_dir, users, api, wrapper):
+    doc = upload(api, 'alice', make_pdf(4, 'n'))
+    answers(wrapper, *[pages_ok(0, 1, 3)] * 3)
+    rounds(wrapper, 3)
+    run = StageRun.objects.get(document=doc, stage='ocr')
+    assert (run.state, run.attempts, run.data) == ('done', 0, {'missing_pages': [3]})
+    assert len(wrapper.submitted) == 3 and len(ocr_stage.load_json(doc)['pages']) == 3
+
+
+def test_an_answer_worse_than_an_earlier_one_is_not_taken(data_dir, users, api, wrapper):
+    doc = upload(api, 'alice', make_pdf(4, 'o'))
+    answers(wrapper, pages_ok(0, 1, 3), pages_ok(0, 1), pages_ok(0, 1), pages_ok(0, 1, 3))
+    rounds(wrapper, 3)
+    run = StageRun.objects.get(document=doc, stage='ocr')
+    assert (run.state, run.attempts) == ('submitted', 1)      # a wrong answer: counted, and sent again at once
+    assert ocr_stage.load_json(doc) is None
+    rounds(wrapper, 1, start=3)
+    run.refresh_from_db()
+    assert run.state == 'done' and run.data == {'missing_pages': [3]}
+
+
 def test_a_forgotten_job_is_submitted_again_without_an_attempt(data_dir, users, api, wrapper):
     doc = upload(api, 'alice', make_pdf(1, 'g'))
     ocr_stage.run_pass()

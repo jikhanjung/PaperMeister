@@ -6,6 +6,8 @@ checks the submitted jobs that are due, then submits pending ones while fewer th
 
 - The wrapper down or unreachable is waited for, not counted as an attempt.
 - A wrong answer (job failed, too few pages, no text) counts; three make gave_up.
+- An answer with some pages missing is not taken at once: the document is asked for again
+  (`_short`), twice at most, since a PDF can have pages that never load.
 - What can't succeed as it is (larger than the wrapper takes, encrypted) is failed.
 
 Results are the desktop's: the JSON is kept as the wrapper gave it (the shape
@@ -38,6 +40,9 @@ log = logging.getLogger('pmserver.ocr')
 
 POLL_EVERY = timedelta(seconds=30)
 DOWN_WAIT = timedelta(minutes=2)
+#: A result with pages missing: how long to wait before asking again, and how many times.
+SHORT_WAIT = timedelta(minutes=10)
+SHORT_TRIES = 2
 
 
 class OCRRejected(Exception):
@@ -206,6 +211,37 @@ def _wrong(run: StageRun, error: str) -> None:
     log.warning('OCR %s for %s (attempt %d): %s', run.state, run.document.sha256[:12], run.attempts, error)
 
 
+def _short(run: StageRun, raw: dict, now: datetime) -> bool:
+    """Whether to ask again instead of taking `raw`, because pages are missing from it.
+
+    Pages fail when ocrserver restarts under a job (HTTP 502, 2026-12-30), and it may finish
+    them itself just after we looked (2026-12-24). A new submit covers both: the wrapper
+    reads a job that ended with errors again, and hands back one that is whole by now.
+    What is missing after SHORT_TRIES is taken as unreadable and noted in
+    `data['missing_pages']` (1-based). An answer worse than one before is a wrong answer."""
+    have = {p['page'] for p in raw['pages']}
+    missing = [n + 1 for n in range(int(raw.get('total_pages') or 0)) if n not in have]
+    data = {k: v for k, v in run.data.items() if k not in ('short', 'missing_pages')}
+    seen = run.data.get('short') or {'tries': 0, 'pages': 0}
+    if missing and seen['tries'] < SHORT_TRIES:
+        run.data = {**data, 'short': {'tries': seen['tries'] + 1, 'pages': max(seen['pages'], len(have))}}
+        run.state, run.external_id, run.next_check_at = StageRun.PENDING, '', now + SHORT_WAIT
+        run.error = f'{len(missing)} of {raw["total_pages"]} pages missing ({missing[:20]}): asking again'
+        run.save()
+        Document.objects.filter(pk=run.document_id).update(ocr_state=Stage.PENDING)
+        log.warning('OCR for %s: %s', run.document.sha256[:12], run.error)
+        return True
+    if missing and len(have) < seen['pages']:
+        raise OCRRejected(f'{len(have)} pages where an earlier answer had {seen["pages"]}')
+    if missing:
+        log.warning('OCR for %s: taken without pages %s', run.document.sha256[:12], missing[:20])
+        data['missing_pages'] = missing
+    if data != run.data:
+        run.data = data
+        run.save(update_fields=['data', 'updated_at'])
+    return False
+
+
 def _fail(run: StageRun, error: str) -> None:
     run.state, run.error, run.next_check_at = StageRun.FAILED, error, None
     run.save()
@@ -285,6 +321,8 @@ def check(run: StageRun, now: datetime) -> bool:
         existing = load_json(run.document) or {}
         ocr_text.check_coverage(raw, had_pages=len(existing.get('pages') or []))
         _passage_rows(run.document, raw)    # no text at all is a wrong answer, not something to review
+        if _short(run, raw, now):
+            return True
         write_json(run.document, raw)
         from . import review_stage
         if review_stage.configured():       # the text is the document's once it is reviewed

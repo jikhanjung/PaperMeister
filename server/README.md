@@ -95,6 +95,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 - **OCR 단계**(`pipeline/ocr_stage.py`): 워커가 ocrserver wrapper에 PDF를 내고, 30초마다 확인해 거둔다.
   - 결과 JSON은 `data/ocr_json/ab/cd/<sha256>.json`에 wrapper가 준 그대로 둔다. Passage는 `papermeister.ocr_text`로 데스크톱과 같게 나눈다.
   - 쪽 커버리지가 절반 미만이거나 텍스트가 없으면 틀린 답이다. 세 번 틀리면 `gave_up`이다.
+  - 절반을 넘어도 빠진 쪽이 있으면 바로 받지 않고 10분 뒤 문서를 다시 보낸다(두 번까지, 시도로 세지 않는다). 그래도 빠진 쪽은 읽을 수 없는 쪽으로 보고 받아들이며, 번호를 OCR StageRun의 `data['missing_pages']`(1부터)에 남긴다.
     wrapper가 꺼져 있으면 시도로 세지 않고 2분 뒤에 다시 본다. 200 MB 넘는 PDF와 암호 걸린 PDF는 곧바로 `failed`다.
   - 우선순위: 웹 업로드 > 동기화 > 가져오기. 이미 있는 미처리 문서를 웹으로 올리면 맨 앞으로 간다.
 - **OCR 검토**(`pipeline/review_stage.py`, [P03](../devlog/20261215_P03_OCR_Review_Design.md)): `PMSERVER_REVIEW=on`일 때만. 판정 규칙은 wrapper가 가지며, 서버는 부르고 검사하고 저장한다.
