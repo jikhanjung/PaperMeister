@@ -51,6 +51,8 @@ def test_too_large_is_refused(api, users, data_dir, settings):
 def test_nginx_lets_the_largest_upload_through(settings):
     """The app refuses what is too large, with a reason; nginx in front must not do it first."""
     conf = Path(__file__).parents[2] / 'deploy/nginx/PaperMeister-subpath.conf'
+    if not conf.exists():
+        pytest.skip('the image build has no server/deploy/nginx')
     limit = int(re.search(r'^\s*client_max_body_size (\d+)M;', conf.read_text(encoding='utf-8'), re.M).group(1))
     assert limit * 1024 * 1024 > settings.PMSERVER_MAX_UPLOAD_BYTES
 
