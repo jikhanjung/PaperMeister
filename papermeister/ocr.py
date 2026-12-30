@@ -470,7 +470,9 @@ def wrapper_submit(pdf_path: str, *, force: bool = False) -> tuple[str, int, boo
             submit_url,
             files={'file': f},
             data=form,
-            timeout=60,
+            # The wrapper answers once it has hashed, counted and stored the PDF: for one of
+            # 1 GB that is tens of seconds after the last byte.
+            timeout=120,
         )
     if resp.status_code != 200:
         logger.error('Wrapper submit %d: %s', resp.status_code, resp.text[:500])

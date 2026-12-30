@@ -15,7 +15,14 @@
 - gunicorn sync worker는 요청 본문을 읽는 동안 heartbeat를 보내지 않으므로, 120초 안에 다 못 받은 업로드는 worker째 죽는다(nginx가 `proxy_request_buffering off`로 바이트를 바로 넘긴다). 1 GB면 8.5 MB/s가 필요했다. 900초면 1.2 MB/s. pmsync의 업로드 제한은 1,800초다.
 - 대신 멈춘 요청 하나가 worker 셋 중 하나를 최대 15분 잡을 수 있다.
 
-## OCR은 아직 500 MB
+## 0.33.8 — OCR도 1 GB
+
+ocrserver가 12-30 10:18 KST에 상한을 올렸다: nginx 1100m(`/ocr`, `/pdfs`, `/tasks`), `REVIEW_MAX_UPLOAD_MB=1100`, `/ocr` 응답 대기 120초. 우리 쪽은 `PMSERVER_OCR_MAX_MB` 기본값 1024, OCR 제출의 응답 대기 60 → 120초(`papermeister/ocr.py`, 데스크톱도 같다).
+ocrserver는 PDF를 통째로 메모리에 두고(1 GB 작업당 1~2 GB 추정) 끝날 때까지 놓지 않으므로 동시 2편을 지킨다. 500 MB가 넘는 PDF로 OCR을 끝까지 돌려 본 적은 아직 없다.
+
+아래는 0.33.7 때의 상태다.
+
+## (0.33.7) OCR은 아직 500 MB
 
 ocrserver 앞의 nginx가 500 MB, 검토의 필드 상한(`REVIEW_MAX_UPLOAD_MB`)이 512 MB다(`docs/WRAPPER_API.md`). 그래서 500 MB~1 GB PDF는 서버에 보관되지만 OCR은 바로 `too_large`로 실패한다. ocrserver가 상한을 올리면 `PMSERVER_OCR_MAX_MB=1024`로 맞추고 실패한 것을 다시 돌린다. OCR 제출은 파일을 통째로 메모리에 올린다(`requests`의 multipart).
 

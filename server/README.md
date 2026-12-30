@@ -135,7 +135,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 |---|---|---|
 | `PMSERVER_OCR_WRAPPER_URL` | (비어 있음 → OCR 꺼짐) | 예: `http://172.16.112.150:8080` |
 | `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
-| `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다. 업로드 상한(1024)보다 작은 까닭: ocrserver nginx가 500 MB까지만 받는다. 그 사이 크기의 PDF는 서버에 보관되고 OCR만 `too_large`로 실패한다 |
+| `PMSERVER_OCR_MAX_MB` | `1024` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 업로드 상한과 같다. ocrserver는 12-30부터 `/ocr`·`/tasks/review`·`/pdfs`에서 1 GiB PDF를 받는다(nginx 1100m). PDF를 통째로 메모리에 올리므로 `PMSERVER_OCR_MAX_JOBS`를 함부로 늘리지 않는다 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
 | `PMSERVER_REVIEW` | `off` | `on`이면 OCR 결과를 wrapper의 `/tasks/review`로 검토한 뒤 본문으로 삼는다(아래 OCR 검토) |
 | `PMSERVER_SITE_NOTE` | 없음 | 모든 화면 위에 띄우는 한 줄. 시험 서버임을 알릴 때 쓴다 |
