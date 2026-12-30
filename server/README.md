@@ -87,7 +87,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 | `POST /api/v1/results/wanted` | `{"sha256": [...]}`(5,000개까지) → `{"wanted": {sha256: ["ocr", "info", "refs", "figs"]}}`. 내 문서 중, 데스크톱이 만든 결과를 받을 단계만 알려 준다. 서버가 아직 하지 않았고 지금 하고 있지도 않은 단계다. 도판은 서버의 OCR이 데스크톱 것일 때만 받는다(데스크톱 동기화, devlog 139). 서버에 References 행이 이미 있으면 그 단계는 `refs:finished`로 온다. 끝난 파싱만 받는다는 뜻이다(0.24.1) |
 | `PUT /api/v1/documents/{sha256}/results` | 문서 하나의 데스크톱 결과(JSON, gzip 가능): `{"ocr": OCR JSON, "info": [행], "refs": {"checked", "attempts", "rows"}, "figs": {"figures", "entries", "panels"}}`, 일부만 보내도 된다. 행 모양은 `papermeister/desktop_rows.py`(가져오기와 같다). 받을 때 단계마다 다시 확인하고 `saved` / `kept`(서버 것이 있거나 만드는 중) / `rejected: …`로 답한다 |
 
-- 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 500 — nginx 상한과 같다), `empty`·`hash_mismatch`·`bad_hash` 400.
+- 거부는 `{"error": 코드, "detail": …}`이다: `not_pdf` 415(앞 1 KiB 안에 `%PDF-` 없음), `too_large` 413(`PMSERVER_MAX_UPLOAD_MB`, 기본 1024 — nginx 상한은 1040M으로 조금 크다), `empty`·`hash_mismatch`·`bad_hash` 400.
 - PDF는 `data/blobs/ab/cd/<sha256>.pdf`에 한 번 쓰고 고치지 않는다. 받는 중에는 `data/tmp/`에 두고, 검사가 끝나면 rename한다.
 
 ## 처리와 검색 (S3)
@@ -135,7 +135,7 @@ server/deploy/build.sh --allow-dirty    # 커밋 안 된 변경을 X.Y.Z-dirty�
 |---|---|---|
 | `PMSERVER_OCR_WRAPPER_URL` | (비어 있음 → OCR 꺼짐) | 예: `http://172.16.112.150:8080` |
 | `PMSERVER_OCR_CLIENT_ID` | `pmserver-paleoserver` | wrapper가 데스크톱과 캐시·목록을 구분하는 이름 |
-| `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다 |
+| `PMSERVER_OCR_MAX_MB` | `500` | 이보다 큰 PDF는 OCR에 보내지 않고 바로 `too_large`로 실패. 예전 200 MB는 `docs/WRAPPER_API.md`(2026-05 사본)를 따른 값이었고, 실제 wrapper는 220 MB를 받았다(12-10) — 이제 wrapper가 판단한다. 업로드 상한(1024)보다 작은 까닭: ocrserver nginx가 500 MB까지만 받는다. 그 사이 크기의 PDF는 서버에 보관되고 OCR만 `too_large`로 실패한다 |
 | `PMSERVER_OCR_MAX_JOBS` | `2` | 한꺼번에 wrapper에 내놓는 작업 수. 서버 몫이다. GPU는 데스크톱과 나눠 쓴다 |
 | `PMSERVER_REVIEW` | `off` | `on`이면 OCR 결과를 wrapper의 `/tasks/review`로 검토한 뒤 본문으로 삼는다(아래 OCR 검토) |
 | `PMSERVER_SITE_NOTE` | 없음 | 모든 화면 위에 띄우는 한 줄. 시험 서버임을 알릴 때 쓴다 |

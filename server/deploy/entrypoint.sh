@@ -57,9 +57,11 @@ as_service() { gosu "$uid:$gid" env HOME=/tmp "$@"; }
 case "$role" in
     web)
         as_service python manage.py migrate --noinput
+        # The timeout covers a whole upload: nginx passes the bytes on as they come, and a sync
+        # worker that is still reading them at the limit is killed. 1 GB in 900 s is 1.2 MB/s.
         exec gosu "$uid:$gid" env HOME=/tmp \
             gunicorn pmserver.wsgi:application --bind 0.0.0.0:8000 \
-            --workers "${GUNICORN_WORKERS:-3}" --timeout "${GUNICORN_TIMEOUT:-120}" \
+            --workers "${GUNICORN_WORKERS:-3}" --timeout "${GUNICORN_TIMEOUT:-900}" \
             --access-logfile - --no-control-socket
         ;;
     worker|assistant)

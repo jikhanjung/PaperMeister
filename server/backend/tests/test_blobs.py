@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from library.blobs import blob_path
@@ -43,6 +46,13 @@ def test_too_large_is_refused(api, users, data_dir, settings):
     resp = api('alice').put(f'/api/v1/blobs/{sha256(pdf)}', pdf)
     assert resp.status_code == 413
     assert list((data_dir / 'tmp').iterdir()) == []
+
+
+def test_nginx_lets_the_largest_upload_through(settings):
+    """The app refuses what is too large, with a reason; nginx in front must not do it first."""
+    conf = Path(__file__).parents[2] / 'deploy/nginx/PaperMeister-subpath.conf'
+    limit = int(re.search(r'^\s*client_max_body_size (\d+)M;', conf.read_text(encoding='utf-8'), re.M).group(1))
+    assert limit * 1024 * 1024 > settings.PMSERVER_MAX_UPLOAD_BYTES
 
 
 def test_a_bad_hash_in_the_path_is_refused(api, users, data_dir):
