@@ -44,3 +44,4 @@ OCR이 끝난 19,658편의 JSON을 모두 견줬다. 위의 셋 말고 두 편�
 
 - 15836: 서지정보는 저자 표기만 바뀌었다(Spieβ → Spieß).
 - 13376: 비어 있던 학술지에 틀린 값이 들어왔다. 본문에 없어 모델이 파일명 `dsdp54_05.pdf`를 보고 "Geophysical Monograph … (inferred from filename prefix …)"라고 짐작했다. 권(54)과 시작 쪽(63)은 폴더·본문과 맞는다.
+  사용자 확인 뒤 웹의 서지 편집과 같은 방식으로 항목(14089)에 "Initial Reports of the Deep Sea Drilling Project"를 적었다. 연도는 비워 두었고, 모델이 뽑은 행은 그대로 있다. 편집된 항목이라 다시 추출하거나 동기화해도 바뀌지 않는다.
