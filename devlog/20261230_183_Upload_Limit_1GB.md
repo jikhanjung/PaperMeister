@@ -18,7 +18,7 @@
 ## 0.33.8 — OCR도 1 GB
 
 ocrserver가 12-30 10:18 KST에 상한을 올렸다: nginx 1100m(`/ocr`, `/pdfs`, `/tasks`), `REVIEW_MAX_UPLOAD_MB=1100`, `/ocr` 응답 대기 120초. 우리 쪽은 `PMSERVER_OCR_MAX_MB` 기본값 1024, OCR 제출의 응답 대기 60 → 120초(`papermeister/ocr.py`, 데스크톱도 같다).
-ocrserver는 PDF를 통째로 메모리에 두고(1 GB 작업당 1~2 GB 추정) 끝날 때까지 놓지 않으므로 동시 2편을 지킨다. 500 MB가 넘는 PDF로 OCR을 끝까지 돌려 본 적은 아직 없다.
+ocrserver는 PDF를 통째로 메모리에 두고(1 GB 작업당 1~2 GB 추정) 끝날 때까지 놓지 않으므로 동시 2편을 지킨다. 12-30 10:24 KST 운영 배포. 500 MB가 넘는 PDF로 OCR을 끝까지 돌려 본 적은 아직 없다.
 
 아래는 0.33.7 때의 상태다.
 
