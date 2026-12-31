@@ -24,3 +24,11 @@
    `figs_stage.enqueue(doc, priority=run.priority, reopen=True)`.
 3. 19554는 `done`이지만 도판 294169·294171이 나뉘지 않았다(`panel_attempts` 3). 같이 되돌린다.
 4. 19260(12-30)은 이번 장애와 무관하다 — 37·46·52쪽이 열리지 않는 PDF다.
+
+## 복구 확인용 제출 (2027-01-01, 사용자 승인)
+
+- 19561(detect)·19562(link)도 12-31 20:40·20:53에 gave_up이 됐다. 다시 열 문서는 19554~19562 전부다.
+- 제출을 멈춘 동안은 복구를 알 수 없어, 매시간 보고 때 19562의 link 항목 하나만 직접 제출한다.
+  `link_attempts`를 0으로, `run.attempts`를 2로 두고 `figs_stage.step(run, now)`를 부른다. `PMSERVER_FIGS_MAX_JOBS=0`은 그대로이고,
+  응답이 없으면 한 번에 gave_up으로 돌아간다. 성공하면 그 문서의 다음 단계는 이어서 나간다.
+- 07:47 제출 → 08:00 실패. 세 번 모두 같은 오류(`workspace routing discovery timed out`). 아직 복구되지 않았다.
