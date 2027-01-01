@@ -101,8 +101,8 @@ msgstr "이 서버에 claude(Claude Code)가 설치되어 있지 않습니다."
 msgid "Claude gave no answer."
 msgstr "Claude가 답을 내지 못했습니다."
 
-msgid "Click a source in an answer, such as <span class=\"badge\">doc 123 p.4</span>, to open that page on the right. A question usually takes 1–3 minutes."
-msgstr "답 속의 <span class=\"badge\">doc 123 p.4</span> 같은 출처를 누르면 오른쪽에 그 쪽이 열립니다. 한 질문에 보통 1–3분 걸립니다."
+msgid "Click a source in an answer, such as <span class=\"badge\">doc 123 p.4</span>, to open that page. A question usually takes 1–3 minutes."
+msgstr "답 속의 <span class=\"badge\">doc 123 p.4</span> 같은 출처를 누르면 그 쪽이 열립니다. 한 질문에 보통 1–3분 걸립니다."
 
 msgid "Codex gave no answer."
 msgstr "Codex가 답을 내지 못했습니다."
