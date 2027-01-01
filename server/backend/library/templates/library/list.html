@@ -22,6 +22,19 @@
   .tools { font-size: .85rem; margin: -.2rem 0 .6rem; } .tools summary { cursor: pointer; color: var(--accent); }
   .tools form { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .35rem 0; }
   .tools form > span { min-width: 6.5rem; color: var(--muted); } .tools form input[type=text] { flex: 1; min-width: 8rem; max-width: 18rem; }
+  /* Phones: two lines a document, the title over authors · year. */
+  @media (max-width: 900px) {
+    table.docs, table.docs tbody { display: block; } table.docs colgroup { display: none; }
+    table.docs thead { display: block; position: sticky; top: -.6rem; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+    table.docs thead tr { display: flex; align-items: center; } table.docs thead th { position: static; border: 0; }
+    table.docs thead th a.sort { padding: .35rem .5rem; } table.docs thead th.s, table.docs td.s { width: 2.2rem; padding: .3rem 0; text-align: left; }
+    table.docs tr.row { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); padding: .35rem 0; }
+    table.docs tr.row td { border: 0; padding: .1rem .2rem; } table.docs tr.row td.s { grid-row: 1 / 3; padding: .25rem 0; }
+    table.docs tr.row td.t { grid-column: 2 / 4; white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+                             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    table.docs tr.row td.a { grid-column: 2; } table.docs tr.row td.y { grid-column: 3; }
+    table.docs tr.more, table.docs tr.more td { display: block; }
+  }
   .privacy { font-size: .85rem; margin: -.2rem 0 .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 {% endblock %}
 {% block list %}

@@ -1094,3 +1094,18 @@ msgstr "가장 최근 %(n)s건입니다."
 
 msgid "In the order they will be read. What a person uploaded goes first, then what a sync brought."
 msgstr "읽을 순서대로입니다. 사람이 직접 업로드한 것이 먼저이고, 동기화로 들어온 것이 그다음입니다."
+
+msgid "Menu"
+msgstr "메뉴"
+
+msgid "Back to the list"
+msgstr "목록으로"
+
+msgid "Back to the conversation"
+msgstr "대화로"
+
+msgid "Open the PDF"
+msgstr "PDF 열기"
+
+msgid "Question"
+msgstr "질문"

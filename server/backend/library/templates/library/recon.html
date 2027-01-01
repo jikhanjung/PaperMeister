@@ -28,6 +28,11 @@
   .two figcaption { color: var(--muted); font-size: .8rem; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem .8rem; margin: .8rem 0; }
   dt { color: var(--muted); }
+  @media (max-width: 900px) {   /* the model above, its description scrolling below */
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55% minmax(0, 1fr); height: 100dvh; }
+    aside { border-left: 0; border-top: 1px solid var(--line); padding: .7rem .9rem; }
+    .bar button { padding: .4rem .7rem; } .bar input[type=range] { flex: 1; min-width: 6rem; }
+  }
 </style>
 <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>

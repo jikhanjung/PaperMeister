@@ -2,7 +2,7 @@
 {% get_current_language as LANG %}<html lang="{{ LANG }}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <title>{% block title %}PaperMeister{% endblock %} — PaperMeister Server</title>
 <style>
@@ -26,6 +26,7 @@
   header .brand .ver { font-weight: 400; font-size: .72rem; color: var(--muted); margin-left: .3rem; }
   header nav { display: flex; gap: 1rem; }
   header nav a { color: var(--muted); } header nav a.on { color: var(--text); font-weight: 600; }
+  header .menu, .phone { display: none; }
   header form.q { flex: 1; display: flex; max-width: 34rem; }
   header form.q input { flex: 1; }
   header .who { color: var(--muted); display: flex; gap: .5rem; align-items: center; }
@@ -49,12 +50,53 @@
   dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
   dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
   mark { background: #6b5a24; color: var(--text); padding: 0 .1rem; border-radius: .15rem; }
+  @media (max-width: 900px) { main { padding: .8rem .9rem 3rem; } }
   {% block style %}{% endblock %}
+  /* The narrow layouts come after the page's own styles, so these win.
+     The header folds into its menu button once its links no longer fit on one line. */
+  header nav a, header .who { white-space: nowrap; }
+  @media (max-width: 1150px) {
+    header { flex-wrap: wrap; gap: .5rem .7rem; padding: .4rem .7rem; min-height: 3.4rem; }
+    header .menu { display: block; padding: .3rem .65rem; font-size: 1.05rem; }
+    header .brand .ver, header nav, header .who, header .lang { display: none; }
+    header form.q { min-width: 0; max-width: none; } header form.q input { min-width: 0; }
+    header.open .brand .ver { display: inline; }
+    header.open nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .5rem; order: 3; flex: 1 0 100%; }
+    header.open nav a { padding: .6rem .3rem; border-bottom: 1px solid var(--line); }
+    header.open .who { display: flex; order: 4; flex: 1; } header.open .lang { display: block; order: 5; }
+  }
+  /* Touch. Not by width alone: on a desktop the document's own pane is this narrow too. */
+  @media (max-width: 900px) and (pointer: coarse) {
+    /* Under 16px iOS zooms the page in when a field is tapped. */
+    input[type=text], input[type=search], input[type=password], select, textarea { font-size: 16px !important; }
+    input[type=checkbox] { width: 1.15rem; height: 1.15rem; }
+    button, .btn { padding: .45rem .8rem; }
+    .card { overflow-x: auto; }
+  }
+  /* Phones and narrow windows (900px and less; the same width in _phone.html): one thing at a time. */
+  @media (max-width: 900px) {
+    .phone { display: inline-block; }
+    /* The pane at the left (collections, the wiki's pages) slides in over the page. */
+    .drawer, .tree { position: fixed; inset: 0 auto 0 0; width: min(84vw, 22rem); z-index: 6; overflow: auto; overscroll-behavior: contain;
+              transform: translateX(-102%); visibility: hidden; transition: transform .18s ease, visibility .18s; }
+    .drawer-open > .drawer, .drawer-open > .tree { transform: none; visibility: visible; }
+    .drawer-open::after { content: ''; position: fixed; inset: 0; z-index: 5; background: rgba(2, 8, 20, .65); }
+    /* The document opens over the whole screen, with a way back. */
+    .reader > .detail { position: fixed; inset: 0; z-index: 5; height: auto; background: var(--bg); visibility: hidden;
+                        display: flex; flex-direction: column; overflow: hidden; }
+    .reader.reading > .detail { visibility: visible; }
+    .reader > .detail > .back { display: block; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+                                background: var(--panel); padding: .6rem .9rem; font-size: 1rem; }
+    .reader > .detail iframe { flex: 1; min-height: 0; height: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) { .drawer, .tree { transition: none !important; } }
 </style>
 </head>
 <body{% if embed %} class="embed"{% endif %}>
 {% include "library/_site_note.html" %}
 {% if not embed %}<header>
+  <button class="menu" type="button" aria-expanded="false" aria-label="{% translate "Menu" %}"
+    onclick="this.setAttribute('aria-expanded', this.parentNode.classList.toggle('open'))">☰</button>
   <a class="brand" href="{% url 'web-library' %}">PaperMeister<span class="ver">v{{ pm_version }}</span></a>
   <nav>
     <a href="{% url 'web-library' %}?scope=mine" class="{% if section == 'mine' %}on{% endif %}">{% translate "My library" %}</a>
@@ -74,7 +116,8 @@
   <form class="who" method="post" action="{% url 'sign-out' %}">{% csrf_token %}
     <span>{{ user.username }}</span><button type="submit">{% translate "Sign out" %}</button></form>
   {% include "library/_lang.html" %}
-</header>{% endif %}
+</header>
+{% endif %}
 <main>{% block main %}{% endblock %}</main>
 </body>
 </html>

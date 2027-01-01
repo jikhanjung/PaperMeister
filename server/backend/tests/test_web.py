@@ -317,3 +317,19 @@ def test_the_version_shows_and_an_embedded_document_keeps_its_head(data_dir, web
     page = as_(alice).get(f'/d/{doc.sha256}?embed=1&tab=text').content.decode()
     assert '<div class="dochead">' in page and "setProperty('--head-h'" in page
     assert "setProperty('--head-h'" not in as_(alice).get(f'/d/{doc.sha256}').content.decode()   # a whole page has its own header
+
+
+def test_the_phone_layout_is_wired(data_dir, web, api):
+    """What the narrow layout (devlog 187) hangs on: the menu, the drawer, the way back from a document."""
+    as_, alice, _ = web
+    doc, _ = put_doc(api, 'alice', 'phone')
+    page = as_(alice).get('/library').content.decode()
+    assert 'class="menu"' in page and 'class="tree-open phone"' in page and 'class="panes reader"' in page
+    assert 'pmReader(panes' in page and '<button class="back" type="button">← 목록으로</button>' in page
+    pdf = as_(alice).get(f'/d/{doc.sha256}?embed=1&tab=pdf').content.decode()
+    # A touch screen gets a button; the frame loads only where it is shown (a PDF can be hundreds of MB).
+    # Not by width: a desktop's document pane is as narrow as a phone.
+    assert 'class="pdf-open"' in pdf and f'<iframe class="pdf" data-src="/d/{doc.sha256}/pdf"' in pdf
+    assert '@media (pointer: coarse) { iframe.pdf' in pdf
+    chat = as_(alice).get('/ask').content.decode()
+    assert 'id="convs"' in chat and 'class="chat reader"' in chat and '← 대화로' in chat

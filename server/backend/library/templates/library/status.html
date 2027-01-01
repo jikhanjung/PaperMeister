@@ -12,6 +12,19 @@
   .queue-box { max-height: 75vh; overflow: auto; border: 1px solid var(--line); border-radius: .4rem; }
   .queue thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
   .queue td { white-space: nowrap; } .queue td.t { white-space: normal; min-width: 16rem; }
+  @media (max-width: 900px) {
+    .users th:first-child, .users td:first-child { position: sticky; left: 0; background: var(--bg); }
+    .users th, .users td, .stages th, .stages td { white-space: nowrap; }
+    /* Two lines a row: what it is, then the rest. */
+    .queue thead { display: none; } .queue, .queue tbody { display: block; }
+    .queue tr { display: flex; flex-wrap: wrap; gap: 0 .8rem; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+    .queue td { border: 0; padding: 0; color: var(--muted); font-size: .85rem; } .queue tr.more td { flex: 1; }
+    .queue td.t { order: -1; flex: 1 0 100%; min-width: 0; font-size: .95rem; overflow-wrap: anywhere; }
+    .queue td.n:first-child::before { content: '#'; } .queue td.n:first-child:has(.badge)::before { content: ''; }
+    .queue td.p:not(:empty)::after { content: ' p.'; }
+    .jobs, .jobs tbody { display: block; } .jobs tr { display: flex; flex-wrap: wrap; gap: .2rem .8rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+    .jobs td { border: 0; padding: 0; overflow-wrap: anywhere; } .jobs td:first-child { flex: 1 0 100%; }
+  }
   .queue tr.more td { text-align: center; padding: .8rem; }
 {% endblock %}
 {% block main %}
@@ -28,9 +41,9 @@
       {% else %}<input type="hidden" name="pause" value="1"><button type="submit">{% translate "Pause" %}</button>{% endif %}
     </form>
   </div>
-  <div>
+  <div class="users-box" style="max-width:100%">
     <h3 class="muted" style="font-weight:500">{% blocktranslate trimmed %}By stage ({{ documents }} documents){% endblocktranslate %}</h3>
-    <table><tr><th>{% translate "Stage" %}</th>{% for s in states %}<th>{{ s }}</th>{% endfor %}</tr>
+    <table class="stages"><tr><th>{% translate "Stage" %}</th>{% for s in states %}<th>{{ s }}</th>{% endfor %}</tr>
       {% for stage, row in counts %}<tr><td>{{ stage }}</td>{% for n in row %}<td>{{ n }}</td>{% endfor %}</tr>{% endfor %}
     </table>
   </div>
@@ -58,13 +71,13 @@
   {% if not queue and not reading %}<tr><td colspan="6" class="muted">{% translate "none" %}</td></tr>{% endif %}</tbody></table></div>
 </section>
 <section data-tab="running" hidden>
-<table>{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:90 }}</a></td>
+<table class="jobs">{% for r in running %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:90 }}</a></td>
   <td>{{ r.stage }}</td><td class="small">{{ r.external_id }}</td><td class="small">{{ r.updated_at|date:"m-d H:i" }}</td></tr>
   {% empty %}<tr><td class="muted">{% translate "none" %}</td></tr>{% endfor %}</table>
 </section>
 <section data-tab="failed" hidden>
 {% if trouble_total > trouble|length %}<p class="muted small">{% blocktranslate trimmed with n=trouble|length %}The latest {{ n }}.{% endblocktranslate %}</p>{% endif %}
-<table>{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:80 }}</a></td>
+<table class="jobs">{% for r in trouble %}<tr><td><a href="{% url 'web-document' r.document.sha256 %}">{{ r.document.title|default:r.document.sha256|rich:80 }}</a></td>
   <td>{{ r.stage }}</td><td><span class="badge {{ r.state }}">{{ r.state }}</span> {% blocktranslate trimmed with n=r.attempts %}{{ n }} tries{% endblocktranslate %}</td><td class="small">{{ r.error|truncatechars:160 }}</td>
   <td><form method="post" action="{% url 'web-status-retry' r.pk %}">{% csrf_token %}<button type="submit">{% translate "Retry" %}</button></form></td></tr>
   {% empty %}<tr><td class="muted">{% translate "none" %}</td></tr>{% endfor %}</table>

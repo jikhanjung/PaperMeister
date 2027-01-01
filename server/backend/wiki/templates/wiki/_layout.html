@@ -36,11 +36,18 @@
   .side a.on { background: #12304f; }
   @media (max-width: 1000px) { .wiki.chatting { grid-template-columns: 15rem minmax(0, 1fr); }
     .wiki.chatting .chatpane { position: fixed; inset: 3.4rem 0 0 auto; width: min(100vw, 30rem); background: var(--bg); z-index: 5; } }
+  @media (max-width: 900px) {
+    .wiki, .wiki.chatting { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 3.4rem); height: calc(100dvh - 3.4rem); }
+    .content { padding: .8rem 1rem 3rem; overflow-wrap: anywhere; } .content table { display: block; overflow-x: auto; overflow-wrap: normal; }
+    .side-open { margin-bottom: .7rem; } .side { font-size: 1rem; } .side a { padding: .5rem .35rem; }
+    .wiki.chatting .chatpane { inset: 0; width: auto; } .chatpane .grip { display: none; }
+    .chatpane .head { padding: .5rem .8rem; } .chatpane .head button { padding: .2rem .7rem; }
+  }
   {% block wiki_style %}{% endblock %}
 {% endblock %}
 {% block main %}
 <div class="wiki">
-  <nav class="side">
+  <nav class="side drawer">
     <form action="{% url 'wiki-search' %}"><input type="search" name="q" value="{{ q|default:'' }}" placeholder="{% translate "Search the wiki" %}"></form>
     <h4>{% translate "Wiki" %}</h4>
     <a href="{% url 'wiki-index' %}">{% translate "Index" %}</a>
@@ -49,13 +56,15 @@
     <h4>{% translate "Wiki pages" %}</h4>
     {% for d, label, n in kinds %}<a href="{% url 'wiki-kind' d %}">{% translate label %}<span class="n">{{ n }}</span></a>{% endfor %}
   </nav>
-  <div class="content">{% block content %}{% endblock %}</div>
+  <div class="content"><button class="side-open phone" type="button" aria-expanded="false">☰ {% translate "Wiki pages" %}</button>
+  {% block content %}{% endblock %}</div>
   <aside class="chatpane" id="chatpane">
     <div class="grip" title="{% translate "Drag to resize" %}"></div>
     <div class="head"><b>💬 {% translate "Wiki chat" %}</b>
       <button type="button" id="chat-close" title="{% translate "Close the chat panel" %}">×</button></div>
   </aside>
 </div>
+{% include "library/_phone.html" %}
 <script>
 (function () {
   // The panel stays open, at its width and on its conversation, from page to page
@@ -66,8 +75,10 @@
   var st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { st = {}; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private mode */ } }
   function width(w) { w = Math.max(320, Math.min(w, window.innerWidth - 480)); wiki.style.setProperty('--chat-w', w + 'px'); return w; }
+  var drawer = pmDrawer(wiki, document.querySelector('.side-open'));
   function open(on) {
-    st.open = on; save();
+    if (!pmPhone.matches) { st.open = on; save(); }      // on a phone it covers the page: never open by itself
+    drawer(false);
     wiki.classList.toggle('chatting', on); toggle.classList.toggle('on', on);
     if (on && !frame) {
       frame = document.createElement('iframe');
@@ -77,7 +88,7 @@
     }
   }
   if (st.w) width(st.w);
-  open(!!st.open);
+  open(!!st.open && !pmPhone.matches);
   toggle.addEventListener('click', function (e) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // a new tab: the full page
     e.preventDefault(); open(!wiki.classList.contains('chatting'));

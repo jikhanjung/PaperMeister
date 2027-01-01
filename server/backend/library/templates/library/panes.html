@@ -48,17 +48,27 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
   .list .tree-toggle { float: left; margin: .05rem .5rem 0 0; padding: 0 .45rem; font-size: .85rem; line-height: 1.5rem;
                        color: var(--muted); background: transparent; }
   .list .tree-toggle:hover { color: var(--text); background: #12304f; }
-  @media (min-width: 801px) {
+  @media (min-width: 901px) {
     .panes.no-tree { grid-template-columns: 0 0 var(--w-list, minmax(20rem, 1fr)) 5px minmax(20rem, 1.25fr); }
     .panes.no-tree > .tree, .panes.no-tree > .gutter:first-of-type { visibility: hidden; }
   }
-  @media (max-width: 800px) { .panes.no-tree > .tree { display: none; } }
-  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; height: auto; } .panes > .gutter { display: none; } .detail { height: 80vh; } }
+  .detail > .back { display: none; }
+  /* Phones: the list; the tree is a drawer and the document covers the screen (base.html). The list
+     scrolls in its own box here too: endless scrolling measures against it. */
+  @media (max-width: 900px) {
+    .panes { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 3.4rem); height: calc(100dvh - 3.4rem); }
+    .panes > .gutter, .list .tree-toggle { display: none; }
+    .list .tree-open { float: left; margin: 0 .6rem .4rem 0; font-size: .9rem; }
+    .list h2 { padding-top: .25rem; min-height: 2.3rem; overflow-wrap: anywhere; }
+    .list form, .list table, .list .row { clear: left; }
+    .tree { font-size: 1rem; } .tree a, .tree .head { padding: .45rem .3rem; } .tree .c { margin-left: 2em; }
+    .tree summary::before { width: 2em; padding: .45rem 0; font-size: 1rem; }
+  }
   {% block pane_style %}{% endblock %}
 {% endblock %}
 {% block main %}
 {% translate "Private: only you see it" as t_private %}
-<div class="panes">
+<div class="panes reader">
   <aside class="tree">
     <a href="{% url 'web-library' %}?scope=all" class="top {% if section == 'all' and not q and not collection %}on{% endif %}">{% translate "All documents" %}</a>
     {# My library → its sources (folder, Zotero, uploads) → their collections; the shared ones likewise. #}
@@ -80,15 +90,18 @@ URL in the right pane (a search hit's page) instead of the tab the reader is on.
 
   <section class="list">
   <button class="tree-toggle" type="button" title="{% translate "Fold the tree" %} (\)" aria-label="{% translate "Fold the tree" %}">◀</button>
+  <button class="tree-open phone" type="button" aria-expanded="false">☰ {% translate "Collections" %}</button>
   {% block list %}{% endblock %}
   </section>
 
   <div class="gutter" data-var="--w-list" title="{% translate "Drag to resize · double-click to reset" %}"></div>
   <section class="detail">
+    <button class="back" type="button">← {% translate "Back to the list" %}</button>
     <iframe name="detail" title="{% translate "Document" %}" {% if selected %}src="{% url 'web-document' selected %}?embed=1"{% else %}hidden{% endif %}></iframe>
     <p class="none muted"{% if selected %} hidden{% endif %}>{% translate "Pick a document on the left to see its Metadata · PDF · Text · References · Figures here." %}</p>
   </section>
 </div>
+{% include "library/_phone.html" %}
 {% translate "Unfold the tree" as t_unfold %}{% translate "Fold the tree" as t_fold %}{% translate "Could not load more — scroll to try again" as t_more %}
 <script>
 var TXT = {fold: "{{ t_fold|escapejs }}", unfold: "{{ t_unfold|escapejs }}", more_failed: "{{ t_more|escapejs }}"};
@@ -159,17 +172,23 @@ var TXT = {fold: "{{ t_fold|escapejs }}", unfold: "{{ t_unfold|escapejs }}", mor
 <script>
 (function () {
   var frame = document.querySelector('.detail iframe'), none = document.querySelector('.detail .none');
-  var base = '{% url "web-document" "SHA" %}';
+  var base = '{% url "web-document" "SHA" %}', panes = document.querySelector('.panes');
+  pmDrawer(panes, panes.querySelector('.tree-open'));
+  var reader = pmReader(panes, function () {       // back at the list: the address no longer names a document
+    var url = new URL(location.href); url.searchParams.delete('d'); history.replaceState(history.state, '', url);
+    document.querySelectorAll('a.keep').forEach(function (a) { var u = new URL(a.href); u.searchParams.delete('d'); a.href = u; });
+  });
+  if (!frame.hidden) reader.show(true);            // opened with a document in the address
   function currentTab() {
     try { return new URLSearchParams(frame.contentWindow.location.search).get('tab') || ''; } catch (e) { return ''; }
   }
   function open(sha, row, href) {
     var tab = frame.hidden ? '' : currentTab();     // keep the tab the reader was on, as the desktop does
-    frame.src = href || (base.replace('SHA', sha) + '?embed=1' + (tab ? '&tab=' + tab : ''));
     frame.hidden = false; none.hidden = true;
+    reader.open(href || (base.replace('SHA', sha) + '?embed=1' + (tab ? '&tab=' + tab : '')));
     document.querySelectorAll('.row.sel').forEach(function (r) { r.classList.remove('sel'); });
     if (row) row.classList.add('sel');
-    var url = new URL(location.href); url.searchParams.set('d', sha); history.replaceState(null, '', url);
+    var url = new URL(location.href); url.searchParams.set('d', sha); history.replaceState(history.state, '', url);
     document.querySelectorAll('a.keep').forEach(function (a) {
       var u = new URL(a.href); u.searchParams.set('d', sha); a.href = u;
     });

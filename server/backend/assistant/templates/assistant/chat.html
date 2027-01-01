@@ -14,8 +14,8 @@
   .talk { display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); }
   .turns { flex: 1; overflow: auto; padding: 1rem 1.2rem 2rem; }
   .turn { margin-bottom: 1.6rem; }
-  .q { background: #12304f; border-radius: .5rem; padding: .5rem .8rem; white-space: pre-wrap; margin-left: 2rem; }
-  .q .by { color: var(--muted); font-size: .75rem; display: block; }
+  .turn .q { background: #12304f; border-radius: .5rem; padding: .5rem .8rem; white-space: pre-wrap; margin-left: 2rem; }
+  .turn .q .by { color: var(--muted); font-size: .75rem; display: block; }
   .a { margin-top: .6rem; line-height: 1.6; overflow-wrap: anywhere; }
   .a h1, .a h2, .a h3, .a h4 { font-size: 1.02rem; margin: 1rem 0 .35rem; }
   .a h1, .a h2 { font-size: 1.1rem; }
@@ -57,14 +57,24 @@
   @keyframes pulse { 50% { opacity: .4; } }
   .working { animation: pulse 1.6s ease-in-out infinite; }
   @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
-  @media (max-width: 1000px) { .chat { grid-template-columns: 1fr; height: auto; } .convs { max-height: 12rem; }
-    .talk { height: 85vh; } .detail { height: 80vh; } }
+  .detail > .back, .talk > .bar { display: none; }
+  body.embed .talk > .bar { display: flex; }
+  /* Phones: the talk fills the screen, conversations are a list at its top, a source covers it (base.html). */
+  @media (max-width: 900px) {
+    .chat { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 3.4rem); height: calc(100dvh - 3.4rem); }
+    .convs { display: none; } .talk { border-right: 0; } .talk > .bar { display: flex; }
+    .turns { padding: .8rem .9rem 1.2rem; } .turn .q { margin-left: 1rem; }
+    .a table { overflow-wrap: normal; }
+    .compose { padding: .5rem .7rem; } .compose textarea { min-height: 2.7rem; max-height: 9rem; } .compose .row { flex-wrap: wrap; }
+    .empty li { padding: .3rem 0; }
+  }
   /* The wiki's side panel (embed=1): the talk alone. */
-  body.embed .chat { grid-template-columns: 1fr; height: 100vh; }
+  body.embed .chat { grid-template-columns: 1fr; height: 100vh; height: 100dvh; }
   body.embed .convs, body.embed .detail { display: none; }
-  body.embed .talk { height: 100vh; border-right: 0; }
+  body.embed .talk { height: auto; border-right: 0; }
   body.embed .turns { padding: .8rem .8rem 1.5rem; }
-  body.embed .q { margin-left: 1rem; }
+  body.embed main { padding: 0; }
+  body.embed .turn .q { margin-left: 1rem; }
   body.embed .compose { padding: .5rem .6rem; }
   .bar { display: flex; gap: .4rem; align-items: center; padding: .4rem .6rem; border-bottom: 1px solid var(--line);
          background: var(--panel); font-size: .85rem; }
@@ -72,7 +82,7 @@
                 border: 1px solid var(--line); border-radius: .3rem; padding: .2rem .3rem; }
 {% endblock %}
 {% block main %}
-<div class="chat">
+<div class="chat reader">
   <aside class="convs">
     <a class="btn new" href="{{ home }}">+ {% translate "New conversation" %}</a>
     {% if kind == 'wiki' %}<a class="small" href="{% url 'wiki-index' %}" style="display:block;margin:0 .3rem .6rem">← {% translate "Wiki" %}</a>{% endif %}
@@ -83,15 +93,13 @@
   </aside>
 
   <section class="talk">
-    {% if embed %}
     <div class="bar">
       <select id="convs" aria-label="{% translate "Conversations" %}">
         <option value="">+ {% translate "New conversation" %}</option>
         {% for c in conversations %}<option value="{{ c.pk }}"{% if current and current.pk == c.pk %} selected{% endif %}>{{ c.updated_at|date:"m-d" }} · {{ c.title|truncatechars:60 }}</option>{% endfor %}
       </select>
-      <a href="{{ home }}{% if current %}?c={{ current.pk }}{% endif %}" target="_blank" rel="noopener" title="{% translate "Open the wiki chat in its own page" %}">⤢</a>
+      {% if embed %}<a href="{{ home }}{% if current %}?c={{ current.pk }}{% endif %}" target="_blank" rel="noopener" title="{% translate "Open the wiki chat in its own page" %}">⤢</a>{% elif kind == 'wiki' %}<a href="{% url 'wiki-index' %}">{% translate "Wiki" %}</a>{% endif %}
     </div>
-    {% endif %}
     <div class="turns" id="turns">
       {% for t in turns %}
         <div class="turn" data-turn="{{ t.turn.pk }}" data-state="{{ t.state }}">
@@ -125,7 +133,7 @@
     <form class="compose" id="compose">{% csrf_token %}
       <input type="hidden" name="conversation" value="{{ current.pk|default:'' }}">
       <input type="hidden" name="kind" value="{{ kind }}">
-      <textarea name="question" placeholder="{% translate "Question (Enter sends · Shift+Enter for a new line)" %}" required maxlength="4000"></textarea>
+      <textarea name="question" placeholder="{% translate "Question (Enter sends · Shift+Enter for a new line)" %}" data-touch="{% translate "Question" %}" required maxlength="4000"></textarea>
       <div class="row">
         <select name="backend" aria-label="{% translate "Model" %}">
           {% for value, label in backends %}<option value="{{ value }}"{% if value == backend %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -139,10 +147,12 @@
   </section>
 
   <section class="detail">
+    <button class="back" type="button">← {% translate "Back to the conversation" %}</button>
     <iframe name="detail" title="{% translate "Document" %}" hidden></iframe>
     <p class="none muted">{% translate "Sources and figures you click in an answer open here." %}</p>
   </section>
 </div>
+{% include "library/_phone.html" %}
 {{ js_text|json_script:"pm-chat-text" }}
 <script>
 (function () {
@@ -168,16 +178,24 @@
   }
   if (EMBED) {
     try { parent.postMessage({pmWikiChat: form.conversation.value}, location.origin); } catch (e) { /* not framed */ }
-    document.getElementById('convs').addEventListener('change', function () {
-      location.href = HOME + '?embed=1' + (this.value ? '&c=' + this.value : '');
-    });
   }
+  document.getElementById('convs').addEventListener('change', function () {
+    var p = (EMBED ? ['embed=1'] : []).concat(this.value ? ['c=' + this.value] : []);
+    location.href = HOME + (p.length ? '?' + p.join('&') : '');
+  });
 
   // Links aimed at the right-hand pane show it.
   document.addEventListener('click', function (ev) {
     var a = ev.target.closest('a[target=detail]');
-    if (a) { frame.hidden = false; none.hidden = true; }
+    if (!a) return;
+    frame.hidden = false; none.hidden = true;
+    if (pmPhone.matches && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); reader.open(a.href); }
+    else reader.show(true);
   });
+  var reader = pmReader(document.querySelector('.chat'));
+  // A touch keyboard has no Shift+Enter: there Enter is a new line and the button sends.
+  var touch = window.matchMedia('(pointer: coarse)').matches;
+  if (touch) box.placeholder = box.dataset.touch;
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function secs(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? fmt(TXT.min_sec, {m: Math.floor(s / 60), s: s % 60}) : fmt(TXT.sec, {s: s}); }
@@ -287,7 +305,7 @@
   if (ex) ex.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) { box.value = li.textContent; box.focus(); } });
 
   box.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === 'Enter' && !touch && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
   form.addEventListener('submit', function (e) {
     e.preventDefault();

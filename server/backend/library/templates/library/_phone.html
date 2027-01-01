@@ -1,0 +1,35 @@
+{% comment %}What the phone layout needs beside the styles in base.html (the same 900px):
+pmReader: the document pane (`.reader > .detail`) opens over the screen; the browser's Back, or
+the bar at its top, returns to the list. pmDrawer: the left pane (`.drawer`) slides in.{% endcomment %}
+<script>
+var pmPhone = window.matchMedia('(max-width: 900px)');
+function pmReader(root, onclose) {
+  var frame = root.querySelector('.detail iframe');
+  function show(on) { root.classList.toggle('reading', on); }
+  function ours() { return !!(history.state && history.state.pmDoc); }
+  function closed() { show(false); if (onclose) onclose(); }
+  root.querySelector('.detail > .back').addEventListener('click', function () {
+    if (ours()) { show(false); history.back(); } else closed();      // opened by its address: nothing to go back to
+  });
+  window.addEventListener('popstate', function () {
+    if (ours()) show(true); else if (root.classList.contains('reading')) closed(); else if (pmPhone.matches && onclose) onclose();
+  });
+  return {
+    show: show,
+    open: function (href) {
+      if (!pmPhone.matches) { show(true); frame.src = href; return; }
+      if (!root.classList.contains('reading')) history.pushState({pmDoc: 1}, '');
+      show(true);
+      // replace: the frame adds no history of its own, so one Back is the list.
+      try { frame.contentWindow.location.replace(new URL(href, location.href).href); } catch (e) { frame.src = href; }
+    }
+  };
+}
+function pmDrawer(root, button) {
+  function set(on) { root.classList.toggle('drawer-open', on); button.setAttribute('aria-expanded', String(on)); }
+  button.addEventListener('click', function () { set(!root.classList.contains('drawer-open')); });
+  root.addEventListener('click', function (e) { if (e.target === root) set(false); });      // the shade is root's ::after
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
+  return set;
+}
+</script>

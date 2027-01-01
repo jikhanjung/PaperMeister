@@ -13,6 +13,15 @@
   .groups form { display: inline-flex; gap: .2rem; align-items: center; margin: 0; }
   .groups button.x { padding: 0 .4rem; }
   .gsel label { margin-right: .6rem; white-space: nowrap; font-size: .88rem; }
+  /* Phones: a card a person, each value with its column's name. */
+  @media (max-width: 900px) {
+    table.users, table.users tbody { display: block; } table.users tr:first-child { display: none; }
+    table.users tr { display: block; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); padding: .5rem .8rem; margin-bottom: .7rem; }
+    table.users td { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; border: 0; padding: .25rem 0; text-align: left; }
+    table.users td[data-l]::before { content: attr(data-l); color: var(--muted); font-size: .85rem; flex: 0 0 6.5rem; }
+    table.users td[data-l] form { flex: 1; } table.users td.n { text-align: left; } table.users input[name=name] { width: 100%; }
+    .add input[type=text] { flex: 1 1 100%; }
+  }
   .add { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 1rem 0 1.6rem; }
 {% endblock %}
 {% block main %}
@@ -42,15 +51,15 @@
   {% for u in rows %}
   <tr class="{% if not u.is_active %}off{% endif %}">
     <td><b>{{ u.username }}</b>{% if u == user %} <span class="muted small">({% translate "you" %})</span>{% endif %}</td>
-    <td><form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="name">
+    <td data-l="{% translate "Name" %}"><form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="name">
       <input type="text" name="name" value="{{ u.get_full_name }}" maxlength="300" onchange="this.form.submit()"></form></td>
-    <td><form method="post" action="{% url 'web-users-change' u.pk %}" class="gsel">{% csrf_token %}<input type="hidden" name="what" value="groups">
+    <td data-l="{% translate "Groups" %}"><form method="post" action="{% url 'web-users-change' u.pk %}" class="gsel">{% csrf_token %}<input type="hidden" name="what" value="groups">
       {% for g in groups %}<label><input type="checkbox" name="group" value="{{ g.pk }}"{% if g in u.groups.all %} checked{% endif %} onchange="this.form.submit()"> {{ g.name }}</label>{% empty %}<span class="muted small">—</span>{% endfor %}</form></td>
-    <td class="n">{{ u.items }}</td><td class="n">{{ u.questions }}</td>
-    <td class="small">{{ u.last_login|date:"Y-m-d H:i"|default:"—" }}</td>
-    <td class="small">{{ u.date_joined|date:"Y-m-d" }}</td>
-    <td>{% if u.is_staff %}<span class="ok">{% translate "admin" %}</span>{% endif %}</td>
-    <td>{% if u.is_active %}<span class="ok">{% translate "on" %}</span>{% else %}<span class="bad">{% translate "off" %}</span>{% endif %}
+    <td data-l="{% translate "Items" %}" class="n">{{ u.items }}</td><td data-l="{% translate "Questions" %}" class="n">{{ u.questions }}</td>
+    <td data-l="{% translate "Last sign-in" %}" class="small">{{ u.last_login|date:"Y-m-d H:i"|default:"—" }}</td>
+    <td data-l="{% translate "Joined" %}" class="small">{{ u.date_joined|date:"Y-m-d" }}</td>
+    <td data-l="{% translate "Admin" %}">{% if u.is_staff %}<span class="ok">{% translate "admin" %}</span>{% endif %}</td>
+    <td data-l="{% translate "Sign-in" %}">{% if u.is_active %}<span class="ok">{% translate "on" %}</span>{% else %}<span class="bad">{% translate "off" %}</span>{% endif %}
       {% if u != user %}<form method="post" action="{% url 'web-users-change' u.pk %}">{% csrf_token %}<input type="hidden" name="what" value="active">
         <input type="hidden" name="on" value="{% if u.is_active %}0{% else %}1{% endif %}">
         <button type="submit" class="small">{% if u.is_active %}{% translate "Switch off" %}{% else %}{% translate "Switch on" %}{% endif %}</button></form>{% endif %}</td>

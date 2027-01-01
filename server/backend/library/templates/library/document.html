@@ -76,11 +76,28 @@
   body.embed .dochead h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   body.embed .dochead .tabs { margin-bottom: 0; }
   html { scroll-padding-top: var(--head-h, 0px); }
+  .pdf-open { display: none; }
+  @media (max-width: 900px) and (pointer: coarse) {   /* by touch too: a desktop's pane is as narrow */
+    .tabs { flex-wrap: nowrap; gap: 0; overflow-x: auto; scrollbar-width: none; margin: .6rem 0 1rem; }
+    .tabs a { flex: none; padding: .55rem .5rem; font-size: .9rem; white-space: nowrap; }
+    h1 { font-size: 1.1rem; overflow-wrap: anywhere; }
+    body.embed .dochead .by { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .85rem; }
+    .card { padding: .7rem .8rem; }
+    .text { overflow-wrap: anywhere; } .text table, .text math { display: block; max-width: 100%; overflow-x: auto; }
+    .refs ol { padding-left: 2.1rem; } .refs li { overflow-wrap: anywhere; }
+    .windows a, .windows b { display: inline-block; padding: .15rem .1rem; }
+    .segctl { display: block; margin: .5rem 0 0; white-space: normal; } .segctl button { padding: .3rem .6rem; }
+    .pmtip { max-width: min(26rem, calc(100vw - 12px)); }
+    dialog.r3d { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; }
+  }
+  /* A phone or a tablet shows at most the first page of a PDF in a frame: it opens the file instead. */
+  @media (pointer: coarse) { iframe.pdf, .pdf-link { display: none; } .pdf-open { display: block; } }
+  @media (pointer: coarse) { .fig .box { cursor: pointer; } }
 {% endblock %}
 {% block main %}
 <div class="dochead">
 <h1 title="{{ doc.title|default:doc.sha256|plain }}">{{ doc.title|default:doc.sha256|rich }}{% if embed %} <a class="small" href="{% url 'web-document' doc.sha256 %}?tab={{ tab }}" target="_blank" rel="noopener" title="{% translate "Open in a new window" %}">↗</a>{% endif %}</h1>
-<div class="muted">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
+<div class="muted by">{{ doc.authors }}{% if doc.year %} · {{ doc.year }}{% endif %}{% if doc.journal %} · {{ doc.journal }}{% endif %}</div>
 <div class="tabs">
   <a href="?{{ eq }}tab=metadata" class="{% if tab == 'metadata' %}on{% endif %}">Metadata</a>
   <a href="?{{ eq }}tab=pdf" class="{% if tab == 'pdf' %}on{% endif %}">PDF</a>
@@ -94,6 +111,13 @@
   var head = document.querySelector('.dochead');
   function set() { document.documentElement.style.setProperty('--head-h', (head.offsetHeight + 8) + 'px'); }
   set(); window.addEventListener('resize', set);
+  var on = head.querySelector('.tabs a.on'); if (on) on.parentElement.scrollLeft = on.offsetLeft - 40;
+  // Phones: a tab takes the place of the last one in the history, so one Back is the list.
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('.tabs a, .windows a');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || !window.parent.matchMedia('(max-width: 900px)').matches) return;
+    e.preventDefault(); location.replace(a.href);
+  });
 })();
 </script>{% endif %}
 
@@ -299,8 +323,17 @@
       <dt>{% translate "Added" %}</dt><dd>{{ doc.created_at|date:"Y-m-d H:i" }}</dd>
     </dl></div>
 {% elif tab == 'pdf' %}
-  <p class="small"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">{% translate "Open in a new window" %}</a></p>
-  <iframe class="pdf" src="{% url 'web-pdf' doc.sha256 %}" title="PDF"></iframe>
+  <p class="small pdf-link"><a href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">{% translate "Open in a new window" %}</a></p>
+  <p class="pdf-open"><a class="btn" href="{% url 'web-pdf' doc.sha256 %}" target="_blank" rel="noopener">{% translate "Open the PDF" %}</a>
+    <span class="muted small">{{ doc.size|filesizeformat }}</span></p>
+  <iframe class="pdf" data-src="{% url 'web-pdf' doc.sha256 %}" title="PDF"></iframe>
+  <script>
+  (function () {   // not loaded where it is not shown: a PDF can be hundreds of MB
+    var f = document.querySelector('iframe.pdf');
+    function load() { if (!f.src && getComputedStyle(f).display !== 'none') f.src = f.dataset.src; }
+    load(); window.addEventListener('resize', load);
+  })();
+  </script>
 {% elif tab == 'text' %}
   {% if text_html %}
     {% if not structured %}<p class="muted small">{% translate "This document's OCR is in the old format (Markdown), without figures or structure." %}</p>{% endif %}
