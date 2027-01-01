@@ -123,3 +123,13 @@ def test_the_nas_keeps_copies_by_age():
     assert {f'pmserver_{(today - timedelta(days=i)).strftime("%Y%m%d")}.sqlite3' for i in range(8)} <= kept
     assert 'pmserver_20261208.2.sqlite3' in kept and 'notes.txt' in kept
     assert len(kept) == 19                     # 8 days + weeks to 30 days + months, + .2 + notes
+
+
+def test_a_restore_builds_the_vector_index_alone():
+    from library import pgbackup
+    other = '3310; 1259 17001 INDEX public library_passage_fts pmserver'
+    vector = f'3311; 1259 17002 INDEX public {pgbackup.VECTOR_INDEX} pmserver'
+    (first, plain), (second, own) = pgbackup._index_rounds([';', other, vector])
+    assert first == [';', other] and plain == {}
+    assert second == [vector] and 'max_parallel_maintenance_workers=0' in own['options']
+    assert len(pgbackup._index_rounds([other])) == 1          # a copy from before the index

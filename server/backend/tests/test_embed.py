@@ -344,6 +344,22 @@ def test_a_reference_list_without_a_heading_is_left_out_but_prose_stays():
     # a page carried over from the list, one reference a paragraph and no heading
     carried = '\n\n'.join(f'Author{i}, A., 19{60 + i}. Title {i}. Journal {i}: 1-2.' for i in range(8))
     assert chunks.page_text([carried]) == ''
+    # names cited with their author and year are not a list of works (devlog 189): a synonymy …
+    synonymy = '\n'.join(['1860. Bellerophon contortus Eichwald, p. 1072, pl. 41, fig. 3.',
+                          '1897. Megalomphala contorta; Ulrich in Ulrich & Scofield, p. 850.',
+                          '1925. Megalomphala contorta; Koken & Perner, p. 67, pl. 25, figs 4, 5.'])
+    assert chunks.page_text([synonymy]) == synonymy
+    # … and the Treatise's diagnoses
+    genera = '\n'.join(f'{g} BODE, 1953, p. {n} [*E. latus; OD]. Little-known genus.'
+                       for n, g in enumerate(['Elatogomphus', 'Lithogomphus', 'Necrogomphus'], 58))
+    assert chunks.page_text([genera]) == genera
+    # nor are paragraphs that open with a citation
+    prose = '\n\n'.join(f'{who} (19{n}) also made an attempt to show that stromatoporoids are algae.'
+                        for n, who in enumerate(['Hickson', 'Parks', 'Dehorne', 'Steiner'], 31))
+    assert chunks.page_text([prose]) == prose
+    # an author's own list, the year first, still is one
+    works = '\n'.join(f'19{20 + i}. Some Ordovician trilobites. Bulletin of the Museum {i}: 1-50.' for i in range(4))
+    assert chunks.page_text([works]) == ''
     # numbered sections are not references
     assert chunks.page_text(['1. Introduction\n2. Methods\n3. Results']) == '1. Introduction\n2. Methods\n3. Results'
 
@@ -361,3 +377,20 @@ def test_a_new_text_version_embeds_everything_again(data_dir, users, api, servic
     assert StageRun.objects.get(document=doc, stage=StageRun.EMBED).state == StageRun.PENDING
     run_all()
     assert {r.model for r in PassageChunk.objects.filter(document=doc)} == {embeddings.model_tag()} != {old}
+
+
+def test_documents_cut_otherwise_are_queued_and_only_the_new_chunks_sent(data_dir, users, api, service, monkeypatch):
+    same = doc_with(api, 'alice', 'same', ['Trilobite borings are round. ' * 3])
+    other = doc_with(api, 'alice', 'other', ['Brachiopod shells. ' * 3, 'LEFT OUT before.'])
+    read = chunks.page_text
+    with monkeypatch.context() as m:
+        m.setattr(chunks, 'page_text', lambda p: '' if 'LEFT OUT' in p[0] else read(p))
+        run_all()
+    sent = len(service.calls)
+    call_command('embed_backfill', '--changed', stdout=open('/dev/null', 'w'))          # a dry run queues nothing
+    assert not StageRun.objects.filter(stage=StageRun.EMBED, state=StageRun.PENDING).exists()
+    call_command('embed_backfill', '--changed', '--execute', stdout=open('/dev/null', 'w'))
+    assert [r.document_id for r in StageRun.objects.filter(stage=StageRun.EMBED, state=StageRun.PENDING)] == [other.pk]
+    run_all()
+    assert service.calls[sent:] == [['LEFT OUT before.']]
+    assert PassageChunk.objects.filter(document=same).count() == 1

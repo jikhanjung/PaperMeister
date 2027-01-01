@@ -28,6 +28,8 @@ import psycopg
 from django.conf import settings
 from psycopg import sql
 
+from library.vectors.postgres import INDEX as VECTOR_INDEX
+
 SESSIONS = 'django_session'
 PAGES = 'library_passage'
 #: Connections the pages are restored over; each takes a core of the database's.
@@ -48,17 +50,17 @@ def connect(name: str | None = None, **kw) -> psycopg.Connection:
                            dbname=name or db['NAME'], **kw)
 
 
-def _tool(*args: str, name: str, **popen) -> list:
+def _tool(*args: str, name: str, options: str = '-c maintenance_work_mem=1GB', **popen) -> list:
     db = _db()
     env = {**os.environ, 'PGHOST': db['HOST'], 'PGPORT': str(db['PORT']), 'PGUSER': db['USER'],
            'PGPASSWORD': db['PASSWORD'], 'PGDATABASE': name,
-           'PGOPTIONS': '-c maintenance_work_mem=1GB'}
+           'PGOPTIONS': options}
     return subprocess.Popen(args, env=env, **popen)
 
 
-def _run(*args: str, name: str) -> None:
+def _run(*args: str, name: str, **options) -> None:
     with tempfile.TemporaryFile() as err:
-        code = _tool(*args, name=name, stderr=err).wait()
+        code = _tool(*args, name=name, stderr=err, **options).wait()
         if code:
             err.seek(0)
             raise Failed(f'{args[0]} exit {code}: ' + err.read().decode(errors='replace').strip()[-400:])
@@ -207,6 +209,19 @@ def copy_in(name: str, statement: bytes, lines, lanes: int = LANES) -> None:
         raise Failed(str(errors[0])) from errors[0]
 
 
+def _index_rounds(listed: list[str]) -> list[tuple[list[str], dict]]:
+    """The post-data entries in two goes: everything but the vector index, then that index alone.
+
+    Its graph (4 GB for 1.5 million chunks) is built fast only when it fits maintenance_work_mem,
+    and a parallel build keeps it in /dev/shm, 1 GB in the db container — so one process with
+    6 GB of its own, as it was first built (11 minutes, devlog 188)."""
+    vector = [line for line in listed if f' INDEX public {VECTOR_INDEX} ' in line]
+    rounds = [([line for line in listed if line not in vector], {})]
+    if vector:
+        rounds.append((vector, {'options': '-c maintenance_work_mem=6GB -c max_parallel_maintenance_workers=0'}))
+    return rounds
+
+
 def restore(path: Path, name: str, tell=lambda _msg: None) -> dict:
     """Build the database `name` (which must not exist) from a copy, and check it."""
     manifest, started = read_manifest(path), time.monotonic()
@@ -231,8 +246,15 @@ def restore(path: Path, name: str, tell=lambda _msg: None) -> dict:
         for _table, statement, data in _copied(path, f'--table={PAGES}'):
             copy_in(name, statement, data)
         tell(f'pages in ({time.monotonic() - started:.0f} s)')
-        _run('pg_restore', '--exit-on-error', '--no-owner', '--no-privileges', '--jobs=4', '--section=post-data',
-             f'--dbname={name}', str(path), name=name)
+        listed = _tool('pg_restore', '--list', '--section=post-data', str(path), name=name,
+                       stdout=subprocess.PIPE, text=True).communicate()[0].splitlines()
+        for lines, options in _index_rounds(listed):
+            with tempfile.NamedTemporaryFile('w', suffix='.list') as toc:
+                toc.writelines(line + '\n' for line in lines)
+                toc.flush()
+                _run('pg_restore', '--exit-on-error', '--no-owner', '--no-privileges', '--jobs=4',
+                     '--section=post-data', f'--use-list={toc.name}', f'--dbname={name}', str(path),
+                     name=name, **options)
         with connect(name, autocommit=True) as con:
             con.execute('VACUUM ANALYZE')
         tell(f'indexes made ({time.monotonic() - started:.0f} s)')

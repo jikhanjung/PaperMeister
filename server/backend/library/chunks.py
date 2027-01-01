@@ -46,6 +46,22 @@ REF_LABELS = frozenset({'Bibliography'})
 MIN_ENTRIES = 3          # a block of at least this many lines …
 CITATION_SHARE = 0.6     # … this share of which start like a reference, is a reference list
 PROSE = 300              # on a page of references, a block longer than this is kept
+# Names cited like references, but not a list of works (devlog 189): a synonymy line (the year first,
+# then a name and its page or figure), a page right after the year ("EHRENBERG, 1872, p. 310"), and a
+# Treatise diagnosis ("Elatogomphus BODE, 1953, p. 58 [*E. latus; OD]").
+_YEAR = r'(?:1[789]|20)\d{2}[a-z]?\b'
+_NAMES = re.compile(
+    rf'^\W*{_YEAR}(?=.*(?:\bp\.\s*\d+(?![\d\s]*[-–]\s*\d)|\b(?:pl|pls|figs?|taf|tab)\.\s*\w))'
+    rf'|^.{{0,55}}?{_YEAR}\)?\s*[,:]?\s*(?:pp?|pag|pls?|figs?|taf)\.\s*\d'
+    r'|\[\s*(?:=|\*\s*[A-Z])|[;,]\s*(?:S?OD|SD)\b[^\]]{0,40}\]', re.I)
+# Where a work came out. On a page without a references heading, paragraphs that start with a
+# citation are a list only when most name it: "Parks (1935, p. 18) also made …" does not.
+_SOURCE = re.compile(
+    r'\d\s*[-–—]\s*\d+|\bpp\.|\d\s*\(\s*\d+[^)]{0,12}\)|\d\s*:\s*\d|\bin press\b|\bdoi\b|https?:'
+    r'|\b(?:Univ|Press\b|Publ|Bull|Journ|J\.|Proc|Trans|M[eé]m|Rep\.|Report|Ann\.|Annal|Abh|Zeit|Z\.|Soc\.|Society|Surv'
+    r'|Mus\.|Museum|Acad|Akad|Rev\.|Review|Vol\.|Ser\.|Eds?\.|Verlag|Thesis|Dissert)'
+    r'|[『「《]|\d\s*[집호권号巻卷期頁页쪽]|Труды|журнал|Изд', re.I)
+SOURCE_SHARE = 0.5
 SENTENCE_WORDS = 6       # in a picture, a line of this many words is kept (a label is shorter)
 
 
@@ -58,12 +74,17 @@ def plain(markup: str) -> str:
     return '\n'.join(line for line in lines if line)
 
 
+def is_entry(line: str) -> bool:
+    """The line starts like a reference entry (author, year) and is not about a name."""
+    return biblio.looks_like_citation(line) and not _NAMES.search(line)
+
+
 def is_reference_list(text: str) -> bool:
-    """Most of its lines start like a reference entry (author, year)."""
+    """Most of its lines start like a reference entry."""
     lines = [line for line in text.split('\n') if line.strip()]
     if len(lines) < MIN_ENTRIES:
         return False
-    return sum(1 for line in lines if biblio.looks_like_citation(line)) >= CITATION_SHARE * len(lines)
+    return sum(1 for line in lines if is_entry(line)) >= CITATION_SHARE * len(lines)
 
 
 def _structured(markup: str) -> list[str]:
@@ -117,7 +138,10 @@ def _without_scattered_refs(blocks: list[str]) -> list[str]:
     before, no heading): only its long prose stays."""
     if not is_reference_list('\n'.join(blocks)):
         return blocks
-    return [b for b in blocks if len(b) > PROSE and not biblio.looks_like_citation(b)]
+    entries = [line for b in blocks for line in b.split('\n') if is_entry(line)]
+    if sum(1 for line in entries if _SOURCE.search(line)) < SOURCE_SHARE * len(entries):
+        return blocks                   # paragraphs that open with a citation, not a list
+    return [b for b in blocks if len(b) > PROSE and not is_entry(b)]
 
 
 def page_text(passages: list[str]) -> str:

@@ -6,11 +6,15 @@ them once PMSERVER_EMBED is. `--collection` (repeatable) puts those collections 
 A document whose run is done but which has no vectors of the current model (they were made from
 another text version, or dropped) is queued again. `--drop-stale` deletes the vectors of other
 models first, so a changed text version (chunks.TEXT_VERSION) starts from nothing (devlog 180).
+`--changed` cuts every embedded document again and queues those whose chunks come out otherwise —
+after a small change to how pages are read (chunks.page_text) that is not worth a new TEXT_VERSION;
+only the chunks that differ go to the GPU (devlog 189).
 
     manage.py embed_backfill
     manage.py embed_backfill --collection 12 --priority 25 --execute
     manage.py embed_backfill --execute
     manage.py embed_backfill --drop-stale --execute
+    manage.py embed_backfill --changed --execute
 """
 from django.core.management.base import BaseCommand
 from django.db.models import Count, Q
@@ -32,9 +36,11 @@ class Command(BaseCommand):
         parser.add_argument('--limit', type=int, default=0)
         parser.add_argument('--drop-stale', action='store_true',
                             help="delete the chunks of other models (or text versions) first")
+        parser.add_argument('--changed', action='store_true',
+                            help='also the embedded documents whose text is now cut otherwise (reads every page)')
         parser.add_argument('--execute', action='store_true')
 
-    def handle(self, *args, collection, priority, limit, execute, drop_stale, **options):
+    def handle(self, *args, collection, priority, limit, execute, drop_stale, changed=False, **options):
         tag = embeddings.model_tag()
         runs = dict(StageRun.objects.filter(stage=StageRun.EMBED).values_list('state').annotate(n=Count('id')))
         self.stdout.write(f'model {tag}; service {"set" if embeddings.configured() else "not set"}; '
@@ -68,9 +74,14 @@ class Command(BaseCommand):
         done = StageRun.objects.filter(stage=StageRun.EMBED, state=StageRun.DONE,
                                        document_id__in=current).values('document_id')
         todo = docs.filter(~Q(pk__in=waiting) & ~Q(pk__in=done)).order_by('pk')
-        if limit:
-            todo = todo[:limit]
         ids = list(todo.values_list('pk', flat=True))
+        if changed:
+            more, new, gone = self._changed(docs.filter(pk__in=done), tag)
+            self.stdout.write(f'{len(more)} embedded documents are cut otherwise now: '
+                              f'{new} chunks to embed, {gone} to drop')
+            ids = sorted({*ids, *more})
+        if limit:
+            ids = ids[:limit]
         self.stdout.write(f'{len(ids)} documents to queue at priority {priority}')
         if not execute:
             self.stdout.write('dry run: --execute to queue them')
@@ -78,3 +89,15 @@ class Command(BaseCommand):
         for doc in Document.objects.filter(pk__in=ids).iterator():
             embed_stage.enqueue(doc, priority, force=True)
         self.stdout.write(f'queued {len(ids)}')
+
+    def _changed(self, docs, tag: str) -> tuple[list[int], int, int]:
+        """Embedded documents whose chunks would differ, and the chunks to make and to drop."""
+        ids, new, gone = [], 0, 0
+        for pk in docs.order_by('pk').values_list('pk', flat=True):
+            want = {(c['page'], c['hash']) for c in embed_stage.plan(pk)}
+            have = set(PassageChunk.objects.filter(document_id=pk, model=tag).values_list('page', 'text_hash'))
+            if want != have:
+                ids.append(pk)
+                new += len(want - have)
+                gone += len(have - want)
+        return ids, new, gone
